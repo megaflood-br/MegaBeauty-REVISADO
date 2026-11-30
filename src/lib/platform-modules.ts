@@ -32,7 +32,14 @@ export const PLATFORM_MODULES = [
     label: "Publicação Direta no Instagram",
     group: "Salão",
     description: "Conexão OAuth da conta Instagram Business do salão e postagem direta no Feed e nos Stories pela plataforma.",
-    areaHint: "/marketing (Estúdio IA)",
+    areaHint: "/marketing (Estúdio IA e Planner)",
+  },
+  {
+    key: "marketingPlanner",
+    label: "Planner de Postagens",
+    group: "Salão",
+    description: "Calendário editorial mensal de postagens para Feed e Stories com agendamento, datas comemorativas e publicação automática no Instagram.",
+    areaHint: "/marketing (Planner)",
   },
   {
     key: "webImageSearch",
@@ -83,6 +90,7 @@ export function defaultPlatformModules(): PlatformModulesConfig {
     agendaBlocks: true,
     aiMarketingStudio: true,
     instagramPublish: true,
+    marketingPlanner: true,
     webImageSearch: true,
     onboardingTours: true,
     supplierBulkImport: true,

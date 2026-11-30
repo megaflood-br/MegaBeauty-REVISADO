@@ -139,21 +139,21 @@ export function InboxComposer({
   const canSend = body.trim().length > 0 && !sending;
 
   return (
-    <div className="relative shrink-0 bg-white px-5 pb-5 pt-2">
+    <div className="relative shrink-0 bg-paper px-5 pb-5 pt-2">
       {slashOpen ? (
         <div
           role="listbox"
           aria-label="Mensagens prontas"
-          className="absolute bottom-full left-5 right-5 z-20 mb-2 overflow-hidden rounded-2xl border border-[#e5dced] bg-white shadow-[0_14px_34px_rgba(35,16,58,0.14)]"
+          className="absolute bottom-full left-5 right-5 z-20 mb-2 overflow-hidden rounded-2xl border border-line bg-paper shadow-lg"
         >
-          <div className="flex items-center justify-between border-b border-[#f0eaf6] bg-[#faf8fc] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wide text-[#6b5a82]">
+          <div className="flex items-center justify-between border-b border-line bg-cream px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wide text-ink-soft">
             <span className="inline-flex items-center gap-1.5">
-              <Sparkles size={12} className="text-[#61248d]" />
+              <Sparkles size={12} className="text-wine" />
               Mensagens prontas
             </span>
-            <span className="font-normal normal-case text-[#8a7d9e]">↑↓ navegar · Enter inserir · Esc fechar</span>
+            <span className="font-normal normal-case text-ink-soft">↑↓ navegar · Enter inserir · Esc fechar</span>
           </div>
-          <div className="max-h-60 divide-y divide-[#f3eef8] overflow-y-auto">
+          <div className="max-h-60 divide-y divide-line/60 overflow-y-auto">
             {matchingReplies.map((item, idx) => (
               <button
                 key={item.id}
@@ -166,15 +166,15 @@ export function InboxComposer({
                 }}
                 onMouseEnter={() => setSelectedIndex(idx)}
                 className={`flex w-full items-start gap-3 px-4 py-2.5 text-left transition-colors ${
-                  idx === activeIndex ? "bg-[#f4effa]" : "hover:bg-[#faf8fc]"
+                  idx === activeIndex ? "bg-gold-soft/45" : "hover:bg-cream"
                 }`}
               >
-                <span className="mt-0.5 shrink-0 rounded-md bg-[#23103a] px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+                <span className="mt-0.5 shrink-0 rounded-md bg-[var(--brand-secondary,#0f172a)] px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
                   {item.command}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold text-[#23103a]">{item.title}</div>
-                  <div className="truncate text-xs text-[#6e647f]">{item.text}</div>
+                  <div className="text-xs font-semibold text-ink">{item.title}</div>
+                  <div className="truncate text-xs text-ink-soft">{item.text}</div>
                 </div>
               </button>
             ))}
@@ -183,13 +183,13 @@ export function InboxComposer({
       ) : null}
 
       {receptionistEnabled && !botPaused ? (
-        <p className="mb-2 px-2 text-[11px] text-[#7a6f8a]">
+        <p className="mb-2 px-2 text-[11px] text-ink-soft">
           Enviar por aqui pausa a {receptionistName} por 2 horas nesta conversa.
         </p>
       ) : null}
 
       {error ? (
-        <p className="mb-2 px-2 text-xs font-medium text-rose-600">{error}</p>
+        <p className="mb-2 px-2 text-xs font-medium text-red-600">{error}</p>
       ) : null}
 
       <form
@@ -197,7 +197,7 @@ export function InboxComposer({
           event.preventDefault();
           void submitMessage();
         }}
-        className="flex items-end gap-2 rounded-[28px] border border-[#e3dce9] bg-[#fcfbfd] py-2 pl-5 pr-2 shadow-[0_2px_8px_rgba(35,16,58,0.04)] transition-all focus-within:border-[#6a26a0] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#6a26a0]/15"
+        className="flex items-end gap-2 rounded-[28px] border border-line bg-cream/70 py-2 pl-5 pr-2 shadow-xs transition-all focus-within:border-wine focus-within:bg-paper focus-within:ring-2 focus-within:ring-wine/15"
       >
         <textarea
           ref={inputRef}
@@ -242,7 +242,7 @@ export function InboxComposer({
             }
           }}
           placeholder="Escreva uma mensagem, ou / para as mensagens prontas"
-          className="max-h-28 min-h-[28px] flex-1 resize-none bg-transparent py-1.5 text-sm leading-snug text-[#1f1630] placeholder:text-[#8d849d] focus:outline-none"
+          className="max-h-28 min-h-[28px] flex-1 resize-none bg-transparent py-1.5 text-sm leading-snug text-ink placeholder:text-ink-soft/80 focus:outline-none"
         />
 
         <button
@@ -251,8 +251,8 @@ export function InboxComposer({
           aria-label="Enviar mensagem"
           className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${
             canSend
-              ? "bg-[#61248d] text-white hover:bg-[#4e1b73]"
-              : "bg-[#ece7f3] text-[#7c6f91]"
+              ? "bg-wine text-white hover:bg-wine-deep"
+              : "bg-sand text-ink-soft"
           }`}
         >
           {sending ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />}

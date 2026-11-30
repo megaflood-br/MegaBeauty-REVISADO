@@ -4,6 +4,7 @@ export const MARKETING_TABS = [
   { id: "listas", label: "Listas", description: "Segmente quem já fez um serviço, escolha os clientes e envie. Pendente, enviado, respondido e resolvido no Kanban." },
   { id: "campanhas", label: "Campanhas", description: "Mensagens automáticas de agendamento, confirmação, remarcação, cancelamento, lembrete, retorno e cobrança." },
   { id: "estudio", label: "Estúdio IA & Instagram", description: "Gere artes promocionais prontas com IA usando seus serviços, valores e datas, e publique direto no Feed ou Stories." },
+  { id: "planner", label: "Planner de Postagens", description: "Organize seu calendário editorial do mês, agende artes do Estúdio IA ou mídias próprias e publique automaticamente no Instagram." },
 ] as const;
 
 export type MarketingTab = (typeof MARKETING_TABS)[number]["id"];

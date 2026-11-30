@@ -11,12 +11,15 @@ import { settingsPath } from "@/lib/settings";
 import { MarketingBoard } from "@/components/marketing/marketing-board";
 import { CampaignsBoard } from "@/components/whatsapp/campaigns-board";
 import { AiStudioBoard } from "@/components/marketing/ai-studio-board";
+import { PlannerBoard } from "@/components/marketing/planner-board";
 import { ensureWhatsAppCampaigns } from "@/lib/ensure-campaigns";
 import { runDueCampaigns } from "@/lib/run-due-campaigns";
+import { runDueMarketingPosts, serializePlannerPost } from "@/lib/run-due-marketing-posts";
 import { loadPlatformModules } from "@/lib/platform-modules-server";
 import { instagramOAuthCallbackUrl, resolvePlatformIntegrations } from "@/lib/integrations";
 import { publicAppOrigin } from "@/lib/public-url";
 import { parseStudioFormat, parseStudioStyle, type StudioCatalogItem } from "@/lib/marketing-studio";
+import { calendarMonth } from "@/lib/dates";
 
 export default async function MarketingPage({
   searchParams,
@@ -29,15 +32,21 @@ export default async function MarketingPage({
   if (params.tab === "inbox") redirect(atendimentoPath(params.c));
   if (params.tab === "conexao") redirect(settingsPath("whatsapp"));
 
-  const visibleTabs = modules.aiMarketingStudio
-    ? MARKETING_TABS
-    : MARKETING_TABS.filter((item) => item.id !== "estudio");
+  const visibleTabs = MARKETING_TABS.filter((item) => {
+    if (item.id === "estudio" && !modules.aiMarketingStudio) return false;
+    if (item.id === "planner" && !modules.marketingPlanner) return false;
+    return true;
+  });
 
   const parsedTab = parseMarketingTab(params.tab);
-  const tab = parsedTab === "estudio" && !modules.aiMarketingStudio ? "listas" : parsedTab;
+  const tab =
+    (parsedTab === "estudio" && !modules.aiMarketingStudio) ||
+    (parsedTab === "planner" && !modules.marketingPlanner)
+      ? "listas"
+      : parsedTab;
   const selectedId = typeof params.c === "string" ? params.c : null;
   const current = visibleTabs.find((item) => item.id === tab) ?? visibleTabs[0];
-  const live = tab === "estudio" ? null : await readWhatsAppLive(session.tenantId);
+  const live = tab === "estudio" || tab === "planner" ? null : await readWhatsAppLive(session.tenantId);
   const connected = live?.connected ?? false;
 
   return (
@@ -55,8 +64,8 @@ export default async function MarketingPage({
               key={item.id}
               href={item.id === "listas" ? "/marketing" : `/marketing?tab=${item.id}`}
               className={cn(
-                "-mb-px inline-flex items-center border-b-2 px-4 py-2.5 text-sm",
-                active ? "border-blue-600 font-medium text-blue-600" : "border-transparent text-ink-soft hover:text-ink",
+                "-mb-px inline-flex items-center border-b-2 px-4 py-2.5 text-sm transition-colors",
+                active ? "border-wine font-medium text-wine" : "border-transparent text-ink-soft hover:text-ink",
               )}
             >
               {item.label}
@@ -65,7 +74,14 @@ export default async function MarketingPage({
         })}
       </div>
 
-      {tab === "estudio" ? (
+      {tab === "planner" ? (
+        <PlannerPanel
+          tenant={tenant}
+          canManage={canAccess(access, "marketing", "edit")}
+          aiStudioEnabled={modules.aiMarketingStudio}
+          instagramPublishEnabled={modules.instagramPublish}
+        />
+      ) : tab === "estudio" ? (
         <AiStudioPanel
           tenant={tenant}
           canManage={canAccess(access, "marketing", "edit")}
@@ -84,6 +100,50 @@ export default async function MarketingPage({
         />
       )}
     </div>
+  );
+}
+
+async function PlannerPanel({
+  tenant,
+  canManage,
+  aiStudioEnabled,
+  instagramPublishEnabled,
+}: {
+  tenant: {
+    id: string;
+    name: string;
+    instagramUserId: string | null;
+    instagramUsername: string | null;
+    instagramPageName: string | null;
+  };
+  canManage: boolean;
+  aiStudioEnabled: boolean;
+  instagramPublishEnabled: boolean;
+}) {
+  if (instagramPublishEnabled && tenant.instagramUserId) {
+    await runDueMarketingPosts({ tenantId: tenant.id, limit: 5 }).catch(() => null);
+  }
+
+  const posts = await prisma.salonMarketingPost.findMany({
+    where: { tenantId: tenant.id },
+    orderBy: [{ scheduledFor: "asc" }, { createdAt: "desc" }],
+    take: 150,
+  });
+
+  return (
+    <PlannerBoard
+      initialPosts={posts.map(serializePlannerPost)}
+      initialMonth={calendarMonth()}
+      salonName={tenant.name}
+      canManage={canManage}
+      aiStudioEnabled={aiStudioEnabled}
+      instagramPublishEnabled={instagramPublishEnabled}
+      instagram={{
+        connected: Boolean(tenant.instagramUserId && tenant.instagramUsername),
+        username: tenant.instagramUsername,
+        pageName: tenant.instagramPageName,
+      }}
+    />
   );
 }
 

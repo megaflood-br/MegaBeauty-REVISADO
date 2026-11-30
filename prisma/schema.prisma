@@ -1462,10 +1462,13 @@ model SalonMarketingPost {
   instagramMediaId   String?
   instagramPermalink String?
   errorMessage       String?
+  notes              String?
+  scheduledFor       DateTime?
   publishedAt        DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
   @@index([tenantId, createdAt])
   @@index([tenantId, status])
+  @@index([tenantId, status, scheduledFor])
 }

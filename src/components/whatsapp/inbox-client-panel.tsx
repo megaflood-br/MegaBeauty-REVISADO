@@ -39,7 +39,7 @@ export function InboxClientPanel({
           <UserRound size={22} />
         </div>
         <p className="text-sm font-medium text-white">Perfil da cliente</p>
-        <p className="mt-1 text-xs leading-relaxed text-white/60">
+        <p className="mt-1 text-xs leading-relaxed text-slate-300/80">
           Selecione uma conversa para visualizar histórico, pacotes e preferências.
         </p>
       </div>
@@ -54,11 +54,11 @@ export function InboxClientPanel({
       <div className="flex h-full flex-col justify-between p-5 text-white">
         <form action={formAction(saveInboxClient)} className="flex flex-col gap-3.5">
           <div className="text-center">
-            <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-[#f8b7cc]">
+            <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-gold-soft">
               <UserPlus size={20} />
             </div>
             <h2 className="text-lg font-semibold text-white">Cliente não cadastrada</h2>
-            <p className="mt-1 text-xs leading-relaxed text-white/65">
+            <p className="mt-1 text-xs leading-relaxed text-slate-300/80">
               Salve o contato para acompanhar histórico de visitas, pacotes e preferências.
             </p>
             <p className="mt-2 inline-flex rounded-full bg-white/10 px-3 py-1 text-xs font-medium tabular-nums text-white/90">
@@ -68,39 +68,39 @@ export function InboxClientPanel({
 
           <input type="hidden" name="conversationId" value={profile.conversationId} />
 
-          <label className="grid gap-1 text-left text-xs text-white/75">
+          <label className="grid gap-1 text-left text-xs text-slate-300">
             <span>Nome</span>
             <input
               name="name"
               required
               placeholder="Nome da cliente"
-              className="w-full rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm text-white placeholder:text-white/40 focus:border-[#f8b7cc] focus:outline-none"
+              className="w-full rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm text-white placeholder:text-white/40 focus:border-wine focus:outline-none"
             />
           </label>
 
-          <label className="grid gap-1 text-left text-xs text-white/75">
+          <label className="grid gap-1 text-left text-xs text-slate-300">
             <span>E-mail (opcional)</span>
             <input
               name="email"
               type="email"
               placeholder="cliente@email.com"
-              className="w-full rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm text-white placeholder:text-white/40 focus:border-[#f8b7cc] focus:outline-none"
+              className="w-full rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm text-white placeholder:text-white/40 focus:border-wine focus:outline-none"
             />
           </label>
 
-          <label className="grid gap-1 text-left text-xs text-white/75">
+          <label className="grid gap-1 text-left text-xs text-slate-300">
             <span>Anotações</span>
             <textarea
               name="notes"
               rows={3}
               placeholder="Preferências, alergias ou observações..."
-              className="w-full rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm text-white placeholder:text-white/40 focus:border-[#f8b7cc] focus:outline-none"
+              className="w-full rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm text-white placeholder:text-white/40 focus:border-wine focus:outline-none"
             />
           </label>
 
           <button
             type="submit"
-            className="mt-1 inline-flex w-full items-center justify-center rounded-xl bg-[#f8b7cc] px-4 py-2.5 text-sm font-semibold text-[#2a0f3b] transition-colors hover:bg-[#f5a3be]"
+            className="mt-1 inline-flex w-full items-center justify-center rounded-xl bg-wine px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-wine-deep"
           >
             Salvar cliente
           </button>
@@ -121,7 +121,7 @@ export function InboxClientPanel({
       {/* Identity Header */}
       <div className="flex flex-col items-center pt-1 text-center">
         {insights.isTopClient && insights.vipLabel ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f8b7cc] px-3.5 py-1 text-xs font-semibold text-[#3a1230]">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-gold-soft px-3.5 py-1 text-xs font-semibold text-wine-deep">
             <Gem size={12} className="shrink-0" />
             <span>{insights.vipLabel}</span>
           </span>
@@ -138,23 +138,23 @@ export function InboxClientPanel({
 
       {/* Key Metrics */}
       <div className="space-y-2.5">
-        <div className="rounded-2xl bg-white/[0.08] px-4 py-3.5">
-          <div className="text-xs font-medium text-white/65">Pacotes</div>
+        <div className="rounded-2xl border border-white/[0.06] bg-white/[0.07] px-4 py-3.5">
+          <div className="text-xs font-medium text-slate-300/80">Pacotes</div>
           <div className="mt-0.5 text-[18px] font-bold leading-snug tabular-nums text-white">
             {insights.packagesBought} {insights.packagesBought === 1 ? "comprado" : "comprados"}
           </div>
-          <div className="mt-0.5 text-xs font-medium tabular-nums text-[#f298a8]">{packagesSubtitle}</div>
+          <div className="mt-0.5 text-xs font-medium tabular-nums text-gold-soft">{packagesSubtitle}</div>
         </div>
 
-        <div className="rounded-2xl bg-white/[0.08] px-4 py-3.5">
-          <div className="text-xs font-medium text-white/65">Contas fechadas</div>
+        <div className="rounded-2xl border border-white/[0.06] bg-white/[0.07] px-4 py-3.5">
+          <div className="text-xs font-medium text-slate-300/80">Contas fechadas</div>
           <div className="mt-0.5 text-[19px] font-bold leading-snug tabular-nums text-white">
             {insights.closedComandasCount}
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white/[0.08] px-4 py-3.5">
-          <div className="text-xs font-medium text-white/65">Já gastou</div>
+        <div className="rounded-2xl border border-white/[0.06] bg-white/[0.07] px-4 py-3.5">
+          <div className="text-xs font-medium text-slate-300/80">Já gastou</div>
           <div className="mt-0.5 text-[19px] font-bold leading-snug tabular-nums text-white">
             {formatCompactBRL(insights.totalSpentCents)}
           </div>
@@ -163,40 +163,40 @@ export function InboxClientPanel({
 
       {/* Top Services */}
       <div>
-        <h3 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-[0.09em] text-white/55">
+        <h3 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-[0.09em] text-slate-400">
           Serviços que mais faz
         </h3>
-        <div className="overflow-hidden rounded-2xl bg-white/[0.08] divide-y divide-white/[0.08]">
+        <div className="divide-y divide-white/[0.08] overflow-hidden rounded-2xl border border-white/[0.06] bg-white/[0.07]">
           {insights.topServices.length ? (
             insights.topServices.map((service) => (
               <div key={service.name} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
                 <span className="min-w-0 truncate font-semibold text-white">{service.name}</span>
-                <span className="shrink-0 text-xs font-medium tabular-nums text-white/75">{service.count}x</span>
+                <span className="shrink-0 text-xs font-medium tabular-nums text-slate-300">{service.count}x</span>
               </div>
             ))
           ) : (
-            <div className="px-4 py-3.5 text-xs text-white/55">Nenhum serviço registrado ainda.</div>
+            <div className="px-4 py-3.5 text-xs text-slate-400">Nenhum serviço registrado ainda.</div>
           )}
         </div>
       </div>
 
       {/* Top Professionals */}
       <div>
-        <h3 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-[0.09em] text-white/55">
+        <h3 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-[0.09em] text-slate-400">
           Quem mais atende
         </h3>
-        <div className="overflow-hidden rounded-2xl bg-white/[0.08] divide-y divide-white/[0.08]">
+        <div className="divide-y divide-white/[0.08] overflow-hidden rounded-2xl border border-white/[0.06] bg-white/[0.07]">
           {insights.topProfessionals.length ? (
             insights.topProfessionals.map((prof) => (
               <div key={prof.name} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
                 <span className="min-w-0 truncate font-semibold text-white">{prof.name}</span>
-                <span className="shrink-0 text-xs font-medium tabular-nums text-white/75">
+                <span className="shrink-0 text-xs font-medium tabular-nums text-slate-300">
                   {prof.visits} {prof.visits === 1 ? "visita" : "visitas"}
                 </span>
               </div>
             ))
           ) : (
-            <div className="px-4 py-3.5 text-xs text-white/55">Nenhum atendimento registrado ainda.</div>
+            <div className="px-4 py-3.5 text-xs text-slate-400">Nenhum atendimento registrado ainda.</div>
           )}
         </div>
       </div>
@@ -204,20 +204,20 @@ export function InboxClientPanel({
       {/* Optional Balances / Notes */}
       {client.creditCents > 0 || client.cashbackCents > 0 ? (
         <div className="grid grid-cols-2 gap-2">
-          <div className="rounded-xl bg-white/[0.07] px-3 py-2">
-            <div className="text-[11px] text-white/60">Crédito</div>
+          <div className="rounded-xl border border-white/[0.06] bg-white/[0.06] px-3 py-2">
+            <div className="text-[11px] text-slate-300/80">Crédito</div>
             <div className="text-xs font-semibold tabular-nums text-white">{formatBRL(client.creditCents)}</div>
           </div>
-          <div className="rounded-xl bg-white/[0.07] px-3 py-2">
-            <div className="text-[11px] text-white/60">Cashback</div>
+          <div className="rounded-xl border border-white/[0.06] bg-white/[0.06] px-3 py-2">
+            <div className="text-[11px] text-slate-300/80">Cashback</div>
             <div className="text-xs font-semibold tabular-nums text-white">{formatBRL(client.cashbackCents)}</div>
           </div>
         </div>
       ) : null}
 
       {client.notes ? (
-        <div className="rounded-2xl bg-white/[0.07] px-4 py-3 text-xs leading-relaxed text-white/80">
-          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-white/50">Observações</div>
+        <div className="rounded-2xl border border-white/[0.06] bg-white/[0.06] px-4 py-3 text-xs leading-relaxed text-slate-200">
+          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Observações</div>
           <p className="line-clamp-3">{client.notes}</p>
         </div>
       ) : null}
