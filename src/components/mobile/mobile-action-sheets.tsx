@@ -1,0 +1,522 @@
+"use client";
+
+import { useState } from "react";
+import { CalendarPlus, Receipt, UserPlus } from "lucide-react";
+import type { MobileBootstrapPayload } from "@/lib/mobile-api-server";
+import { saveAppointment } from "@/app/actions/appointments";
+import { formatBRL } from "@/lib/money";
+import { MobileBottomSheet } from "@/components/mobile/mobile-sheet";
+
+export type MobileSheetType = "quick" | "appointment" | "comanda" | "client" | null;
+
+export function MobileActionSheets({
+  activeSheet,
+  data,
+  selectedDate,
+  onClose,
+  onOpenSheet,
+  onRefresh,
+  onCreatedComanda,
+  onToast,
+}: {
+  activeSheet: MobileSheetType;
+  data: MobileBootstrapPayload;
+  selectedDate: string;
+  onClose: () => void;
+  onOpenSheet: (sheet: MobileSheetType) => void;
+  onRefresh: () => Promise<void>;
+  onCreatedComanda: (comandaId: string) => void;
+  onToast: (message: string) => void;
+}) {
+  return (
+    <>
+      {/* Quick "+" Menu Sheet */}
+      <MobileBottomSheet
+        open={activeSheet === "quick"}
+        onClose={onClose}
+        title="Criar agora"
+        subtitle="Ações rápidas do salão"
+      >
+        <div className="space-y-2.5">
+          {data.permissions.agendaCreate ? (
+            <button
+              type="button"
+              onClick={() => onOpenSheet("appointment")}
+              className="flex min-h-[64px] w-full items-center gap-3.5 rounded-2xl border border-line bg-paper p-4 text-left transition active:scale-[0.98]"
+            >
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-wine text-white">
+                <CalendarPlus size={20} />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-ink">Novo agendamento</div>
+                <div className="text-xs text-ink-soft">Marcar cliente, serviço e horário</div>
+              </div>
+            </button>
+          ) : null}
+
+          {data.permissions.comandasCreate ? (
+            <button
+              type="button"
+              onClick={() => onOpenSheet("comanda")}
+              className="flex min-h-[64px] w-full items-center gap-3.5 rounded-2xl border border-line bg-paper p-4 text-left transition active:scale-[0.98]"
+            >
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gold-soft text-wine-deep">
+                <Receipt size={20} />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-ink">Abrir comanda</div>
+                <div className="text-xs text-ink-soft">Lançar serviços e fechar pagamento</div>
+              </div>
+            </button>
+          ) : null}
+
+          {data.permissions.clientsCreate ? (
+            <button
+              type="button"
+              onClick={() => onOpenSheet("client")}
+              className="flex min-h-[64px] w-full items-center gap-3.5 rounded-2xl border border-line bg-paper p-4 text-left transition active:scale-[0.98]"
+            >
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sand text-ink">
+                <UserPlus size={20} />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-ink">Nova cliente</div>
+                <div className="text-xs text-ink-soft">Cadastro rápido com nome e WhatsApp</div>
+              </div>
+            </button>
+          ) : null}
+        </div>
+      </MobileBottomSheet>
+
+      {activeSheet === "appointment" ? (
+        <NewAppointmentSheet
+          key={`appt-${selectedDate}-${data.clients.length}`}
+          data={data}
+          defaultDate={selectedDate}
+          onClose={onClose}
+          onRefresh={onRefresh}
+          onToast={onToast}
+        />
+      ) : null}
+
+      {activeSheet === "comanda" ? (
+        <NewComandaSheet
+          key={`cmd-${data.clients.length}`}
+          data={data}
+          onClose={onClose}
+          onRefresh={onRefresh}
+          onCreatedComanda={onCreatedComanda}
+          onToast={onToast}
+        />
+      ) : null}
+
+      {activeSheet === "client" ? (
+        <NewClientSheet
+          key="new-client"
+          onClose={onClose}
+          onRefresh={onRefresh}
+          onToast={onToast}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function NewAppointmentSheet({
+  data,
+  defaultDate,
+  onClose,
+  onRefresh,
+  onToast,
+}: {
+  data: MobileBootstrapPayload;
+  defaultDate: string;
+  onClose: () => void;
+  onRefresh: () => Promise<void>;
+  onToast: (message: string) => void;
+}) {
+  const [clientId, setClientId] = useState(data.clients[0]?.id ?? "");
+  const [professionalId, setProfessionalId] = useState(
+    data.user.professionalId || data.professionals[0]?.id || "",
+  );
+  const [serviceId, setServiceId] = useState(data.services[0]?.id ?? "");
+  const [date, setDate] = useState(defaultDate);
+  const [time, setTime] = useState("10:00");
+  const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!clientId || !professionalId || !serviceId) {
+      onToast("Selecione cliente, profissional e serviço.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const srv = data.services.find((s) => s.id === serviceId);
+      const res = await saveAppointment({
+        clientId,
+        date,
+        status: "CONFIRMED",
+        notes: notes.trim() || undefined,
+        items: [
+          {
+            serviceId,
+            professionalId,
+            time,
+            durationMin: srv?.durationMin || 30,
+          },
+        ],
+      });
+      if (res && "error" in res && res.error) {
+        onToast(res.error);
+        return;
+      }
+      onToast("Horário agendado com sucesso!");
+      await onRefresh();
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <MobileBottomSheet open={true} onClose={onClose} title="Novo agendamento">
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-ink-soft">Cliente</label>
+          <select
+            value={clientId}
+            onChange={(e) => setClientId(e.target.value)}
+            required
+            className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+          >
+            {data.clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-ink-soft">Serviço</label>
+          <select
+            value={serviceId}
+            onChange={(e) => setServiceId(e.target.value)}
+            required
+            className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+          >
+            {data.services.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.durationMin}m) — {formatBRL(s.priceCents)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-ink-soft">Profissional</label>
+          <select
+            value={professionalId}
+            onChange={(e) => setProfessionalId(e.target.value)}
+            required
+            className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+          >
+            {data.professionals.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.nickname || p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-ink-soft">Data</label>
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              required
+              className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-ink-soft">Horário</label>
+            <input
+              type="time"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              required
+              className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-ink-soft">Observação (opcional)</label>
+          <input
+            type="text"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Ex.: prefere água morna, retoque de raiz..."
+            className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={saving}
+          className="mt-2 h-13 w-full rounded-2xl bg-wine text-sm font-bold text-white shadow-sm transition hover:bg-wine-deep active:scale-[0.98] disabled:opacity-55"
+        >
+          {saving ? "Salvando horário..." : "Confirmar agendamento"}
+        </button>
+      </form>
+    </MobileBottomSheet>
+  );
+}
+
+function NewComandaSheet({
+  data,
+  onClose,
+  onRefresh,
+  onCreatedComanda,
+  onToast,
+}: {
+  data: MobileBootstrapPayload;
+  onClose: () => void;
+  onRefresh: () => Promise<void>;
+  onCreatedComanda: (comandaId: string) => void;
+  onToast: (message: string) => void;
+}) {
+  const [clientId, setClientId] = useState(data.clients[0]?.id ?? "");
+  const [professionalId, setProfessionalId] = useState(
+    data.user.professionalId || data.professionals[0]?.id || "",
+  );
+  const [serviceId, setServiceId] = useState(data.services[0]?.id ?? "");
+  const [saving, setSaving] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!clientId) {
+      onToast("Selecione uma cliente.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch("/api/mobile/comandas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientId,
+          professionalId: professionalId || null,
+          serviceId: serviceId || null,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        comanda?: { id: string; number: number };
+        error?: string;
+      };
+      if (!res.ok || !json.comanda) {
+        onToast(json.error || "Não foi possível abrir a comanda.");
+        return;
+      }
+      onToast(`Comanda #${json.comanda.number} aberta!`);
+      await onRefresh();
+      onClose();
+      onCreatedComanda(json.comanda.id);
+    } catch {
+      onToast("Erro de conexão ao abrir comanda.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <MobileBottomSheet open={true} onClose={onClose} title="Abrir nova comanda">
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-ink-soft">Cliente</label>
+          <select
+            value={clientId}
+            onChange={(e) => setClientId(e.target.value)}
+            required
+            className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+          >
+            {data.clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-ink-soft">Profissional</label>
+          <select
+            value={professionalId}
+            onChange={(e) => setProfessionalId(e.target.value)}
+            className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+          >
+            {data.professionals.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.nickname || p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-ink-soft">
+            Primeiro serviço (opcional)
+          </label>
+          <select
+            value={serviceId}
+            onChange={(e) => setServiceId(e.target.value)}
+            className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+          >
+            <option value="">Abrir sem item inicial</option>
+            {data.services.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} — {formatBRL(s.priceCents)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <button
+          type="submit"
+          disabled={saving}
+          className="mt-2 h-13 w-full rounded-2xl bg-wine text-sm font-bold text-white shadow-sm transition hover:bg-wine-deep active:scale-[0.98] disabled:opacity-55"
+        >
+          {saving ? "Abrindo comanda..." : "Abrir comanda"}
+        </button>
+      </form>
+    </MobileBottomSheet>
+  );
+}
+
+function NewClientSheet({
+  onClose,
+  onRefresh,
+  onToast,
+}: {
+  onClose: () => void;
+  onRefresh: () => Promise<void>;
+  onToast: (message: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [district, setDistrict] = useState("");
+  const [email, setEmail] = useState("");
+  const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim() || !phone.trim()) {
+      onToast("Informe nome e WhatsApp da cliente.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch("/api/mobile/clients", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          phone: phone.trim(),
+          district: district.trim() || null,
+          email: email.trim() || null,
+          notes: notes.trim() || null,
+        }),
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok) {
+        onToast(json.error || "Não foi possível cadastrar a cliente.");
+        return;
+      }
+      onToast("Cliente cadastrada com sucesso!");
+      await onRefresh();
+      onClose();
+    } catch {
+      onToast("Erro de rede ao salvar cliente.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <MobileBottomSheet open={true} onClose={onClose} title="Nova cliente">
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-ink-soft">Nome completo *</label>
+          <input
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+            placeholder="Ex.: Marina Duarte"
+            className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-ink-soft">WhatsApp / Telefone *</label>
+          <input
+            type="tel"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            required
+            placeholder="(11) 99999-9999"
+            className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-ink-soft">Bairro</label>
+            <input
+              type="text"
+              value={district}
+              onChange={(e) => setDistrict(e.target.value)}
+              placeholder="Ex.: Moema"
+              className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-ink-soft">E-mail</label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="opcional"
+              className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-ink-soft">Observações</label>
+          <input
+            type="text"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Preferências, alergias..."
+            className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={saving}
+          className="mt-2 h-13 w-full rounded-2xl bg-wine text-sm font-bold text-white shadow-sm transition hover:bg-wine-deep active:scale-[0.98] disabled:opacity-55"
+        >
+          {saving ? "Cadastrando..." : "Salvar cliente"}
+        </button>
+      </form>
+    </MobileBottomSheet>
+  );
+}

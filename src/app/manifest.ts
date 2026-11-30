@@ -2,14 +2,16 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "MegaBeauty",
+    id: "/app",
+    name: "MegaBeauty App",
     short_name: "MegaBeauty",
-    description: "Agenda, comandas, financeiro e WhatsApp do salão.",
-    start_url: "/dashboard",
+    description: "Aplicativo do salão: agenda, comandas, WhatsApp, clientes, financeiro e marketing.",
+    start_url: "/app",
     scope: "/",
     display: "standalone",
+    orientation: "portrait",
     background_color: "#f6f7f9",
-    theme_color: "#020617",
+    theme_color: "#0f172a",
     lang: "pt-BR",
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },

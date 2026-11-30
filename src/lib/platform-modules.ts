@@ -56,6 +56,13 @@ export const PLATFORM_MODULES = [
     areaHint: "Salão, Fornecedor e Parceiro",
   },
   {
+    key: "mobileApp",
+    label: "Aplicativo Celular (App & API Mobile)",
+    group: "Global",
+    description: "Experiência nativa de aplicativo móvel instalável (/app) com navegação inferior, sheets rápidos e API REST autenticada.",
+    areaHint: "/app e /api/mobile/*",
+  },
+  {
     key: "supplierBulkImport",
     label: "Importação em Massa (Planilha e XML NF-e)",
     group: "Fornecedor",
@@ -93,6 +100,7 @@ export function defaultPlatformModules(): PlatformModulesConfig {
     marketingPlanner: true,
     webImageSearch: true,
     onboardingTours: true,
+    mobileApp: true,
     supplierBulkImport: true,
     partnerMarketingDrive: true,
   };

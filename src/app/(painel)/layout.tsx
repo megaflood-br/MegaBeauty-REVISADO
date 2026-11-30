@@ -9,6 +9,7 @@ import { allowedNavHrefs, canAccess, moduleFromPath } from "@/lib/permissions";
 
 const NAV_HREFS = [
   "/dashboard",
+  "/app",
   "/ia",
   "/atendimento",
   "/recepcionista",
@@ -49,9 +50,11 @@ export default async function PainelLayout({ children }: { children: React.React
   const pathname = headerList.get("x-pathname") || "";
   const area = moduleFromPath(pathname);
   const allowed = area ? canAccess(access, area) : true;
-  const visibleNavHrefs = modules.packages
-    ? NAV_HREFS
-    : NAV_HREFS.filter((href) => href !== "/pacotes");
+  const visibleNavHrefs = NAV_HREFS.filter((href) => {
+    if (href === "/pacotes" && !modules.packages) return false;
+    if (href === "/app" && !modules.mobileApp) return false;
+    return true;
+  });
   return (
     <AppShell
       salon={tenant.name}

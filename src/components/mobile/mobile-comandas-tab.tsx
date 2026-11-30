@@ -1,0 +1,511 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import {
+  CheckCircle2,
+  CreditCard,
+  Package,
+  Plus,
+  Receipt,
+  Scissors,
+  Trash2,
+} from "lucide-react";
+import type { MobileBootstrapPayload, MobileComandaItem } from "@/lib/mobile-api-server";
+import { formatBRL, parseBRLToCents } from "@/lib/money";
+import { PAYMENT_METHOD_LABELS } from "@/lib/constants";
+import { addComandaItem, closeComanda, removeComandaItem } from "@/app/actions/comandas";
+import { MobileBottomSheet } from "@/components/mobile/mobile-sheet";
+
+type ComandaFilter = "OPEN" | "CLOSED" | "ALL";
+
+export function MobileComandasTab({
+  data,
+  selectedComandaId,
+  onSelectComandaId,
+  onOpenNewComanda,
+  onRefresh,
+  onToast,
+}: {
+  data: MobileBootstrapPayload;
+  selectedComandaId: string | null;
+  onSelectComandaId: (id: string | null) => void;
+  onOpenNewComanda: () => void;
+  onRefresh: () => Promise<void>;
+  onToast: (message: string) => void;
+}) {
+  const [filter, setFilter] = useState<ComandaFilter>("OPEN");
+
+  const selectedComanda = useMemo(
+    () => data.comandas.find((c) => c.id === selectedComandaId) ?? null,
+    [data.comandas, selectedComandaId],
+  );
+
+  const openCount = useMemo(
+    () => data.comandas.filter((c) => c.status === "OPEN").length,
+    [data.comandas],
+  );
+  const closedCount = useMemo(
+    () => data.comandas.filter((c) => c.status === "CLOSED").length,
+    [data.comandas],
+  );
+
+  const visibleComandas = useMemo(() => {
+    if (filter === "ALL") return data.comandas;
+    return data.comandas.filter((c) => c.status === filter);
+  }, [data.comandas, filter]);
+
+  return (
+    <div className="space-y-4 pb-4">
+      {/* Segmented filter bar */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="grid flex-1 grid-cols-3 rounded-2xl border border-line bg-paper p-1 shadow-xs">
+          {(
+            [
+              { id: "OPEN", label: `Abertas (${openCount})` },
+              { id: "CLOSED", label: `Fechadas (${closedCount})` },
+              { id: "ALL", label: "Todas" },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilter(tab.id)}
+              className={`min-h-[42px] rounded-xl text-xs font-bold transition ${
+                filter === tab.id
+                  ? "bg-[var(--brand-secondary,#0f172a)] text-white shadow-xs"
+                  : "text-ink-soft hover:text-ink"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Comandas list */}
+      {visibleComandas.length === 0 ? (
+        <div className="rounded-3xl border border-dashed border-line bg-paper p-8 text-center">
+          <Receipt size={28} className="mx-auto text-ink-soft" />
+          <p className="mt-2 text-base font-bold text-ink">
+            {filter === "OPEN" ? "Nenhuma comanda aberta" : "Nenhuma comanda encontrada"}
+          </p>
+          <p className="mt-1 text-xs text-ink-soft">
+            Abra uma comanda avulsa ou pela agenda para registrar atendimentos e receber.
+          </p>
+          {data.permissions.comandasCreate ? (
+            <button
+              type="button"
+              onClick={onOpenNewComanda}
+              className="mt-4 inline-flex min-h-[46px] items-center gap-2 rounded-2xl bg-wine px-5 text-sm font-semibold text-white transition hover:bg-wine-deep active:scale-95"
+            >
+              <Plus size={18} />
+              Nova comanda
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+          {visibleComandas.map((comanda) => {
+            const isOpen = comanda.status === "OPEN";
+            return (
+              <button
+                key={comanda.id}
+                type="button"
+                onClick={() => onSelectComandaId(comanda.id)}
+                className="flex min-h-[82px] w-full items-center justify-between gap-3 rounded-2xl border border-line bg-paper p-4 text-left shadow-xs transition active:scale-[0.99]"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-lg px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                        isOpen
+                          ? "bg-gold-soft/80 text-wine-deep"
+                          : "bg-emerald-50 text-emerald-700"
+                      }`}
+                    >
+                      #{comanda.number}
+                    </span>
+                    <span className="truncate text-sm font-bold text-ink">
+                      {comanda.clientName}
+                    </span>
+                  </div>
+                  <p className="mt-1 truncate text-xs text-ink-soft">
+                    {comanda.items.length > 0
+                      ? comanda.items.map((i) => `${i.quantity > 1 ? `${i.quantity}x ` : ""}${i.description}`).join(" · ")
+                      : "Toque para adicionar serviços ou produtos"}
+                  </p>
+                  <div className="mt-1.5 flex items-center gap-2 text-[11px] text-ink-soft">
+                    <span>{isOpen ? "Aberta" : "Fechada"}</span>
+                    {comanda.paymentMethod ? (
+                      <>
+                        <span>·</span>
+                        <span>
+                          {PAYMENT_METHOD_LABELS[comanda.paymentMethod] ?? comanda.paymentMethod}
+                        </span>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="shrink-0 text-right">
+                  <div className="text-base font-bold tabular-nums text-ink">
+                    {formatBRL(comanda.totalCents)}
+                  </div>
+                  <span
+                    className={`mt-1 inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                      isOpen
+                        ? "bg-wine text-white"
+                        : "bg-emerald-100 text-emerald-800"
+                    }`}
+                  >
+                    {isOpen ? "Fechar" : "Ver"}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Checkout / Detail Sheet */}
+      {selectedComanda ? (
+        <ComandaCheckoutSheet
+          key={`${selectedComanda.id}-${selectedComanda.items.length}-${selectedComanda.status}`}
+          comanda={selectedComanda}
+          data={data}
+          onClose={() => onSelectComandaId(null)}
+          onRefresh={onRefresh}
+          onToast={onToast}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function ComandaCheckoutSheet({
+  comanda,
+  data,
+  onClose,
+  onRefresh,
+  onToast,
+}: {
+  comanda: MobileComandaItem;
+  data: MobileBootstrapPayload;
+  onClose: () => void;
+  onRefresh: () => Promise<void>;
+  onToast: (message: string) => void;
+}) {
+  const isOpen = comanda.status === "OPEN";
+  const [addKind, setAddKind] = useState<"SERVICE" | "PRODUCT">("SERVICE");
+  const [selectedServiceId, setSelectedServiceId] = useState(data.services[0]?.id ?? "");
+  const [selectedProductId, setSelectedProductId] = useState(data.products[0]?.id ?? "");
+  const [selectedProfId, setSelectedProfId] = useState(
+    comanda.professionalId || data.professionals[0]?.id || "",
+  );
+  const [discountInput, setDiscountInput] = useState(
+    comanda.discountCents > 0 ? (comanda.discountCents / 100).toFixed(2).replace(".", ",") : "",
+  );
+  const [selectedMethodKey, setSelectedMethodKey] = useState(() => {
+    if (data.paymentMethods.length > 0) {
+      return `id:${data.paymentMethods[0].id}:${data.paymentMethods[0].code}`;
+    }
+    return "code:PIX";
+  });
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const previewDiscountCents = parseBRLToCents(discountInput || "0");
+  const itemsTotal = comanda.items.reduce(
+    (sum, item) => sum + Math.max(0, Math.round(item.quantity * item.priceCents) - item.discountCents),
+    0,
+  );
+  const finalTotal = Math.max(
+    0,
+    itemsTotal - previewDiscountCents - comanda.creditCents - comanda.cashbackCents,
+  );
+
+  const paymentOptions = useMemo(() => {
+    if (data.paymentMethods.length > 0) {
+      return data.paymentMethods.map((pm) => ({
+        key: `id:${pm.id}:${pm.code}`,
+        id: pm.id,
+        code: pm.code,
+        label: pm.name,
+      }));
+    }
+    return [
+      { key: "code:PIX", id: "", code: "PIX", label: "Pix" },
+      { key: "code:CREDIT", id: "", code: "CREDIT", label: "Crédito" },
+      { key: "code:DEBIT", id: "", code: "DEBIT", label: "Débito" },
+      { key: "code:CASH", id: "", code: "CASH", label: "Dinheiro" },
+    ];
+  }, [data.paymentMethods]);
+
+  async function handleAddItem() {
+    setBusy("ADD");
+    try {
+      const fd = new FormData();
+      fd.set("comandaId", comanda.id);
+      fd.set("type", addKind);
+      fd.set("quantity", "1");
+      if (addKind === "SERVICE") {
+        fd.set("serviceId", selectedServiceId);
+        if (selectedProfId) fd.set("professionalId", selectedProfId);
+      } else {
+        fd.set("productId", selectedProductId);
+      }
+      const res = await addComandaItem(fd);
+      if (res && "error" in res && res.error) {
+        onToast(res.error);
+        return;
+      }
+      onToast("Item adicionado à comanda.");
+      await onRefresh();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleRemoveItem(itemId: string) {
+    setBusy(`DEL:${itemId}`);
+    try {
+      const res = await removeComandaItem(itemId);
+      if (res && "error" in res && res.error) {
+        onToast(res.error);
+        return;
+      }
+      await onRefresh();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleCloseComanda() {
+    setBusy("CLOSE");
+    try {
+      const chosen = paymentOptions.find((opt) => opt.key === selectedMethodKey) ?? paymentOptions[0];
+      const fd = new FormData();
+      fd.set("comandaId", comanda.id);
+      fd.set("method", chosen?.code || "PIX");
+      if (chosen?.id) fd.set("paymentMethodId", chosen.id);
+      fd.set("discount", discountInput || "0");
+      const res = await closeComanda(fd);
+      if (res && "error" in res && res.error) {
+        onToast(res.error);
+        return;
+      }
+      onToast(`Comanda #${comanda.number} fechada com sucesso!`);
+      await onRefresh();
+      onClose();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <MobileBottomSheet
+      open={true}
+      onClose={onClose}
+      title={`Comanda #${comanda.number} · ${comanda.clientName}`}
+      subtitle={isOpen ? "Aberta · Pronta para receber" : "Comanda encerrada"}
+    >
+      <div className="space-y-4">
+        {/* Items list */}
+        <div className="space-y-2">
+          <div className="text-xs font-bold uppercase tracking-wide text-ink-soft">
+            Itens ({comanda.items.length})
+          </div>
+          {comanda.items.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-line p-4 text-center text-xs text-ink-soft">
+              Nenhum serviço ou produto lançado nesta comanda.
+            </div>
+          ) : (
+            comanda.items.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-sand/45 px-3.5 py-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold text-ink">
+                    {item.quantity > 1 ? `${item.quantity}x ` : ""}
+                    {item.description}
+                  </div>
+                  <div className="text-[11px] text-ink-soft">
+                    {item.type === "PRODUCT" ? "Produto" : item.professionalName || "Serviço"}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="text-sm font-bold tabular-nums text-ink">
+                    {formatBRL(
+                      Math.max(0, Math.round(item.quantity * item.priceCents) - item.discountCents),
+                    )}
+                  </span>
+                  {isOpen && data.permissions.comandasEdit ? (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => void handleRemoveItem(item.id)}
+                      aria-label="Remover item"
+                      className="flex h-9 w-9 items-center justify-center rounded-xl text-rose-600 hover:bg-rose-50"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Quick add item */}
+        {isOpen && data.permissions.comandasEdit ? (
+          <div className="space-y-2.5 rounded-2xl border border-line bg-paper p-3.5">
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-sand p-1">
+              <button
+                type="button"
+                onClick={() => setAddKind("SERVICE")}
+                className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg text-xs font-bold ${
+                  addKind === "SERVICE" ? "bg-paper text-ink shadow-xs" : "text-ink-soft"
+                }`}
+              >
+                <Scissors size={14} />
+                Serviço
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddKind("PRODUCT")}
+                className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg text-xs font-bold ${
+                  addKind === "PRODUCT" ? "bg-paper text-ink shadow-xs" : "text-ink-soft"
+                }`}
+              >
+                <Package size={14} />
+                Produto
+              </button>
+            </div>
+
+            {addKind === "SERVICE" ? (
+              <div className="space-y-2">
+                <select
+                  value={selectedServiceId}
+                  onChange={(e) => setSelectedServiceId(e.target.value)}
+                  className="h-12 w-full rounded-xl border border-line bg-paper px-3 text-sm text-ink"
+                >
+                  {data.services.map((srv) => (
+                    <option key={srv.id} value={srv.id}>
+                      {srv.name} — {formatBRL(srv.priceCents)}
+                    </option>
+                  ))}
+                </select>
+                {data.professionals.length > 0 ? (
+                  <select
+                    value={selectedProfId}
+                    onChange={(e) => setSelectedProfId(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-line bg-paper px-3 text-xs text-ink"
+                  >
+                    {data.professionals.map((prof) => (
+                      <option key={prof.id} value={prof.id}>
+                        Profissional: {prof.nickname || prof.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
+              </div>
+            ) : (
+              <select
+                value={selectedProductId}
+                onChange={(e) => setSelectedProductId(e.target.value)}
+                className="h-12 w-full rounded-xl border border-line bg-paper px-3 text-sm text-ink"
+              >
+                {data.products.map((prod) => (
+                  <option key={prod.id} value={prod.id}>
+                    {prod.name} — {formatBRL(prod.saleCents)} (est: {prod.stock})
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              type="button"
+              disabled={busy !== null || (addKind === "SERVICE" ? !selectedServiceId : !selectedProductId)}
+              onClick={() => void handleAddItem()}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-wine/30 bg-gold-soft/75 text-xs font-bold text-wine-deep transition active:scale-[0.98] disabled:opacity-50"
+            >
+              <Plus size={16} />
+              {busy === "ADD" ? "Adicionando..." : "Adicionar item"}
+            </button>
+          </div>
+        ) : null}
+
+        {/* Checkout Payment section */}
+        {isOpen && data.permissions.comandasEdit ? (
+          <div className="space-y-3 rounded-2xl bg-sand/65 p-4">
+            <div className="flex items-center justify-between gap-3">
+              <label className="text-xs font-semibold text-ink-soft" htmlFor="mobile-discount">
+                Desconto (R$)
+              </label>
+              <input
+                id="mobile-discount"
+                inputMode="decimal"
+                placeholder="0,00"
+                value={discountInput}
+                onChange={(e) => setDiscountInput(e.target.value)}
+                className="h-10 w-28 rounded-xl border border-line bg-paper px-3 text-right text-sm font-semibold tabular-nums text-ink"
+              />
+            </div>
+
+            <div>
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-ink-soft">
+                <CreditCard size={14} className="text-wine" />
+                Forma de pagamento
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {paymentOptions.map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setSelectedMethodKey(opt.key)}
+                    className={`min-h-[44px] rounded-xl px-3 text-xs font-bold transition ${
+                      selectedMethodKey === opt.key
+                        ? "bg-[var(--brand-secondary,#0f172a)] text-white"
+                        : "border border-line bg-paper text-ink"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between border-t border-line pt-3">
+              <span className="text-sm font-semibold text-ink">Total a receber</span>
+              <span className="text-xl font-bold tabular-nums text-wine-deep">
+                {formatBRL(finalTotal)}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              disabled={busy !== null || comanda.items.length === 0}
+              onClick={() => void handleCloseComanda()}
+              className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-wine px-4 text-sm font-bold text-white shadow-sm transition hover:bg-wine-deep active:scale-[0.98] disabled:opacity-50"
+            >
+              <CheckCircle2 size={19} />
+              {busy === "CLOSE" ? "Fechando comanda..." : `Fechar comanda · ${formatBRL(finalTotal)}`}
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between rounded-2xl bg-emerald-50 px-4 py-3.5 text-emerald-900">
+            <div>
+              <p className="text-xs font-semibold">Pagamento recebido</p>
+              <p className="text-xs text-emerald-700">
+                {comanda.paymentMethod
+                  ? PAYMENT_METHOD_LABELS[comanda.paymentMethod] ?? comanda.paymentMethod
+                  : "Encerrada"}
+              </p>
+            </div>
+            <span className="text-xl font-bold tabular-nums">{formatBRL(comanda.totalCents)}</span>
+          </div>
+        )}
+      </div>
+    </MobileBottomSheet>
+  );
+}
