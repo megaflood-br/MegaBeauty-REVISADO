@@ -28,6 +28,10 @@ export function digitsOnly(value: string) {
   return value.replace(/\D/g, "");
 }
 
+export function normalizePhone(value: string | null | undefined) {
+  return digitsOnly(value ?? "");
+}
+
 export const HIDDEN_PHONE_LABEL = "Telefone oculto";
 
 export function formatPhoneBR(value: string | null | undefined) {

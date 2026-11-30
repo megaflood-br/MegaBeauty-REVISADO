@@ -80,8 +80,16 @@ export function MobileAppShell({
           cache: "no-store",
         });
         if (!res.ok) return;
-        const next = (await res.json()) as MobileBootstrapPayload;
-        setData(next);
+        const json = (await res.json()) as
+          | { ok?: boolean; data?: MobileBootstrapPayload }
+          | MobileBootstrapPayload;
+        const next =
+          json && typeof json === "object" && "data" in json && json.data
+            ? json.data
+            : (json as MobileBootstrapPayload);
+        if (next && typeof next === "object" && next.permissions && next.stats && next.tenant) {
+          setData(next);
+        }
       } catch {
         showToast("Sem conexão para atualizar agora.");
       } finally {

@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -24,6 +25,13 @@ if (plan.needsGenerate) {
     env: { ...process.env, DATABASE_URL: plan.databaseUrl },
     stdio: "inherit",
   });
+}
+
+// Clear stale Next.js 16 dev lock file if a previous process exited abruptly.
+try {
+  fs.rmSync(path.join(cwd, ".next", "dev", "lock"), { force: true });
+} catch {
+  // Non-fatal if lock file does not exist or cannot be removed
 }
 
 // Start Next.js immediately so port 3000 binds without waiting on DB push/seed.
