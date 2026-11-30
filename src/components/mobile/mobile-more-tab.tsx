@@ -13,6 +13,7 @@ import {
   FolderOpen,
   Gem,
   Headphones,
+  ListChecks,
   LogOut,
   Megaphone,
   Package,
@@ -158,6 +159,9 @@ export function MobileMoreTab({
     }
     if (data.permissions.anamnesis) {
       list.push({ id: "anamneses", label: "Anamneses", icon: ClipboardList });
+    }
+    if (data.permissions.checklists) {
+      list.push({ id: "checklists", label: "Checklists", icon: ListChecks });
     }
     if (data.permissions.invoices) {
       list.push({ id: "notas", label: "Notas fiscais", icon: FileText });

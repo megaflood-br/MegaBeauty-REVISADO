@@ -13,6 +13,7 @@ import { comandaTotal } from "@/lib/comandas";
 import { loadReceptionistConfig } from "@/lib/receptionist-runtime";
 import { serializePlannerPost } from "@/lib/run-due-marketing-posts";
 import { ensureAnamnesisForms } from "@/lib/anamnesis";
+import { loadChecklistsBoardData } from "@/lib/checklists-server";
 
 export const runtime = "nodejs";
 
@@ -496,6 +497,20 @@ export async function GET(request: Request) {
           signedName: r.signedName,
           occurredAt: r.occurredAt.toISOString(),
         })),
+      });
+    },
+
+    checklists: async () => {
+      if (!canAccess(access, "checklists") || !modules.checklists) return deny();
+      const board = await loadChecklistsBoardData({
+        tenantId,
+        access,
+        dateParam: url.searchParams.get("date"),
+      });
+      return NextResponse.json({
+        ok: true,
+        module: "checklists",
+        ...board,
       });
     },
 

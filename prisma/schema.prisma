@@ -161,6 +161,9 @@ model Tenant {
   platformInvoices   PlatformInvoice[]
   permissionProfiles PermissionProfile[]
   receptionist       Receptionist?
+  checklists           Checklist[]
+  checklistAssignments ChecklistAssignment[]
+  checklistCompletions ChecklistCompletion[]
 
   @@index([slug])
   @@index([kind])
@@ -262,6 +265,8 @@ model Professional {
   goals            ProfessionalGoal[]
   documents        SalonDocument[]
   soldPackages     ClientPackage[]
+  checklistAssignments ChecklistAssignment[]
+  checklistCompletions ChecklistCompletion[]
 
   @@index([tenantId])
 }
@@ -1472,3 +1477,74 @@ model SalonMarketingPost {
   @@index([tenantId, status])
   @@index([tenantId, status, scheduledFor])
 }
+
+model Checklist {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  category    String   @default("ROTINA")
+  frequency   String   @default("DAILY")
+  dueTime     String?
+  active      Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  items       ChecklistItem[]
+  assignments ChecklistAssignment[]
+  completions ChecklistCompletion[]
+
+  @@index([tenantId, active, sortOrder])
+}
+
+model ChecklistItem {
+  id          String    @id @default(cuid())
+  checklistId String
+  checklist   Checklist @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  title       String
+  required    Boolean   @default(true)
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  completions ChecklistCompletion[]
+
+  @@index([checklistId, sortOrder])
+}
+
+model ChecklistAssignment {
+  id             String       @id @default(cuid())
+  tenantId       String
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  checklistId    String
+  checklist      Checklist    @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  professionalId String
+  professional   Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+
+  @@unique([checklistId, professionalId])
+  @@index([tenantId, professionalId])
+  @@index([checklistId])
+}
+
+model ChecklistCompletion {
+  id                String        @id @default(cuid())
+  tenantId          String
+  tenant            Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  checklistId       String
+  checklist         Checklist     @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  itemId            String
+  item              ChecklistItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  professionalId    String
+  professional      Professional  @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  periodKey         String
+  completedAt       DateTime      @default(now())
+  completedByUserId String?
+  note              String?
+
+  @@unique([itemId, professionalId, periodKey])
+  @@index([tenantId, periodKey])
+  @@index([checklistId, professionalId, periodKey])
+}
+

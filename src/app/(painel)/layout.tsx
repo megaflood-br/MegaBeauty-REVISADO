@@ -19,6 +19,7 @@ const NAV_HREFS = [
   "/clientes",
   "/anamneses",
   "/documentacao",
+  "/checklists",
   "/equipe",
   "/usuarios",
   "/permissoes",
@@ -53,6 +54,7 @@ export default async function PainelLayout({ children }: { children: React.React
   const visibleNavHrefs = NAV_HREFS.filter((href) => {
     if (href === "/pacotes" && !modules.packages) return false;
     if (href === "/app" && !modules.mobileApp) return false;
+    if (href === "/checklists" && !modules.checklists) return false;
     return true;
   });
   return (

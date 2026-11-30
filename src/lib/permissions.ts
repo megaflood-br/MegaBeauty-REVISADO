@@ -61,6 +61,13 @@ export const PERMISSION_MODULES = [
     extras: [] as const,
   },
   {
+    id: "checklists",
+    label: "Checklists",
+    description: "Rotinas e tarefas vinculadas às profissionais. Ver todos libera acompanhar toda a equipe.",
+    href: "/checklists",
+    extras: ["viewAll"] as const,
+  },
+  {
     id: "team",
     label: "Equipe",
     description: "Cadastro das profissionais, horários e comissão padrão.",
@@ -222,6 +229,7 @@ export function roleDefaultGrants(role: string): StoredAccess {
         clients: flags(true, true, true, false, { hidePhones: false }),
         anamnesis: flags(true, true, true, false, { viewAll: true }),
         docs: flags(true, false, false, false),
+        checklists: flags(true, true, true, false, { viewAll: true }),
         stock: flags(true, false, false, false),
         services: flags(true, false, false, false),
         support: flags(true, true, false, false),
@@ -237,6 +245,7 @@ export function roleDefaultGrants(role: string): StoredAccess {
       comandas: flags(true, false, false, false),
       clients: flags(true, false, false, false, { hidePhones: true }),
       anamnesis: flags(true, true, false, false, { viewAll: false }),
+      checklists: flags(true, false, false, false, { viewAll: false }),
       goals: flags(true, false, false, false, { viewAll: false }),
       commissions: flags(true, false, false, false, { viewAll: false }),
       support: flags(true, true, false, false),
@@ -361,6 +370,10 @@ export function canViewAllAnamnesis(access: Pick<Access, "isAdmin" | "grants">) 
 
 export function canViewAllGoals(access: Pick<Access, "isAdmin" | "grants">) {
   return canAccess(access, "goals", "viewAll");
+}
+
+export function canViewAllChecklists(access: Pick<Access, "isAdmin" | "grants">) {
+  return canAccess(access, "checklists", "viewAll");
 }
 
 export function canManageCommissions(access: Pick<Access, "isAdmin" | "grants">) {

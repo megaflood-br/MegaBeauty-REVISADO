@@ -171,6 +171,7 @@ export type MobileBootstrapPayload = {
     invoices: boolean;
     suppliers: boolean;
     docs: boolean;
+    checklists: boolean;
     support: boolean;
   };
   stats: MobileTodayStats;
@@ -643,6 +644,7 @@ export async function loadMobileBootstrapData(input: {
       invoices: canAccess(access, "invoices"),
       suppliers: canAccess(access, "suppliers"),
       docs: canAccess(access, "docs"),
+      checklists: canAccess(access, "checklists") && modules.checklists,
       support: canAccess(access, "support"),
     },
     stats,

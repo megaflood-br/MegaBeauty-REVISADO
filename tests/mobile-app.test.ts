@@ -23,10 +23,11 @@ describe("mobile app helpers", () => {
     expect(parseMobileTab(undefined)).toBe("hoje");
   });
 
-  it("supports all 16 native salon mobile modules", () => {
-    expect(MOBILE_NATIVE_MODULE_IDS).toHaveLength(16);
+  it("supports all 17 native salon mobile modules", () => {
+    expect(MOBILE_NATIVE_MODULE_IDS).toHaveLength(17);
     expect(parseMobileModule("FINANCEIRO")).toBe("financeiro");
     expect(parseMobileModule("marketing")).toBe("marketing");
+    expect(parseMobileModule("checklists")).toBe("checklists");
     expect(parseMobileModule("configuracoes")).toBe("configuracoes");
     expect(parseMobileModule("invalido")).toBeNull();
     expect(parseMobileModule(undefined)).toBeNull();

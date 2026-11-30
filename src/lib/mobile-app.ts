@@ -95,6 +95,7 @@ export const MOBILE_NATIVE_MODULE_IDS = [
   "promocoes",
   "equipe",
   "anamneses",
+  "checklists",
   "notas",
   "fornecedores",
   "documentacao",

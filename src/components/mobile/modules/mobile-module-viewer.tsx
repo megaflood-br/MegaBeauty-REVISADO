@@ -42,6 +42,10 @@ import {
   type MobileSupportPayload,
   type MobileTeamPayload,
 } from "@/components/mobile/modules/mobile-admin-modules";
+import {
+  MobileChecklistsModule,
+  type MobileChecklistsPayload,
+} from "@/components/mobile/modules/mobile-checklists-module";
 
 export const MOBILE_MODULE_META: Record<
   MobileNativeModuleId,
@@ -58,6 +62,7 @@ export const MOBILE_MODULE_META: Record<
   promocoes: { title: "Promoções", subtitle: "Descontos ativos e campanhas" },
   equipe: { title: "Equipe", subtitle: "Profissionais, horários e comissões" },
   anamneses: { title: "Anamneses", subtitle: "Fichas preenchidas e convites" },
+  checklists: { title: "Checklists", subtitle: "Rotinas vinculadas às profissionais" },
   notas: { title: "Notas Fiscais", subtitle: "NFS-e e NFC-e emitidas" },
   fornecedores: { title: "Fornecedores", subtitle: "Pedidos e códigos de retirada" },
   documentacao: { title: "Documentação & POPs", subtitle: "Procedimentos e documentos" },
@@ -271,6 +276,14 @@ export function MobileModuleViewer({
             <MobileAnamnesisModule
               payload={payload as unknown as MobileAnamnesisPayload}
               bootstrap={bootstrap}
+              onReload={reload}
+              onToast={onToast}
+            />
+          ) : null}
+
+          {moduleId === "checklists" ? (
+            <MobileChecklistsModule
+              payload={payload as unknown as MobileChecklistsPayload}
               onReload={reload}
               onToast={onToast}
             />

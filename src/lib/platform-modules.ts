@@ -42,6 +42,13 @@ export const PLATFORM_MODULES = [
     areaHint: "/marketing (Planner)",
   },
   {
+    key: "checklists",
+    label: "Checklists da Equipe",
+    group: "Salão",
+    description: "Criação de listas de rotinas diárias, semanais, mensais ou avulsas vinculadas às profissionais com acompanhamento de conclusão.",
+    areaHint: "/checklists e /app",
+  },
+  {
     key: "webImageSearch",
     label: "Busca Automática de Fotos na Internet",
     group: "Global",
@@ -98,6 +105,7 @@ export function defaultPlatformModules(): PlatformModulesConfig {
     aiMarketingStudio: true,
     instagramPublish: true,
     marketingPlanner: true,
+    checklists: true,
     webImageSearch: true,
     onboardingTours: true,
     mobileApp: true,
