@@ -384,7 +384,7 @@ export function MobileChatTab({
                               envio automático ·
                             </span>
                           ) : null}
-                          <span>{formatTime(msg.createdAt)}</span>
+                          <span>{formatTime(new Date(msg.createdAt))}</span>
                           {isOut ? <CheckCheck size={12} /> : null}
                         </div>
                       </div>

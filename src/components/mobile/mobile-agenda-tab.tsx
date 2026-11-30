@@ -17,7 +17,7 @@ import type { MobileAppointmentItem, MobileBootstrapPayload } from "@/lib/mobile
 import { buildMobileWeekStrip } from "@/lib/mobile-app";
 import { formatTime, shiftCalendarDate } from "@/lib/dates";
 import { formatBRL } from "@/lib/money";
-import { APPOINTMENT_STATUS_LABELS } from "@/lib/constants";
+import { STATUS_LABEL, type AppointmentStatus } from "@/lib/constants";
 import { updateAppointmentStatus } from "@/app/actions/appointments";
 import { createComandaFromAppointment } from "@/app/actions/comandas";
 import { MobileBottomSheet } from "@/components/mobile/mobile-sheet";
@@ -87,7 +87,7 @@ export function MobileAgendaTab({
         onToast(res.error);
         return;
       }
-      onToast(`Status atualizado para ${APPOINTMENT_STATUS_LABELS[nextStatus] ?? nextStatus}.`);
+      onToast(`Status atualizado para ${STATUS_LABEL[nextStatus as AppointmentStatus] ?? nextStatus}.`);
       onSelectAppointment(null);
       await onRefresh();
     } finally {
@@ -265,10 +265,10 @@ export function MobileAgendaTab({
               />
               <div className="flex w-13 shrink-0 flex-col justify-center">
                 <span className="text-sm font-bold tabular-nums text-ink">
-                  {formatTime(appt.startAt)}
+                  {formatTime(new Date(appt.startAt))}
                 </span>
                 <span className="text-[11px] tabular-nums text-ink-soft">
-                  {formatTime(appt.endAt)}
+                  {formatTime(new Date(appt.endAt))}
                 </span>
               </div>
               <div className="min-w-0 flex-1">
@@ -277,7 +277,7 @@ export function MobileAgendaTab({
                   <span
                     className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusChipStyle(appt.status)}`}
                   >
-                    {APPOINTMENT_STATUS_LABELS[appt.status] ?? appt.status}
+                    {STATUS_LABEL[appt.status as AppointmentStatus] ?? appt.status}
                   </span>
                 </div>
                 <p className="mt-0.5 truncate text-xs text-ink-soft">
@@ -309,7 +309,7 @@ export function MobileAgendaTab({
         title={selectedAppointment?.clientName ?? "Atendimento"}
         subtitle={
           selectedAppointment
-            ? `${formatTime(selectedAppointment.startAt)} – ${formatTime(selectedAppointment.endAt)} · ${selectedAppointment.professionalName}`
+            ? `${formatTime(new Date(selectedAppointment.startAt))} – ${formatTime(new Date(selectedAppointment.endAt))} · ${selectedAppointment.professionalName}`
             : undefined
         }
       >
@@ -319,7 +319,7 @@ export function MobileAgendaTab({
               <div>
                 <p className="text-[11px] font-medium text-ink-soft">Status atual</p>
                 <p className="mt-0.5 text-sm font-bold text-ink">
-                  {APPOINTMENT_STATUS_LABELS[selectedAppointment.status] ??
+                  {STATUS_LABEL[selectedAppointment.status as AppointmentStatus] ??
                     selectedAppointment.status}
                 </p>
               </div>

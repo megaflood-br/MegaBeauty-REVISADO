@@ -20,7 +20,7 @@ import type { MobileAppointmentItem, MobileBootstrapPayload } from "@/lib/mobile
 import { greetingForHour, type MobileTabId } from "@/lib/mobile-app";
 import { formatTime } from "@/lib/dates";
 import { formatBRL } from "@/lib/money";
-import { APPOINTMENT_STATUS_LABELS } from "@/lib/constants";
+import { STATUS_LABEL, type AppointmentStatus } from "@/lib/constants";
 import { PWAInstallCard } from "@/components/mobile/pwa-install-banner";
 
 function statusTone(status: string): string {
@@ -322,10 +322,10 @@ export function MobileHomeTab({
                     style={{ backgroundColor: `${appt.professionalColor || "#b45309"}18` }}
                   >
                     <span className="text-sm font-bold tabular-nums text-ink">
-                      {formatTime(appt.startAt)}
+                      {formatTime(new Date(appt.startAt))}
                     </span>
                     <span className="text-[10px] font-medium tabular-nums text-ink-soft">
-                      {formatTime(appt.endAt)}
+                      {formatTime(new Date(appt.endAt))}
                     </span>
                   </div>
 
@@ -335,7 +335,7 @@ export function MobileHomeTab({
                       <span
                         className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusTone(appt.status)}`}
                       >
-                        {APPOINTMENT_STATUS_LABELS[appt.status] ?? appt.status}
+                        {STATUS_LABEL[appt.status as AppointmentStatus] ?? appt.status}
                       </span>
                     </div>
                     <p className="mt-0.5 truncate text-xs text-ink-soft">

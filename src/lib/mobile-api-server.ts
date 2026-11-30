@@ -19,7 +19,7 @@ import {
   type QuickReplyTemplate,
 } from "@/lib/inbox-insights";
 import { computeMobileTodayStats, type MobileTodayStats } from "@/lib/mobile-app";
-import { canAccess, canViewAllAgenda, shouldHidePhones, type ResolvedAccess } from "@/lib/permissions";
+import { canAccess, canViewAllAgenda, shouldHidePhones, type Access } from "@/lib/permissions";
 import { loadPlatformModules } from "@/lib/platform-modules-server";
 import type { PlatformModulesConfig } from "@/lib/platform-modules";
 import { loadReceptionistConfig } from "@/lib/receptionist-runtime";
@@ -276,7 +276,7 @@ export async function loadMobileBootstrapData(input: {
     publicAppUrl: string | null;
     instagramUsername: string | null;
   };
-  access: ResolvedAccess;
+  access: Access;
   modules: PlatformModulesConfig;
   dateParam?: string | null;
 }): Promise<MobileBootstrapPayload> {
@@ -373,7 +373,7 @@ export async function loadMobileBootstrapData(input: {
       orderBy: [{ status: "asc" }, { createdAt: "desc" }],
       take: 45,
     }),
-    canAccess(access, "whatsapp")
+    canAccess(access, "atendimento")
       ? prisma.conversation.findMany({
           where: { tenantId },
           include: {
@@ -613,11 +613,11 @@ export async function loadMobileBootstrapData(input: {
       comandasEdit: canAccess(access, "comandas", "edit"),
       clients: canAccess(access, "clients"),
       clientsCreate: canAccess(access, "clients", "create"),
-      whatsapp: canAccess(access, "whatsapp"),
+      whatsapp: canAccess(access, "atendimento"),
       finance: canAccess(access, "finance"),
-      inventory: canAccess(access, "inventory"),
+      inventory: canAccess(access, "stock"),
       services: canAccess(access, "services"),
-      packages: canAccess(access, "packages") && modules.packages,
+      packages: canAccess(access, "comandas") && modules.packages,
       marketing: canAccess(access, "marketing"),
       receptionist: canAccess(access, "receptionist"),
       commissions: canAccess(access, "commissions"),

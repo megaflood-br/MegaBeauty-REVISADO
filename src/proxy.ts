@@ -25,6 +25,7 @@ const PUBLIC_PREFIXES = [
   "/api/webhooks",
   "/api/instagram/oauth/callback",
   "/api/health",
+  "/api/mobile/auth/login",
   "/uploads",
 ];
 
@@ -140,19 +141,31 @@ export async function proxy(request: NextRequest) {
     return forwardRequest(request, detected, null);
   }
 
-  const token = request.cookies.get(SESSION_COOKIE)?.value;
-  if (!token) {
+  const isMobileApi =
+    detected.effectivePathname === "/api/mobile" ||
+    detected.effectivePathname.startsWith("/api/mobile/");
+
+  const authHeader = isMobileApi ? request.headers.get("authorization") || "" : "";
+  const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  const token = bearerMatch?.[1]?.trim() || request.cookies.get(SESSION_COOKIE)?.value;
+
+  const rejectUnauthorized = () => {
+    if (isMobileApi) {
+      return NextResponse.json({ error: "Faça login para acessar o aplicativo." }, { status: 401 });
+    }
     const url = request.nextUrl.clone();
     url.pathname = detected.rewritePath && detected.slug ? `/t/${detected.slug}/login` : "/login";
     url.searchParams.set("next", pathname);
     return stampPartnerRef(request, NextResponse.redirect(url));
+  };
+
+  if (!token) {
+    return rejectUnauthorized();
   }
 
   const secretValue = process.env.AUTH_SECRET;
   if (!secretValue) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/login";
-    return stampPartnerRef(request, NextResponse.redirect(url));
+    return rejectUnauthorized();
   }
 
   try {
@@ -164,16 +177,12 @@ export async function proxy(request: NextRequest) {
       typeof payload.impersonatorId === "string" ? payload.impersonatorId : undefined;
 
     if (!tenantId || !role) {
-      const url = request.nextUrl.clone();
-      url.pathname = "/login";
-      return stampPartnerRef(request, NextResponse.redirect(url));
+      return rejectUnauthorized();
     }
 
     return forwardRequest(request, detected, { tenantId, role, impersonatorId });
   } catch {
-    const url = request.nextUrl.clone();
-    url.pathname = detected.rewritePath && detected.slug ? `/t/${detected.slug}/login` : "/login";
-    return stampPartnerRef(request, NextResponse.redirect(url));
+    return rejectUnauthorized();
   }
 }
 

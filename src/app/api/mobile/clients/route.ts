@@ -6,7 +6,7 @@ import {
   loadMobileClientInsights,
 } from "@/lib/mobile-api-server";
 import { canAccess, shouldHidePhones } from "@/lib/permissions";
-import { normalizePhone, redactPhone } from "@/lib/utils";
+import { digitsOnly, redactPhone } from "@/lib/utils";
 
 export const runtime = "nodejs";
 
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
 
   const body = (rawBody ?? {}) as Record<string, unknown>;
   const name = String(body.name ?? "").trim();
-  const phone = normalizePhone(String(body.phone ?? ""));
+  const phone = digitsOnly(String(body.phone ?? ""));
   const email = String(body.email ?? "").trim() || null;
   const district = String(body.district ?? "").trim() || null;
   const notes = String(body.notes ?? "").trim() || null;

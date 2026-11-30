@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import type { MobileBootstrapPayload, MobileComandaItem } from "@/lib/mobile-api-server";
 import { formatBRL, parseBRLToCents } from "@/lib/money";
-import { PAYMENT_METHOD_LABELS } from "@/lib/constants";
+import { PAYMENT_LABEL, type PaymentMethod } from "@/lib/constants";
 import { addComandaItem, closeComanda, removeComandaItem } from "@/app/actions/comandas";
 import { MobileBottomSheet } from "@/components/mobile/mobile-sheet";
 
@@ -140,7 +140,7 @@ export function MobileComandasTab({
                       <>
                         <span>·</span>
                         <span>
-                          {PAYMENT_METHOD_LABELS[comanda.paymentMethod] ?? comanda.paymentMethod}
+                          {PAYMENT_LABEL[comanda.paymentMethod as PaymentMethod] ?? comanda.paymentMethod}
                         </span>
                       </>
                     ) : null}
@@ -498,7 +498,7 @@ function ComandaCheckoutSheet({
               <p className="text-xs font-semibold">Pagamento recebido</p>
               <p className="text-xs text-emerald-700">
                 {comanda.paymentMethod
-                  ? PAYMENT_METHOD_LABELS[comanda.paymentMethod] ?? comanda.paymentMethod
+                  ? PAYMENT_LABEL[comanda.paymentMethod as PaymentMethod] ?? comanda.paymentMethod
                   : "Encerrada"}
               </p>
             </div>

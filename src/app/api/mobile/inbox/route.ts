@@ -15,7 +15,7 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   const auth = await authenticateMobileRequest(request);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
-  if (!canAccess(auth.access, "whatsapp")) {
+  if (!canAccess(auth.access, "atendimento")) {
     return NextResponse.json({ error: "Sem permissão para acessar atendimento." }, { status: 403 });
   }
 
@@ -83,7 +83,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const auth = await authenticateMobileRequest(request);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
-  if (!canAccess(auth.access, "whatsapp")) {
+  if (!canAccess(auth.access, "atendimento")) {
     return NextResponse.json({ error: "Sem permissão para enviar mensagens." }, { status: 403 });
   }
 
