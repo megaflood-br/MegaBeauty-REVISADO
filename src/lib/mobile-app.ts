@@ -82,3 +82,33 @@ export function greetingForHour(hour: number): string {
   if (hour < 18) return "Boa tarde";
   return "Boa noite";
 }
+
+export const MOBILE_NATIVE_MODULE_IDS = [
+  "financeiro",
+  "estoque",
+  "servicos",
+  "pacotes",
+  "comissoes",
+  "metas",
+  "marketing",
+  "recepcionista",
+  "promocoes",
+  "equipe",
+  "anamneses",
+  "notas",
+  "fornecedores",
+  "documentacao",
+  "suporte",
+  "configuracoes",
+] as const;
+
+export type MobileNativeModuleId = (typeof MOBILE_NATIVE_MODULE_IDS)[number];
+
+export function parseMobileModule(value?: string | null): MobileNativeModuleId | null {
+  const raw = String(value ?? "").trim().toLowerCase();
+  if ((MOBILE_NATIVE_MODULE_IDS as readonly string[]).includes(raw)) {
+    return raw as MobileNativeModuleId;
+  }
+  return null;
+}
+

@@ -17,7 +17,7 @@ import {
   Wifi,
 } from "lucide-react";
 import type { MobileAppointmentItem, MobileBootstrapPayload } from "@/lib/mobile-api-server";
-import { greetingForHour, type MobileTabId } from "@/lib/mobile-app";
+import { greetingForHour, type MobileNativeModuleId, type MobileTabId } from "@/lib/mobile-app";
 import { formatTime } from "@/lib/dates";
 import { formatBRL } from "@/lib/money";
 import { STATUS_LABEL, type AppointmentStatus } from "@/lib/constants";
@@ -42,6 +42,7 @@ function statusTone(status: string): string {
 export function MobileHomeTab({
   data,
   onNavigateTab,
+  onOpenModule,
   onOpenNewAppointment,
   onOpenNewComanda,
   onOpenNewClient,
@@ -50,6 +51,7 @@ export function MobileHomeTab({
 }: {
   data: MobileBootstrapPayload;
   onNavigateTab: (tab: MobileTabId) => void;
+  onOpenModule: (mod: MobileNativeModuleId) => void;
   onOpenNewAppointment: () => void;
   onOpenNewComanda: () => void;
   onOpenNewClient: () => void;
@@ -95,10 +97,18 @@ export function MobileHomeTab({
               {data.whatsappConnected ? "WhatsApp" : "Offline"}
             </span>
             {data.receptionist.enabled ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-wine/85 px-2.5 py-1 text-[11px] font-semibold text-white">
+              <button
+                type="button"
+                onClick={() =>
+                  data.permissions.receptionist
+                    ? onOpenModule("recepcionista")
+                    : onNavigateTab("mais")
+                }
+                className="inline-flex items-center gap-1 rounded-full bg-wine/85 px-2.5 py-1 text-[11px] font-semibold text-white transition active:scale-95"
+              >
                 <Bot size={12} />
                 {data.receptionist.name}
-              </span>
+              </button>
             ) : null}
           </div>
         </div>
@@ -195,7 +205,15 @@ export function MobileHomeTab({
 
         <button
           type="button"
-          onClick={() => onNavigateTab("mais")}
+          onClick={() => {
+            if (data.stats.lowStockCount > 0 && data.permissions.inventory) {
+              onOpenModule("estoque");
+            } else if (data.permissions.finance) {
+              onOpenModule("financeiro");
+            } else {
+              onNavigateTab("mais");
+            }
+          }}
           className="flex min-h-[104px] flex-col justify-between rounded-2xl border border-line bg-paper p-4 text-left shadow-xs transition active:scale-[0.98]"
         >
           <div className="flex items-center justify-between">
@@ -276,7 +294,7 @@ export function MobileHomeTab({
           {data.permissions.marketing ? (
             <button
               type="button"
-              onClick={() => onNavigateTab("mais")}
+              onClick={() => onOpenModule("marketing")}
               className="flex min-h-[52px] shrink-0 items-center gap-2.5 rounded-2xl border border-line bg-paper px-4 py-3 text-sm font-semibold text-ink shadow-xs transition active:scale-[0.97]"
             >
               <Sparkles size={18} className="text-wine" />

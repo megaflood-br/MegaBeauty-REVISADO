@@ -3,6 +3,8 @@ import {
   buildMobileWeekStrip,
   computeMobileTodayStats,
   greetingForHour,
+  MOBILE_NATIVE_MODULE_IDS,
+  parseMobileModule,
   parseMobileTab,
 } from "@/lib/mobile-app";
 import {
@@ -19,6 +21,15 @@ describe("mobile app helpers", () => {
     expect(parseMobileTab("mais")).toBe("mais");
     expect(parseMobileTab("desconhecida")).toBe("hoje");
     expect(parseMobileTab(undefined)).toBe("hoje");
+  });
+
+  it("supports all 16 native salon mobile modules", () => {
+    expect(MOBILE_NATIVE_MODULE_IDS).toHaveLength(16);
+    expect(parseMobileModule("FINANCEIRO")).toBe("financeiro");
+    expect(parseMobileModule("marketing")).toBe("marketing");
+    expect(parseMobileModule("configuracoes")).toBe("configuracoes");
+    expect(parseMobileModule("invalido")).toBeNull();
+    expect(parseMobileModule(undefined)).toBeNull();
   });
 
   it("builds a 7-day Sunday-to-Saturday week strip around the selected date", () => {

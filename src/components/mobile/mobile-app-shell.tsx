@@ -13,13 +13,14 @@ import {
   RefreshCw,
 } from "lucide-react";
 import type { MobileAppointmentItem, MobileBootstrapPayload } from "@/lib/mobile-api-server";
-import type { MobileTabId } from "@/lib/mobile-app";
+import type { MobileNativeModuleId, MobileTabId } from "@/lib/mobile-app";
 import { OfflineBanner } from "@/components/mobile/pwa-install-banner";
 import { MobileHomeTab } from "@/components/mobile/mobile-home-tab";
 import { MobileAgendaTab } from "@/components/mobile/mobile-agenda-tab";
 import { MobileComandasTab } from "@/components/mobile/mobile-comandas-tab";
 import { MobileChatTab } from "@/components/mobile/mobile-chat-tab";
 import { MobileMoreTab } from "@/components/mobile/mobile-more-tab";
+import { MOBILE_MODULE_META } from "@/components/mobile/modules/mobile-module-viewer";
 import { MobileActionSheets, type MobileSheetType } from "@/components/mobile/mobile-action-sheets";
 
 const TAB_LABELS: Record<MobileTabId, string> = {
@@ -33,12 +34,15 @@ const TAB_LABELS: Record<MobileTabId, string> = {
 export function MobileAppShell({
   initialData,
   initialTab = "hoje",
+  initialModule = null,
 }: {
   initialData: MobileBootstrapPayload;
   initialTab?: MobileTabId;
+  initialModule?: MobileNativeModuleId | null;
 }) {
   const [data, setData] = useState<MobileBootstrapPayload>(initialData);
-  const [activeTab, setActiveTab] = useState<MobileTabId>(initialTab);
+  const [activeTab, setActiveTab] = useState<MobileTabId>(initialModule ? "mais" : initialTab);
+  const [activeModule, setActiveModule] = useState<MobileNativeModuleId | null>(initialModule);
   const [selectedDate, setSelectedDate] = useState<string>(initialData.date);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingDate, setLoadingDate] = useState(false);
@@ -46,6 +50,16 @@ export function MobileAppShell({
   const [selectedAppointment, setSelectedAppointment] = useState<MobileAppointmentItem | null>(null);
   const [selectedComandaId, setSelectedComandaId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  const selectTab = useCallback((tab: MobileTabId) => {
+    setActiveTab(tab);
+    setActiveModule(null);
+  }, []);
+
+  const openNativeModule = useCallback((mod: MobileNativeModuleId) => {
+    setActiveModule(mod);
+    setActiveTab("mais");
+  }, []);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -177,7 +191,7 @@ export function MobileAppShell({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => selectTab(item.id)}
                   className={`flex min-h-[46px] w-full items-center justify-between rounded-2xl px-3.5 text-sm font-semibold transition ${
                     active
                       ? "bg-[var(--brand-secondary,#0f172a)] text-white shadow-xs"
@@ -221,7 +235,9 @@ export function MobileAppShell({
               </div>
               <div className="min-w-0">
                 <div className="truncate text-sm font-bold leading-tight text-ink">
-                  {TAB_LABELS[activeTab]}
+                  {activeTab === "mais" && activeModule
+                    ? MOBILE_MODULE_META[activeModule].title
+                    : TAB_LABELS[activeTab]}
                 </div>
                 <div className="truncate text-[11px] leading-tight text-ink-soft lg:hidden">
                   {data.tenant.name}
@@ -255,17 +271,18 @@ export function MobileAppShell({
             {activeTab === "hoje" ? (
               <MobileHomeTab
                 data={data}
-                onNavigateTab={setActiveTab}
+                onNavigateTab={selectTab}
+                onOpenModule={openNativeModule}
                 onOpenNewAppointment={() => setActiveSheet("appointment")}
                 onOpenNewComanda={() => setActiveSheet("comanda")}
                 onOpenNewClient={() => setActiveSheet("client")}
                 onSelectAppointment={(appt) => {
                   setSelectedAppointment(appt);
-                  setActiveTab("agenda");
+                  selectTab("agenda");
                 }}
                 onSelectComanda={(comandaId) => {
                   setSelectedComandaId(comandaId);
-                  setActiveTab("comandas");
+                  selectTab("comandas");
                 }}
               />
             ) : null}
@@ -306,6 +323,9 @@ export function MobileAppShell({
             {activeTab === "mais" ? (
               <MobileMoreTab
                 data={data}
+                activeModule={activeModule}
+                onSelectModule={setActiveModule}
+                onRefresh={handleRefresh}
                 onOpenNewClient={() => setActiveSheet("client")}
                 onToast={showToast}
               />
@@ -350,7 +370,7 @@ export function MobileAppShell({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => selectTab(item.id)}
                 className={`relative flex min-h-[60px] flex-col items-center justify-center gap-1 transition active:scale-95 ${
                   active ? "text-wine" : "text-ink-soft"
                 }`}

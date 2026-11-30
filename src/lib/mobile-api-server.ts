@@ -19,7 +19,13 @@ import {
   type QuickReplyTemplate,
 } from "@/lib/inbox-insights";
 import { computeMobileTodayStats, type MobileTodayStats } from "@/lib/mobile-app";
-import { canAccess, canViewAllAgenda, shouldHidePhones, type Access } from "@/lib/permissions";
+import {
+  canAccess,
+  canManageCommissions,
+  canViewAllAgenda,
+  shouldHidePhones,
+  type Access,
+} from "@/lib/permissions";
 import { loadPlatformModules } from "@/lib/platform-modules-server";
 import type { PlatformModulesConfig } from "@/lib/platform-modules";
 import { loadReceptionistConfig } from "@/lib/receptionist-runtime";
@@ -156,9 +162,16 @@ export type MobileBootstrapPayload = {
     marketing: boolean;
     receptionist: boolean;
     commissions: boolean;
+    commissionsManage: boolean;
     goals: boolean;
     settings: boolean;
     team: boolean;
+    promotions: boolean;
+    anamnesis: boolean;
+    invoices: boolean;
+    suppliers: boolean;
+    docs: boolean;
+    support: boolean;
   };
   stats: MobileTodayStats;
   professionals: {
@@ -570,7 +583,7 @@ export async function loadMobileBootstrapData(input: {
     lowStockCount: lowStockProducts.length,
   });
 
-  const sumTx = (list: { type: string; amountCents: number }[], kind: "IN" | "OUT") =>
+  const sumTx = (list: { type: string; amountCents: number }[], kind: "INCOME" | "EXPENSE") =>
     list.filter((tx) => tx.type === kind).reduce((sum, tx) => sum + tx.amountCents, 0);
 
   const baseAppUrl = tenant.publicAppUrl?.trim().replace(/\/+$/, "");
@@ -621,9 +634,16 @@ export async function loadMobileBootstrapData(input: {
       marketing: canAccess(access, "marketing"),
       receptionist: canAccess(access, "receptionist"),
       commissions: canAccess(access, "commissions"),
+      commissionsManage: canManageCommissions(access),
       goals: canAccess(access, "goals"),
       settings: canAccess(access, "settings"),
       team: canAccess(access, "team"),
+      promotions: canAccess(access, "promotions"),
+      anamnesis: canAccess(access, "anamnesis"),
+      invoices: canAccess(access, "invoices"),
+      suppliers: canAccess(access, "suppliers"),
+      docs: canAccess(access, "docs"),
+      support: canAccess(access, "support"),
     },
     stats,
     professionals,
@@ -648,10 +668,10 @@ export async function loadMobileBootstrapData(input: {
       bookingUrl,
     }),
     more: {
-      financeTodayInCents: sumTx(todayTransactions, "IN"),
-      financeTodayOutCents: sumTx(todayTransactions, "OUT"),
-      financeMonthInCents: sumTx(monthTransactions, "IN"),
-      financeMonthOutCents: sumTx(monthTransactions, "OUT"),
+      financeTodayInCents: sumTx(todayTransactions, "INCOME"),
+      financeTodayOutCents: sumTx(todayTransactions, "EXPENSE"),
+      financeMonthInCents: sumTx(monthTransactions, "INCOME"),
+      financeMonthOutCents: sumTx(monthTransactions, "EXPENSE"),
       lowStockProducts: lowStockProducts.slice(0, 8),
       activePackagesCount,
       scheduledPostsCount,

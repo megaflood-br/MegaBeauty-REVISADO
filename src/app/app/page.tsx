@@ -3,7 +3,7 @@ import { Smartphone } from "lucide-react";
 import { requireTenant } from "@/lib/tenant";
 import { loadPlatformModules } from "@/lib/platform-modules-server";
 import { loadMobileBootstrapData } from "@/lib/mobile-api-server";
-import { parseMobileTab } from "@/lib/mobile-app";
+import { parseMobileModule, parseMobileTab } from "@/lib/mobile-app";
 import { MobileAppShell } from "@/components/mobile/mobile-app-shell";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function MobileAppPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; date?: string }>;
+  searchParams: Promise<{ tab?: string; date?: string; module?: string }>;
 }) {
   const [{ session, tenant, access }, modules, params] = await Promise.all([
     requireTenant(),
@@ -49,5 +49,11 @@ export default async function MobileAppPage({
     dateParam: params.date,
   });
 
-  return <MobileAppShell initialData={initialData} initialTab={parseMobileTab(params.tab)} />;
+  return (
+    <MobileAppShell
+      initialData={initialData}
+      initialTab={parseMobileTab(params.tab)}
+      initialModule={parseMobileModule(params.module)}
+    />
+  );
 }
