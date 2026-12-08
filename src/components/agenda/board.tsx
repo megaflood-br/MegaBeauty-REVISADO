@@ -1,8 +1,23 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { Bot, ChevronLeft, ChevronRight, Lock } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  Bot,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ExternalLink,
+  Link2,
+  Lock,
+  MessageCircle,
+  XCircle,
+} from "lucide-react";
+import { updateAppointmentStatus } from "@/app/actions/appointments";
 import { AppointmentEditor } from "@/components/agenda/appointment-editor";
 import { ScheduleBlockEditor } from "@/components/agenda/schedule-block-editor";
 import type {
@@ -11,6 +26,7 @@ import type {
   AgendaProfessional,
   AgendaScheduleBlock,
   AgendaService,
+  PendingOnlineRequest,
 } from "@/components/agenda/types";
 import { Avatar, Badge, Button } from "@/components/ui";
 import { STATUS_COLOR, STATUS_LABEL, type AppointmentStatus } from "@/lib/constants";
@@ -119,11 +135,13 @@ function placeBlocks(
 
 export function AgendaBoard({
   date,
+  bookingSlug,
   openTime,
   closeTime,
   slotMinutes,
   professionals,
   appointments,
+  pendingOnlineRequests = [],
   blocks = [],
   clients,
   services,
@@ -137,11 +155,13 @@ export function AgendaBoard({
   hidePhones = false,
 }: {
   date: string;
+  bookingSlug?: string;
   openTime: string;
   closeTime: string;
   slotMinutes: number;
   professionals: AgendaProfessional[];
   appointments: AgendaAppointment[];
+  pendingOnlineRequests?: PendingOnlineRequest[];
   blocks?: AgendaScheduleBlock[];
   clients: AgendaClient[];
   services: AgendaService[];
@@ -154,15 +174,50 @@ export function AgendaBoard({
   canViewComanda?: boolean;
   hidePhones?: boolean;
 }) {
+  const router = useRouter();
   const slots = useMemo(() => buildSlots(openTime, closeTime, slotMinutes), [openTime, closeTime, slotMinutes]);
   const [draft, setDraft] = useState<{ professionalId: string; time: string } | null>(null);
   const [selected, setSelected] = useState<AgendaAppointment | null>(null);
   const [blockDraft, setBlockDraft] = useState<{ professionalId: string; time: string } | null>(null);
   const [selectedBlock, setSelectedBlock] = useState<AgendaScheduleBlock | null>(null);
+  const [copiedBookingLink, setCopiedBookingLink] = useState(false);
+  const [showPendingQueue, setShowPendingQueue] = useState(true);
+  const [queueBusyId, setQueueBusyId] = useState<string | null>(null);
+  const [queueNotice, setQueueNotice] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
+
   const openMin = parseHHmm(openTime);
   const closeMin = parseHHmm(closeTime);
   const gridHeight = slots.length * SLOT_H;
   const defaultBlockStart = slots.includes("12:00") ? "12:00" : slots[0] ?? openTime;
+
+  function copyPublicBookingLink() {
+    if (!bookingSlug) return;
+    const url = `${window.location.origin}/agendar/${bookingSlug}`;
+    void navigator.clipboard.writeText(url).then(() => {
+      setCopiedBookingLink(true);
+      window.setTimeout(() => setCopiedBookingLink(false), 2400);
+    });
+  }
+
+  function handleReviewOnlineRequest(req: PendingOnlineRequest, nextStatus: "CONFIRMED" | "CANCELLED") {
+    setQueueBusyId(req.id);
+    setQueueNotice(null);
+    startTransition(async () => {
+      const res = await updateAppointmentStatus(req.id, nextStatus);
+      setQueueBusyId(null);
+      if (res && "error" in res && res.error) {
+        setQueueNotice(res.error);
+        return;
+      }
+      setQueueNotice(
+        nextStatus === "CONFIRMED"
+          ? `Agendamento de ${req.clientName} aprovado e confirmação enviada no WhatsApp.`
+          : `Solicitação de ${req.clientName} cancelada.`,
+      );
+      router.refresh();
+    });
+  }
 
   return (
     <div className="space-y-4">
@@ -179,6 +234,29 @@ export function AgendaBoard({
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {bookingSlug ? (
+            <div className="inline-flex items-center overflow-hidden rounded-xl border border-line bg-paper">
+              <button
+                type="button"
+                onClick={copyPublicBookingLink}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-ink transition hover:bg-sand whitespace-nowrap"
+                title="Copiar link da página de agendamento online para enviar às clientes"
+              >
+                {copiedBookingLink ? <Check size={14} className="text-emerald-600" /> : <Link2 size={14} />}
+                {copiedBookingLink ? "Link copiado!" : "Link de agendamento"}
+              </button>
+              <a
+                href={`/agendar/${bookingSlug}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="border-l border-line px-2.5 py-2 text-ink-soft transition hover:bg-sand hover:text-ink"
+                title="Abrir página de agendamento online"
+                aria-label="Abrir página de agendamento online"
+              >
+                <ExternalLink size={14} />
+              </a>
+            </div>
+          ) : null}
           {canBlockSlots && professionals.length > 0 ? (
             <Button
               type="button"
@@ -200,6 +278,112 @@ export function AgendaBoard({
           </Link>
         </div>
       </div>
+
+      {queueNotice ? (
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900"
+        >
+          {queueNotice}
+        </div>
+      ) : null}
+
+      {pendingOnlineRequests.length > 0 ? (
+        <section className="rounded-2xl border border-line bg-paper">
+          <button
+            type="button"
+            onClick={() => setShowPendingQueue((open) => !open)}
+            className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+          >
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-ink">
+                Solicitações online aguardando análise ({pendingOnlineRequests.length})
+              </p>
+              <p className="text-xs text-ink-soft">
+                Aprove para confirmar o horário e disparar automaticamente a mensagem de confirmação no WhatsApp.
+              </p>
+            </div>
+            <span className="shrink-0 text-ink-soft">
+              {showPendingQueue ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+            </span>
+          </button>
+
+          {showPendingQueue ? (
+            <div className="divide-y divide-line border-t border-line">
+              {pendingOnlineRequests.map((req) => {
+                const isBusy = queueBusyId === req.id;
+                return (
+                  <div
+                    key={req.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="font-semibold text-ink">{req.clientName}</span>
+                        <span className="text-xs text-ink-soft tabular-nums">#{req.protocolCode}</span>
+                        <span aria-hidden="true" className="text-ink-soft">·</span>
+                        <span
+                          className={
+                            req.whatsappInitiated
+                              ? "inline-flex items-center gap-1 text-xs font-medium text-emerald-700"
+                              : "text-xs text-amber-700"
+                          }
+                        >
+                          {req.whatsappInitiated ? <MessageCircle size={12} /> : null}
+                          {req.whatsappInitiated
+                            ? "WhatsApp iniciado pela cliente"
+                            : "Aguardando 1ª msg da cliente"}
+                        </span>
+                      </div>
+                      <p className="text-xs text-ink-soft tabular-nums">
+                        <span className="capitalize font-medium text-ink">{formatDayLabel(req.date)}</span> ·{" "}
+                        {formatTime(new Date(req.startAt))}–{formatTime(new Date(req.endAt))} ·{" "}
+                        {req.serviceNames.join(" + ") || "Serviço"} · {req.professionalName}
+                      </p>
+                      {req.notes ? (
+                        <p className="truncate text-xs text-ink-soft">Obs.: {req.notes}</p>
+                      ) : null}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {req.date !== date ? (
+                        <Link
+                          href={`/agenda?date=${req.date}`}
+                          className="rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink transition hover:bg-sand whitespace-nowrap"
+                        >
+                          Ver dia
+                        </Link>
+                      ) : null}
+                      {canEdit ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleReviewOnlineRequest(req, "CONFIRMED")}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60 whitespace-nowrap"
+                          >
+                            <CheckCircle2 size={14} />
+                            {isBusy ? "Salvando..." : "Aprovar"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleReviewOnlineRequest(req, "CANCELLED")}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-50 disabled:opacity-60 whitespace-nowrap"
+                          >
+                            <XCircle size={14} />
+                            Recusar
+                          </button>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
         {Object.entries(STATUS_LABEL).map(([key, label]) => (

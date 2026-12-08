@@ -1,12 +1,39 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { AlertCircle, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Search, X } from "lucide-react";
-import { getPublicBookingBusySlots, publicBook } from "@/app/actions/booking";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Copy,
+  MessageCircle,
+  RefreshCw,
+  Search,
+  User,
+  Users,
+  X,
+  XCircle,
+} from "lucide-react";
+import {
+  getPublicBookingBusySlots,
+  submitPublicBooking,
+  type PublicBookingReceipt,
+} from "@/app/actions/booking";
 import { Button, Field, Input } from "@/components/ui";
-import { SearchSelect } from "@/components/search-select";
 import { formatBRL } from "@/lib/money";
-import { calendarDate, formatDayLabel, minutesToLabel, shiftCalendarDate, zonedDateTime } from "@/lib/dates";
+import {
+  calendarDate,
+  formatDayLabel,
+  minutesToLabel,
+  shiftCalendarDate,
+  zonedDateTime,
+} from "@/lib/dates";
 import { bestPromotion, type PromoRule } from "@/lib/promotions";
 import {
   PUBLIC_BOOKING_MAX_DAYS,
@@ -14,22 +41,34 @@ import {
   calculateSelectedServicesTotals,
   filterEligibleProfessionals,
   formatSlotEndTime,
+  groupSlotsByPeriod,
   isDateInBookingWindow,
-  publicBookingSlotOptions,
-  publicBookingSlotsForDate,
+  publicBookingAggregateSlots,
   type BookingBusyInterval,
 } from "@/lib/booking-availability";
-import { cn } from "@/lib/utils";
+import { ANY_PROFESSIONAL_ID, formatPhoneMaskBR } from "@/lib/public-booking";
+import { cn, initials } from "@/lib/utils";
 
-type Service = { id: string; name: string; durationMin: number; priceCents: number };
+type Service = {
+  id: string;
+  name: string;
+  description?: string | null;
+  durationMin: number;
+  priceCents: number;
+  categoryName?: string | null;
+};
+
 type Professional = {
   id: string;
   name: string;
+  specialty?: string | null;
   color: string;
   workStart?: string | null;
   workEnd?: string | null;
   serviceIds: string[];
 };
+
+type WizardStep = 1 | 2 | 3;
 
 const EMPTY_PROMOTIONS: PromoRule[] = [];
 const DAYS_PER_PAGE = 7;
@@ -45,6 +84,7 @@ export function BookingWizard({
   slotMinutes,
   today: initialToday,
   maxDays = PUBLIC_BOOKING_MAX_DAYS,
+  hasSalonWhatsApp = true,
   promotions = EMPTY_PROMOTIONS,
 }: {
   slug: string;
@@ -57,25 +97,48 @@ export function BookingWizard({
   slotMinutes: number;
   today?: string;
   maxDays?: number;
+  hasSalonWhatsApp?: boolean;
   promotions?: PromoRule[];
 }) {
   const today = useMemo(() => initialToday ?? calendarDate(), [initialToday]);
   const maxDate = useMemo(() => shiftCalendarDate(today, maxDays), [today, maxDays]);
   const upcomingDays = useMemo(() => buildUpcomingBookingDays(today, maxDays), [today, maxDays]);
 
-  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>(() =>
-    services[0]?.id ? [services[0].id] : [],
-  );
+  const [step, setStep] = useState<WizardStep>(1);
+  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [serviceQuery, setServiceQuery] = useState("");
-  const [professionalId, setProfessionalId] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
+  const [professionalId, setProfessionalId] = useState<string>(ANY_PROFESSIONAL_ID);
   const [date, setDate] = useState(today);
   const [pageIndex, setPageIndex] = useState(0);
   const [time, setTime] = useState("");
   const [busyByDate, setBusyByDate] = useState<Record<string, BookingBusyInterval[]>>({});
   const [loadingDate, setLoadingDate] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
+
+  // Quick registration fields
+  const [clientName, setClientName] = useState("");
+  const [clientPhone, setClientPhone] = useState("");
+  const [clientEmail, setClientEmail] = useState("");
+  const [clientNotes, setClientNotes] = useState("");
+
+  // Post-submit receipt & live status
+  const [receipt, setReceipt] = useState<PublicBookingReceipt | null>(null);
+  const [liveStatus, setLiveStatus] = useState<string>("PENDING");
+  const [whatsappInitiated, setWhatsappInitiated] = useState(false);
+  const [whatsappClicked, setWhatsappClicked] = useState(false);
+  const [copiedMsg, setCopiedMsg] = useState(false);
+  const [refreshingStatus, setRefreshingStatus] = useState(false);
+
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+
+  const categories = useMemo(() => {
+    const unique = new Set<string>();
+    for (const svc of services) {
+      if (svc.categoryName?.trim()) unique.add(svc.categoryName.trim());
+    }
+    return Array.from(unique);
+  }, [services]);
 
   const { selectedServices, totalDurationMin } = useMemo(
     () => calculateSelectedServicesTotals(services, selectedServiceIds),
@@ -89,20 +152,33 @@ export function BookingWizard({
 
   const filteredServices = useMemo(() => {
     const q = serviceQuery.trim().toLowerCase();
-    if (!q) return services;
-    return services.filter((item) => item.name.toLowerCase().includes(q));
-  }, [services, serviceQuery]);
+    return services.filter((item) => {
+      if (categoryFilter !== "ALL" && (item.categoryName?.trim() ?? "") !== categoryFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        (item.description ?? "").toLowerCase().includes(q) ||
+        (item.categoryName ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [services, serviceQuery, categoryFilter]);
 
-  const pros = useMemo(
+  const eligiblePros = useMemo(
     () => filterEligibleProfessionals(professionals, selectedServiceIdList),
     [professionals, selectedServiceIdList],
   );
 
-  const activeProfessional = pros.find((p) => p.id === professionalId) ?? null;
-  const effectiveProfessionalId = activeProfessional?.id ?? "";
+  const activeSpecificProfessional =
+    professionalId !== ANY_PROFESSIONAL_ID
+      ? eligiblePros.find((p) => p.id === professionalId) ?? null
+      : null;
 
-  const effectiveOpenTime = activeProfessional?.workStart || openTime;
-  const effectiveCloseTime = activeProfessional?.workEnd || closeTime;
+  const candidatePros = useMemo(() => {
+    if (activeSpecificProfessional) return [activeSpecificProfessional];
+    return eligiblePros;
+  }, [activeSpecificProfessional, eligiblePros]);
 
   const activeBusy = busyByDate[date] ?? initialBusy;
 
@@ -134,87 +210,85 @@ export function BookingWizard({
     };
   }, [selectedServices, promotions, date]);
 
-  const dayOffers = useMemo(
+  const freeSlots = useMemo(
     () =>
-      services.flatMap((item) => {
-        const promo = bestPromotion(promotions, date, "SERVICE", item.id, item.priceCents);
-        return promo ? [{ service: item, promo }] : [];
-      }),
-    [services, promotions, date],
-  );
-
-  const slotOptions = useMemo(
-    () =>
-      effectiveProfessionalId && totalDurationMin > 0
-        ? publicBookingSlotOptions({
+      candidatePros.length > 0 && totalDurationMin > 0
+        ? publicBookingAggregateSlots({
             date,
-            openTime: effectiveOpenTime,
-            closeTime: effectiveCloseTime,
+            openTime,
+            closeTime,
             slotMinutes,
             durationMin: totalDurationMin,
-            professionalId: effectiveProfessionalId,
+            professionals: candidatePros,
             busy: activeBusy,
             today,
           })
         : [],
-    [
-      effectiveProfessionalId,
-      totalDurationMin,
-      date,
-      effectiveOpenTime,
-      effectiveCloseTime,
-      slotMinutes,
-      activeBusy,
-      today,
-    ],
+    [candidatePros, totalDurationMin, date, openTime, closeTime, slotMinutes, activeBusy, today],
   );
 
-  const freeSlotOptions = useMemo(
-    () => slotOptions.filter((option) => option.available),
-    [slotOptions],
-  );
+  const groupedSlots = useMemo(() => groupSlotsByPeriod(freeSlots), [freeSlots]);
 
-  const blockedSlotCount = useMemo(
-    () => slotOptions.filter((option) => !option.available && option.reason !== "past").length,
-    [slotOptions],
-  );
-
-  const selectedSlot = freeSlotOptions.find((option) => option.start === time) ?? null;
+  const selectedSlot = freeSlots.find((option) => option.start === time) ?? null;
   const selectedTime = selectedSlot?.start ?? "";
-  const timeBecameIncompatible = Boolean(time) && !selectedTime && Boolean(effectiveProfessionalId) && totalDurationMin > 0;
 
   const totalPages = Math.ceil(upcomingDays.length / DAYS_PER_PAGE);
   const visibleDays = upcomingDays.slice(pageIndex * DAYS_PER_PAGE, (pageIndex + 1) * DAYS_PER_PAGE);
 
-  const visibleAvailabilityCounts: Record<string, number> | null = useMemo(() => {
-    if (!effectiveProfessionalId || totalDurationMin <= 0) return null;
+  const visibleAvailabilityCounts = useMemo(() => {
+    if (!candidatePros.length || totalDurationMin <= 0) return null;
     return Object.fromEntries(
       visibleDays.map((day) => {
         const dayBusy = busyByDate[day.date] ?? initialBusy;
-        const count = publicBookingSlotsForDate({
+        const count = publicBookingAggregateSlots({
           date: day.date,
-          openTime: effectiveOpenTime,
-          closeTime: effectiveCloseTime,
+          openTime,
+          closeTime,
           slotMinutes,
           durationMin: totalDurationMin,
-          professionalId: effectiveProfessionalId,
+          professionals: candidatePros,
           busy: dayBusy,
           today,
         }).length;
         return [day.date, count];
       }),
     );
-  }, [
-    effectiveProfessionalId,
-    totalDurationMin,
-    visibleDays,
-    busyByDate,
-    initialBusy,
-    effectiveOpenTime,
-    effectiveCloseTime,
-    slotMinutes,
-    today,
-  ]);
+  }, [candidatePros, totalDurationMin, visibleDays, busyByDate, initialBusy, openTime, closeTime, slotMinutes, today]);
+
+  const refreshBookingStatus = useCallback(async () => {
+    if (!receipt) return;
+    setRefreshingStatus(true);
+    try {
+      const qs = new URLSearchParams({
+        slug: receipt.salonSlug,
+        id: receipt.appointmentId,
+        token: receipt.statusToken,
+      });
+      const res = await fetch(`/api/public/booking-status?${qs.toString()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const payload = (await res.json()) as {
+        ok?: boolean;
+        status?: string;
+        whatsappInitiated?: boolean;
+      };
+      if (payload.ok && payload.status) {
+        setLiveStatus(payload.status);
+        setWhatsappInitiated(Boolean(payload.whatsappInitiated));
+      }
+    } catch {
+      // Non-fatal network check
+    } finally {
+      setRefreshingStatus(false);
+    }
+  }, [receipt]);
+
+  useEffect(() => {
+    if (!receipt || liveStatus !== "PENDING") return;
+    const timer = window.setInterval(() => {
+      void refreshBookingStatus();
+    }, 12000);
+    return () => window.clearInterval(timer);
+  }, [receipt, liveStatus, refreshBookingStatus]);
 
   function selectDate(nextDate: string) {
     if (!isDateInBookingWindow(nextDate, today, maxDays)) {
@@ -249,421 +323,992 @@ export function BookingWizard({
       : [...selectedServiceIds, targetId];
     setSelectedServiceIds(nextIds);
 
-    const nextPros = filterEligibleProfessionals(professionals, nextIds);
-    if (professionalId && !nextPros.some((p) => p.id === professionalId)) {
-      setProfessionalId("");
-      setTime("");
+    if (professionalId !== ANY_PROFESSIONAL_ID) {
+      const nextPros = filterEligibleProfessionals(professionals, nextIds);
+      if (!nextPros.some((p) => p.id === professionalId)) {
+        setProfessionalId(ANY_PROFESSIONAL_ID);
+        setTime("");
+      }
     }
   }
 
-  function handleProfessionalChange(nextProfId: string) {
-    setProfessionalId(nextProfId);
-    setTime("");
+  function goToStep(nextStep: WizardStep) {
     setError(null);
+    if (nextStep >= 2 && selectedServices.length === 0) {
+      setError("Escolha pelo menos um serviço para ver os horários disponíveis.");
+      return;
+    }
+    if (nextStep >= 2 && eligiblePros.length === 0) {
+      setError("Nenhuma profissional realiza essa combinação de serviços junta. Remova um item ou agende separado.");
+      return;
+    }
+    if (nextStep === 3 && !selectedTime) {
+      setError("Escolha um horário disponível para continuar.");
+      return;
+    }
+    setStep(nextStep);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  const canSubmit =
-    !pending &&
-    loadingDate !== date &&
-    selectedServices.length > 0 &&
-    totalDurationMin > 0 &&
-    Boolean(effectiveProfessionalId) &&
-    Boolean(selectedTime);
+  function handleSubmit() {
+    setError(null);
+    const digits = clientPhone.replace(/\D/g, "");
+    if (clientName.trim().length < 2) {
+      setError("Informe seu nome completo.");
+      return;
+    }
+    if (digits.length < 10 || digits.length > 15) {
+      setError("Informe um WhatsApp válido com DDD.");
+      return;
+    }
+    if (!selectedServices.length || !selectedTime) {
+      setError("Selecione serviço e horário antes de finalizar.");
+      return;
+    }
 
-  if (done) {
+    const formData = new FormData();
+    formData.set("slug", slug);
+    formData.set("professionalId", activeSpecificProfessional ? activeSpecificProfessional.id : ANY_PROFESSIONAL_ID);
+    for (const svc of selectedServices) {
+      formData.append("serviceIds", svc.id);
+    }
+    formData.set("serviceId", selectedServices[0].id);
+    formData.set("startAt", zonedDateTime(date, selectedTime).toISOString());
+    formData.set("name", clientName.trim());
+    formData.set("phone", digits);
+    if (clientEmail.trim()) formData.set("email", clientEmail.trim());
+    if (clientNotes.trim()) formData.set("notes", clientNotes.trim());
+    formData.set("website", "");
+
+    startTransition(async () => {
+      const result = await submitPublicBooking(formData);
+      if ("error" in result) {
+        setError(result.error);
+        return;
+      }
+      setReceipt(result.booking);
+      setLiveStatus(result.booking.status);
+      setWhatsappInitiated(false);
+      setWhatsappClicked(false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
+
+  function handleCopyMessage() {
+    if (!receipt) return;
+    void navigator.clipboard.writeText(receipt.whatsappMessage).then(() => {
+      setCopiedMsg(true);
+      window.setTimeout(() => setCopiedMsg(false), 2500);
+    });
+  }
+
+  function resetWizard() {
+    setReceipt(null);
+    setStep(1);
+    setSelectedServiceIds([]);
+    setProfessionalId(ANY_PROFESSIONAL_ID);
+    setTime("");
+    setClientNotes("");
+    setError(null);
+    setLiveStatus("PENDING");
+    setWhatsappInitiated(false);
+    setWhatsappClicked(false);
+  }
+
+  // POST-SUBMISSION CONFIRMATION & CLIENT-INITIATED WHATSAPP SCREEN
+  if (receipt) {
+    const isConfirmed = liveStatus === "CONFIRMED" || liveStatus === "IN_PROGRESS" || liveStatus === "COMPLETED";
+    const isCancelled = liveStatus === "CANCELLED" || liveStatus === "NO_SHOW";
+
     return (
-      <div className="rounded-3xl bg-paper p-8 text-center">
-        <h2 className="font-display text-3xl">Horário reservado</h2>
-        <p className="mt-2 text-ink-soft">O {salon} vai confirmar pelo WhatsApp. Até já!</p>
+      <div className="mx-auto max-w-3xl space-y-6">
+        <section className="rounded-3xl border border-line bg-paper p-6 sm:p-8">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-2">
+              <p className="text-xs font-semibold tracking-wide text-ink-soft">
+                Pedido #{receipt.protocolCode} · {receipt.salonName}
+              </p>
+              <h2 className="font-display text-2xl font-semibold text-ink sm:text-3xl">
+                {isConfirmed
+                  ? "Agendamento confirmado!"
+                  : isCancelled
+                    ? "Solicitação cancelada pela recepção"
+                    : "Solicitação aguardando análise da recepção"}
+              </h2>
+              <p className="max-w-xl text-sm leading-relaxed text-ink-soft">
+                {isConfirmed
+                  ? `Tudo certo, ${receipt.clientName.split(" ")[0]}! A recepção aprovou seu horário. Te esperamos no ${receipt.salonName}.`
+                  : isCancelled
+                    ? "Este horário precisou ser cancelado pela recepção. Você pode falar com o salão no WhatsApp ou escolher outro horário abaixo."
+                    : `Recebemos seu pedido, ${receipt.clientName.split(" ")[0]}. O horário foi reservado para análise da recepção e será confirmado assim que nossa equipe validar.`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void refreshBookingStatus()}
+              disabled={refreshingStatus}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-medium text-ink transition hover:bg-sand disabled:opacity-60 whitespace-nowrap shrink-0"
+            >
+              <RefreshCw size={14} className={refreshingStatus ? "animate-spin" : ""} />
+              Atualizar status
+            </button>
+          </div>
+
+          {/* 3-Step Live Progress Strip */}
+          <div className="mt-6 grid gap-3 border-t border-line pt-6 sm:grid-cols-3">
+            <div className="flex items-start gap-3">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
+                <Check size={14} />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-ink">1. Pedido registrado</p>
+                <p className="text-xs text-ink-soft">Código #{receipt.protocolCode}</p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <span
+                className={cn(
+                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold",
+                  whatsappInitiated
+                    ? "bg-emerald-600 text-white"
+                    : whatsappClicked
+                      ? "bg-wine text-white"
+                      : "bg-amber-100 text-amber-800",
+                )}
+              >
+                {whatsappInitiated ? <Check size={14} /> : "2"}
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-ink">2. Enviar no WhatsApp</p>
+                <p className="text-xs text-ink-soft">
+                  {whatsappInitiated
+                    ? "Mensagem recebida pelo salão"
+                    : whatsappClicked
+                      ? "Envie a mensagem aberta no WhatsApp"
+                      : "Inicie a conversa para agilizar"}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <span
+                className={cn(
+                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold",
+                  isConfirmed
+                    ? "bg-emerald-600 text-white"
+                    : isCancelled
+                      ? "bg-rose-600 text-white"
+                      : "bg-sand text-ink-soft",
+                )}
+              >
+                {isConfirmed ? <CheckCircle2 size={14} /> : isCancelled ? <XCircle size={14} /> : "3"}
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-ink">3. Aprovação da recepção</p>
+                <p className="text-xs text-ink-soft">
+                  {isConfirmed
+                    ? "Confirmado pela equipe"
+                    : isCancelled
+                      ? "Cancelado pela recepção"
+                      : "Em análise pela equipe"}
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Primary Anti-Spam Client-Initiated WhatsApp Card */}
+        {!isCancelled ? (
+          <section className="rounded-3xl border border-emerald-200 bg-paper p-6 sm:p-8">
+            <div className="grid gap-6 md:grid-cols-[1fr_auto] md:items-center">
+              <div className="space-y-3">
+                <p className="text-xs font-semibold text-emerald-700">
+                  Próximo passo recomendado
+                </p>
+                <h3 className="font-display text-xl font-semibold text-ink">
+                  Envie seu pedido pelo WhatsApp do salão
+                </h3>
+                <p className="text-sm leading-relaxed text-ink-soft">
+                  Ao enviar a mensagem pronta abaixo pelo seu WhatsApp, você libera a conversa diretamente com{" "}
+                  <strong className="text-ink">{receipt.salonName}</strong> e garante o recebimento da aprovação e dos
+                  lembretes do seu horário sem bloqueios.
+                </p>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  {receipt.whatsappUrl ? (
+                    <a
+                      href={receipt.whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setWhatsappClicked(true)}
+                      className="inline-flex min-h-[50px] items-center justify-center gap-2.5 rounded-2xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 active:scale-[0.98]"
+                    >
+                      <MessageCircle size={18} />
+                      Enviar confirmação no WhatsApp
+                    </a>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    onClick={handleCopyMessage}
+                    className="inline-flex min-h-[50px] items-center justify-center gap-2 rounded-2xl border border-line bg-white px-4 py-3 text-sm font-medium text-ink transition hover:bg-sand"
+                  >
+                    {copiedMsg ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} />}
+                    {copiedMsg ? "Mensagem copiada" : "Copiar mensagem"}
+                  </button>
+                </div>
+
+                {!receipt.whatsappUrl ? (
+                  <p className="text-xs text-ink-soft">
+                    Este salão ainda não configurou um número direto de WhatsApp. Copie a mensagem acima ou aguarde o
+                    retorno da recepção.
+                  </p>
+                ) : null}
+              </div>
+
+              {receipt.whatsappQrDataUrl ? (
+                <div className="hidden flex-col items-center rounded-2xl border border-line bg-sand/40 p-4 text-center md:flex">
+                  <img
+                    src={receipt.whatsappQrDataUrl}
+                    alt="QR Code para enviar mensagem no WhatsApp do salão"
+                    className="h-36 w-36 rounded-xl bg-white p-1.5"
+                  />
+                  <p className="mt-2.5 max-w-[160px] text-[11px] leading-snug text-ink-soft">
+                    No computador? Aponte a câmera do celular para abrir o WhatsApp
+                  </p>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="mt-5 rounded-2xl border border-line bg-sand/35 p-4">
+              <p className="text-xs font-medium text-ink-soft">Mensagem pronta para envio</p>
+              <pre className="mt-2 whitespace-pre-wrap font-sans text-xs leading-relaxed text-ink">
+                {receipt.whatsappMessage}
+              </pre>
+            </div>
+          </section>
+        ) : null}
+
+        {/* Booking Details Summary */}
+        <section className="rounded-3xl border border-line bg-paper p-6">
+          <h3 className="text-sm font-semibold text-ink">Resumo do pedido</h3>
+          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-xs text-ink-soft">Serviços</dt>
+              <dd className="mt-0.5 font-medium text-ink">{receipt.serviceNames.join(" + ")}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-ink-soft">Data e horário</dt>
+              <dd className="mt-0.5 font-medium capitalize text-ink tabular-nums">
+                {receipt.dateLabel} · {receipt.startTime} às {receipt.endTime}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-ink-soft">Profissional</dt>
+              <dd className="mt-0.5 font-medium text-ink">
+                {receipt.anyProfessional ? `${receipt.professionalName} (primeira disponível)` : receipt.professionalName}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-ink-soft">Valor estimado</dt>
+              <dd className="mt-0.5 font-semibold text-ink tabular-nums">
+                {formatBRL(receipt.totalPriceCents)} · {minutesToLabel(receipt.totalDurationMin)}
+              </dd>
+            </div>
+          </dl>
+
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
+            <p className="text-xs text-ink-soft">
+              {receipt.salonAddress || "Qualquer ajuste de horário pode ser combinado pelo WhatsApp."}
+            </p>
+            <Button type="button" variant="outline" onClick={resetWizard}>
+              Fazer outro agendamento
+            </Button>
+          </div>
+        </section>
       </div>
     );
   }
 
-  return (
-    <form
-      className="grid gap-5 rounded-3xl bg-paper p-6"
-      action={(formData) => {
-        if (!canSubmit) {
-          setError("Selecione serviços, profissional e um horário com bloco contíguo disponível.");
-          return;
-        }
-        setError(null);
-        startTransition(async () => {
-          const result = await publicBook(formData);
-          if (result?.error) setError(result.error);
-          else setDone(true);
-        });
-      }}
-    >
-      <input type="hidden" name="slug" value={slug} />
-      {selectedServices.map((item) => (
-        <input key={item.id} type="hidden" name="serviceIds" value={item.id} />
-      ))}
-      <input type="hidden" name="serviceId" value={selectedServices[0]?.id ?? ""} />
-      <input type="hidden" name="startAt" value={selectedTime ? zonedDateTime(date, selectedTime).toISOString() : ""} />
+  // MAIN 3-STEP BOOKING FLOW
+  const steps: { id: WizardStep; title: string; subtitle: string }[] = [
+    { id: 1, title: "1. Serviços", subtitle: "O que você deseja fazer" },
+    { id: 2, title: "2. Dia e horário", subtitle: "Escolha o melhor encaixe" },
+    { id: 3, title: "3. Seus dados", subtitle: "Cadastro rápido" },
+  ];
 
-      {dayOffers.length ? (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          <p className="font-medium">Ofertas neste dia</p>
-          <ul className="mt-1 space-y-1">
-            {dayOffers.map(({ service: offer, promo }) => (
-              <li key={offer.id}>
-                {offer.name}: {formatBRL(promo.priceCents)} na {promo.promo.name}
-              </li>
-            ))}
-          </ul>
+  return (
+    <div className="space-y-6">
+      {/* Stepper Bar */}
+      <nav aria-label="Etapas do agendamento" className="grid grid-cols-3 gap-2 rounded-2xl border border-line bg-paper p-1.5">
+        {steps.map((s) => {
+          const isActive = step === s.id;
+          const isCompleted =
+            (s.id === 1 && selectedServices.length > 0 && step > 1) ||
+            (s.id === 2 && Boolean(selectedTime) && step > 2);
+          const canJump =
+            s.id === 1 ||
+            (s.id === 2 && selectedServices.length > 0 && eligiblePros.length > 0) ||
+            (s.id === 3 && selectedServices.length > 0 && Boolean(selectedTime));
+
+          return (
+            <button
+              key={s.id}
+              type="button"
+              disabled={!canJump && !isActive}
+              onClick={() => goToStep(s.id)}
+              className={cn(
+                "flex min-h-[48px] items-center justify-center gap-2 rounded-xl px-3 py-2 text-left transition sm:justify-start",
+                isActive
+                  ? "bg-wine text-white"
+                  : isCompleted
+                    ? "bg-sand/70 text-ink hover:bg-sand"
+                    : "text-ink-soft hover:bg-sand/50 disabled:cursor-not-allowed disabled:opacity-50",
+              )}
+            >
+              {isCompleted ? (
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
+                  <Check size={12} />
+                </span>
+              ) : null}
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold sm:text-sm">{s.title}</p>
+                <p className={cn("hidden truncate text-[11px] sm:block", isActive ? "text-white/85" : "text-ink-soft")}>
+                  {s.subtitle}
+                </p>
+              </div>
+            </button>
+          );
+        })}
+      </nav>
+
+      {error ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+        >
+          <AlertCircle size={18} className="mt-0.5 shrink-0 text-amber-700" />
+          <span>{error}</span>
         </div>
       ) : null}
 
-      <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm font-medium text-ink-soft">
-            Serviços ({selectedServices.length} selecionado{selectedServices.length === 1 ? "" : "s"})
-          </span>
-          {totalDurationMin > 0 ? (
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-wine">
-              <Clock size={12} />
-              Duração total: {minutesToLabel(totalDurationMin)}
-            </span>
-          ) : null}
-        </div>
-
-        {services.length > 5 ? (
-          <div className="relative">
-            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-soft" />
-            <Input
-              type="search"
-              value={serviceQuery}
-              onChange={(e) => setServiceQuery(e.target.value)}
-              placeholder="Buscar serviços para adicionar..."
-              className="pl-8 text-sm"
-            />
-          </div>
-        ) : null}
-
-        <div className="grid max-h-56 gap-1.5 overflow-y-auto pr-0.5">
-          {filteredServices.map((item) => {
-            const checked = selectedServiceIds.includes(item.id);
-            const promo = bestPromotion(promotions, date, "SERVICE", item.id, item.priceCents);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={checked}
-                onClick={() => toggleService(item.id)}
-                className={cn(
-                  "flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition",
-                  checked
-                    ? "border-wine bg-wine/5 text-ink"
-                    : "border-line bg-white hover:border-wine/40 hover:bg-sand/40",
-                )}
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span
-                    className={cn(
-                      "flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border transition",
-                      checked ? "border-wine bg-wine text-white" : "border-line bg-white",
-                    )}
-                  >
-                    {checked ? <Check size={12} /> : null}
+      <div className="grid gap-6 lg:grid-cols-[1fr_340px] lg:items-start">
+        {/* Main Interactive Column */}
+        <div className="rounded-3xl border border-line bg-paper p-5 sm:p-6">
+          {step === 1 ? (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-2xl font-semibold text-ink">Escolha o serviço</h2>
+                  <p className="mt-1 text-sm text-ink-soft">
+                    Selecione um ou mais serviços para consultar os horários livres na hora.
+                  </p>
+                </div>
+                {selectedServices.length > 0 ? (
+                  <span className="text-xs font-medium text-wine tabular-nums">
+                    {selectedServices.length} selecionado{selectedServices.length === 1 ? "" : "s"} ·{" "}
+                    {minutesToLabel(totalDurationMin)}
                   </span>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{item.name}</p>
-                    <p className="text-xs text-ink-soft">
-                      {minutesToLabel(item.durationMin)}
-                      {promo ? ` · ${promo.promo.name}` : ""}
-                    </p>
-                  </div>
-                </div>
-                <div className="shrink-0 text-right">
-                  {promo ? (
-                    <>
-                      <span className="block text-[11px] text-ink-soft line-through">{formatBRL(item.priceCents)}</span>
-                      <span className="text-sm font-semibold text-emerald-700">{formatBRL(promo.priceCents)}</span>
-                    </>
-                  ) : (
-                    <span className="text-sm font-semibold">{formatBRL(item.priceCents)}</span>
-                  )}
-                </div>
-              </button>
-            );
-          })}
-          {!filteredServices.length ? (
-            <p className="rounded-xl border border-line bg-sand/30 px-3 py-2 text-xs text-ink-soft">
-              Nenhum serviço encontrado para &ldquo;{serviceQuery}&rdquo;.
-            </p>
-          ) : null}
-        </div>
+                ) : null}
+              </div>
 
-        {selectedServices.length > 0 ? (
-          <div className="rounded-2xl border border-line bg-sand/35 px-3.5 py-2.5">
-            <div className="flex flex-wrap gap-1.5">
-              {selectedServices.map((item) => (
-                <span
-                  key={item.id}
-                  className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2 py-0.5 text-xs text-ink"
-                >
-                  {item.name} ({minutesToLabel(item.durationMin)})
+              {services.length > 4 ? (
+                <div className="relative">
+                  <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-soft" />
+                  <Input
+                    type="search"
+                    value={serviceQuery}
+                    onChange={(e) => setServiceQuery(e.target.value)}
+                    placeholder="Buscar corte, escova, manicure, coloração..."
+                    className="min-h-[46px] pl-10 text-sm"
+                  />
+                </div>
+              ) : null}
+
+              {categories.length > 1 ? (
+                <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
-                    aria-label={`Remover ${item.name}`}
-                    onClick={() => toggleService(item.id)}
-                    className="text-ink-soft hover:text-wine"
-                  >
-                    <X size={12} />
-                  </button>
-                </span>
-              ))}
-            </div>
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-2 text-xs">
-              <span className="text-ink-soft">
-                Tempo contíguo necessário:{" "}
-                <strong className="text-ink">{minutesToLabel(totalDurationMin)}</strong>
-              </span>
-              <span className="font-semibold text-ink">
-                Total: {formatBRL(selectedPricing.totalFinalCents)}
-                {selectedPricing.discountCents > 0 ? (
-                  <span className="ml-1 font-normal text-emerald-700">
-                    (-{formatBRL(selectedPricing.discountCents)})
-                  </span>
-                ) : null}
-              </span>
-            </div>
-          </div>
-        ) : (
-          <p className="text-xs text-warn">Selecione pelo menos um serviço para verificar os horários livres.</p>
-        )}
-      </div>
-
-      <Field label="Profissional">
-        <SearchSelect
-          name="professionalId"
-          required
-          placeholder={
-            selectedServices.length === 0
-              ? "Selecione ao menos um serviço primeiro..."
-              : pros.length === 0
-                ? "Nenhuma profissional realiza essa combinação"
-                : "Buscar profissional..."
-          }
-          value={effectiveProfessionalId}
-          onChange={handleProfessionalChange}
-          options={pros.map((p) => ({
-            value: p.id,
-            label: p.name,
-            hint: `${p.workStart || openTime} às ${p.workEnd || closeTime}`,
-          }))}
-        />
-        {selectedServices.length > 1 && pros.length === 0 ? (
-          <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-warn">
-            <AlertCircle size={13} />
-            Nenhuma profissional realiza todos os serviços selecionados juntos. Remova um serviço ou faça agendamentos separados.
-          </p>
-        ) : null}
-      </Field>
-
-      <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-soft">
-            <CalendarDays size={15} />
-            Dia (próximos {maxDays} dias)
-          </span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label="Semana anterior"
-              disabled={pageIndex === 0}
-              onClick={() => setPageIndex((current) => Math.max(0, current - 1))}
-              className="flex h-7 w-7 items-center justify-center rounded-lg border border-line text-ink-soft transition hover:bg-sand disabled:opacity-40"
-            >
-              <ChevronLeft size={15} />
-            </button>
-            <span className="min-w-[4.5rem] text-center text-xs text-ink-soft">
-              {pageIndex + 1} / {totalPages}
-            </span>
-            <button
-              type="button"
-              aria-label="Próxima semana"
-              disabled={pageIndex >= totalPages - 1}
-              onClick={() => setPageIndex((current) => Math.min(totalPages - 1, current + 1))}
-              className="flex h-7 w-7 items-center justify-center rounded-lg border border-line text-ink-soft transition hover:bg-sand disabled:opacity-40"
-            >
-              <ChevronRight size={15} />
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-7 gap-1.5">
-          {visibleDays.map((day) => {
-            const active = day.date === date;
-            const slotCount = visibleAvailabilityCounts ? visibleAvailabilityCounts[day.date] : null;
-            const soldOut = slotCount === 0;
-            return (
-              <button
-                key={day.date}
-                type="button"
-                onClick={() => selectDate(day.date)}
-                className={cn(
-                  "flex flex-col items-center rounded-xl border px-1 py-2 text-center transition",
-                  active
-                    ? "border-wine bg-wine text-white"
-                    : soldOut
-                      ? "border-line/60 bg-sand/40 text-ink-soft/60 hover:border-line"
-                      : "border-line bg-white hover:border-wine/50 hover:bg-sand/50",
-                )}
-              >
-                <span className={cn("text-[10px] uppercase tracking-wide", active ? "text-white/80" : "text-ink-soft")}>
-                  {day.isToday ? "Hoje" : day.weekdayShort}
-                </span>
-                <span className="mt-0.5 text-sm font-semibold">{day.dayNumber}</span>
-                <span className={cn("text-[10px]", active ? "text-white/80" : "text-ink-soft")}>{day.monthShort}</span>
-                {slotCount !== null ? (
-                  <span
+                    onClick={() => setCategoryFilter("ALL")}
                     className={cn(
-                      "mt-1 h-1.5 w-1.5 rounded-full",
-                      active
-                        ? soldOut
-                          ? "bg-white/40"
-                          : "bg-emerald-300"
-                        : soldOut
-                          ? "bg-slate-300"
-                          : "bg-emerald-500",
+                      "min-h-[38px] rounded-xl px-3.5 text-xs font-medium transition whitespace-nowrap",
+                      categoryFilter === "ALL"
+                        ? "bg-[var(--brand-secondary,#0f172a)] text-white"
+                        : "bg-sand text-ink-soft hover:text-ink",
                     )}
-                    title={
-                      soldOut
-                        ? `Sem bloco contíguo de ${minutesToLabel(totalDurationMin)}`
-                        : `${slotCount} encaixe(s) compatível(is)`
-                    }
-                  />
+                  >
+                    Todos ({services.length})
+                  </button>
+                  {categories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategoryFilter(cat)}
+                      className={cn(
+                        "min-h-[38px] rounded-xl px-3.5 text-xs font-medium transition whitespace-nowrap",
+                        categoryFilter === cat
+                          ? "bg-[var(--brand-secondary,#0f172a)] text-white"
+                          : "bg-sand text-ink-soft hover:text-ink",
+                      )}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
+              <div className="divide-y divide-line rounded-2xl border border-line">
+                {filteredServices.map((item) => {
+                  const checked = selectedServiceIds.includes(item.id);
+                  const promo = bestPromotion(promotions, date, "SERVICE", item.id, item.priceCents);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={checked}
+                      onClick={() => toggleService(item.id)}
+                      className={cn(
+                        "flex min-h-[68px] w-full items-start justify-between gap-4 px-4 py-3.5 text-left transition first:rounded-t-2xl last:rounded-b-2xl",
+                        checked ? "bg-wine/[0.06]" : "bg-white hover:bg-sand/40",
+                      )}
+                    >
+                      <div className="flex min-w-0 items-start gap-3">
+                        <span
+                          className={cn(
+                            "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition",
+                            checked ? "border-wine bg-wine text-white" : "border-slate-300 bg-white",
+                          )}
+                        >
+                          {checked ? <Check size={13} /> : null}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-ink">{item.name}</p>
+                          {item.description ? (
+                            <p className="mt-0.5 line-clamp-2 text-xs text-ink-soft">{item.description}</p>
+                          ) : null}
+                          <p className="mt-1 text-xs text-ink-soft tabular-nums">
+                            {minutesToLabel(item.durationMin)}
+                            {item.categoryName ? ` · ${item.categoryName}` : ""}
+                            {promo ? ` · ${promo.promo.name}` : ""}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 text-right tabular-nums">
+                        {promo ? (
+                          <>
+                            <span className="block text-[11px] text-ink-soft line-through">
+                              {formatBRL(item.priceCents)}
+                            </span>
+                            <span className="text-sm font-semibold text-emerald-700">
+                              {formatBRL(promo.priceCents)}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-sm font-semibold text-ink">
+                            {formatBRL(item.priceCents)}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+                {!filteredServices.length ? (
+                  <p className="px-4 py-6 text-center text-sm text-ink-soft">
+                    Nenhum serviço disponível encontrado{serviceQuery ? ` para "${serviceQuery}"` : ""}.
+                  </p>
                 ) : null}
-              </button>
-            );
-          })}
-        </div>
+              </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs capitalize text-ink-soft">{formatDayLabel(date)}</p>
-          <Input
-            type="date"
-            aria-label="Selecionar data no calendário"
-            value={date}
-            min={today}
-            max={maxDate}
-            onChange={(e) => {
-              if (e.target.value) selectDate(e.target.value);
-            }}
-            className="w-auto py-1.5 text-xs"
-          />
-        </div>
-      </div>
+              {selectedServices.length > 1 && eligiblePros.length === 0 ? (
+                <div className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                  <AlertCircle size={15} className="mt-0.5 shrink-0" />
+                  <span>
+                    Nenhuma profissional realiza todos os serviços selecionados juntos. Remova um item ou faça
+                    solicitações separadas.
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm font-medium text-ink-soft">Horário disponível</span>
-          {selectedTime && totalDurationMin > 0 ? (
-            <span className="text-xs font-medium text-wine">
-              Bloco reservado: {selectedTime} às {formatSlotEndTime(selectedTime, totalDurationMin)}
-            </span>
+          {step === 2 ? (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-2xl font-semibold text-ink">Escolha o dia e horário</h2>
+                  <p className="mt-1 text-sm text-ink-soft">
+                    Exibindo horários livres para{" "}
+                    <strong className="text-ink">{minutesToLabel(totalDurationMin)}</strong> de atendimento.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-medium text-ink-soft hover:text-ink"
+                >
+                  <ArrowLeft size={14} />
+                  Alterar serviços
+                </button>
+              </div>
+
+              {/* Optional Professional Selector (defaults to Any Available) */}
+              {eligiblePros.length > 1 ? (
+                <div className="space-y-2">
+                  <span className="text-xs font-semibold text-ink-soft">Profissional (opcional)</span>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfessionalId(ANY_PROFESSIONAL_ID);
+                        setTime("");
+                      }}
+                      className={cn(
+                        "inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition",
+                        professionalId === ANY_PROFESSIONAL_ID
+                          ? "border-wine bg-wine text-white"
+                          : "border-line bg-white text-ink hover:bg-sand/60",
+                      )}
+                    >
+                      <Users size={14} />
+                      Qualquer disponível
+                    </button>
+                    {eligiblePros.map((pro) => {
+                      const active = professionalId === pro.id;
+                      return (
+                        <button
+                          key={pro.id}
+                          type="button"
+                          onClick={() => {
+                            setProfessionalId(pro.id);
+                            setTime("");
+                          }}
+                          className={cn(
+                            "inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition",
+                            active
+                              ? "border-wine bg-wine text-white"
+                              : "border-line bg-white text-ink hover:bg-sand/60",
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold",
+                              active ? "bg-white/20 text-white" : "bg-sand text-ink",
+                            )}
+                          >
+                            {initials(pro.name)}
+                          </span>
+                          <span>{pro.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Day Picker Strip */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-sm font-medium text-ink">
+                    <CalendarDays size={15} className="text-wine" />
+                    <span className="capitalize">{formatDayLabel(date)}</span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      type="date"
+                      aria-label="Escolher outra data"
+                      value={date}
+                      min={today}
+                      max={maxDate}
+                      onChange={(e) => {
+                        if (e.target.value) selectDate(e.target.value);
+                      }}
+                      className="h-9 w-auto px-2.5 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Semana anterior"
+                      disabled={pageIndex === 0}
+                      onClick={() => setPageIndex((current) => Math.max(0, current - 1))}
+                      className="flex h-9 w-9 items-center justify-center rounded-xl border border-line text-ink-soft transition hover:bg-sand disabled:opacity-40"
+                    >
+                      <ChevronLeft size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Próxima semana"
+                      disabled={pageIndex >= totalPages - 1}
+                      onClick={() => setPageIndex((current) => Math.min(totalPages - 1, current + 1))}
+                      className="flex h-9 w-9 items-center justify-center rounded-xl border border-line text-ink-soft transition hover:bg-sand disabled:opacity-40"
+                    >
+                      <ChevronRight size={16} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-7 gap-1.5">
+                  {visibleDays.map((day) => {
+                    const active = day.date === date;
+                    const slotCount = visibleAvailabilityCounts ? visibleAvailabilityCounts[day.date] : null;
+                    const soldOut = slotCount === 0;
+                    return (
+                      <button
+                        key={day.date}
+                        type="button"
+                        onClick={() => selectDate(day.date)}
+                        className={cn(
+                          "flex min-h-[72px] flex-col items-center justify-center rounded-2xl border px-1 py-2 text-center transition tabular-nums",
+                          active
+                            ? "border-wine bg-wine text-white"
+                            : soldOut
+                              ? "border-line/60 bg-sand/40 text-ink-soft/60 hover:border-line"
+                              : "border-line bg-white text-ink hover:border-wine/50 hover:bg-sand/40",
+                        )}
+                      >
+                        <span className={cn("text-[10px] font-medium", active ? "text-white/85" : "text-ink-soft")}>
+                          {day.isToday ? "Hoje" : day.weekdayShort}
+                        </span>
+                        <span className="mt-0.5 text-base font-bold">{day.dayNumber}</span>
+                        <span className={cn("text-[10px]", active ? "text-white/85" : "text-ink-soft")}>
+                          {slotCount !== null ? (soldOut ? "Lotado" : `${slotCount}h`) : day.monthShort}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Period-Grouped Time Slots */}
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-ink">Horários disponíveis</span>
+                  {selectedTime ? (
+                    <span className="text-xs font-semibold text-wine tabular-nums">
+                      Selecionado: {selectedTime} às {formatSlotEndTime(selectedTime, totalDurationMin)}
+                    </span>
+                  ) : null}
+                </div>
+
+                {loadingDate === date ? (
+                  <p className="rounded-2xl border border-line bg-sand/30 px-4 py-6 text-center text-sm text-ink-soft">
+                    Consultando disponibilidade da agenda...
+                  </p>
+                ) : groupedSlots.length > 0 ? (
+                  <div className="space-y-4">
+                    {groupedSlots.map((group) => (
+                      <div key={group.period} className="space-y-2">
+                        <p className="text-xs font-semibold text-ink-soft">
+                          {group.label} · {group.slots.length} horário{group.slots.length === 1 ? "" : "s"}
+                        </p>
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
+                          {group.slots.map((slot) => {
+                            const isSelected = slot.start === selectedTime;
+                            return (
+                              <button
+                                key={slot.start}
+                                type="button"
+                                aria-pressed={isSelected}
+                                onClick={() => {
+                                  setTime(slot.start);
+                                  setError(null);
+                                }}
+                                className={cn(
+                                  "flex min-h-[52px] flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition tabular-nums active:scale-[0.98]",
+                                  isSelected
+                                    ? "border-wine bg-wine text-white"
+                                    : "border-line bg-white text-ink hover:border-wine/50 hover:bg-sand/40",
+                                )}
+                              >
+                                <span className="text-sm font-semibold">{slot.start}</span>
+                                <span className={cn("text-[10px]", isSelected ? "text-white/85" : "text-ink-soft")}>
+                                  até {slot.end}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-950">
+                    <p className="font-semibold">
+                      Sem horário livre de {minutesToLabel(totalDurationMin)} neste dia.
+                    </p>
+                    <p className="mt-1 text-xs text-amber-900/90">
+                      Selecione outro dia na faixa acima ou escolha &ldquo;Qualquer disponível&rdquo; para ver mais
+                      opções.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          {step === 3 ? (
+            <form
+              className="space-y-5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSubmit();
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-2xl font-semibold text-ink">Cadastro rápido</h2>
+                  <p className="mt-1 text-sm text-ink-soft">
+                    Informe seus dados para enviarmos a solicitação para análise da recepção.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-medium text-ink-soft hover:text-ink"
+                >
+                  <ArrowLeft size={14} />
+                  Trocar horário
+                </button>
+              </div>
+
+              {/* Honeypot field hidden from human users */}
+              <input
+                type="text"
+                name="website"
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                className="hidden"
+              />
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Nome completo">
+                  <Input
+                    name="name"
+                    required
+                    maxLength={120}
+                    autoComplete="name"
+                    placeholder="Como devemos te chamar?"
+                    value={clientName}
+                    onChange={(e) => setClientName(e.target.value)}
+                    className="min-h-[46px]"
+                  />
+                </Field>
+                <Field label="WhatsApp (com DDD)">
+                  <Input
+                    name="phone"
+                    type="tel"
+                    inputMode="tel"
+                    required
+                    autoComplete="tel"
+                    placeholder="(11) 99999-9999"
+                    value={clientPhone}
+                    onChange={(e) => setClientPhone(formatPhoneMaskBR(e.target.value))}
+                    className="min-h-[46px] tabular-nums"
+                  />
+                </Field>
+              </div>
+
+              <Field label="E-mail (opcional)">
+                <Input
+                  name="email"
+                  type="email"
+                  maxLength={120}
+                  autoComplete="email"
+                  placeholder="voce@email.com"
+                  value={clientEmail}
+                  onChange={(e) => setClientEmail(e.target.value)}
+                  className="min-h-[46px]"
+                />
+              </Field>
+
+              <Field label="Observação para a recepção (opcional)">
+                <textarea
+                  name="notes"
+                  rows={3}
+                  maxLength={300}
+                  placeholder="Ex.: cabelo comprido, alergia a algum produto, preferência de atendimento..."
+                  value={clientNotes}
+                  onChange={(e) => setClientNotes(e.target.value)}
+                  className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition placeholder:text-ink-soft/70 focus:border-wine"
+                />
+              </Field>
+
+              <div className="rounded-2xl border border-line bg-sand/40 px-4 py-3.5 text-xs leading-relaxed text-ink-soft">
+                <p className="font-semibold text-ink">Como funciona a confirmação</p>
+                <p className="mt-1">
+                  Ao solicitar, seu horário fica reservado para <strong className="text-ink">análise da recepção</strong>
+                  {hasSalonWhatsApp
+                    ? ". Na próxima tela você terá um botão direto para enviar a mensagem pronta no WhatsApp do salão e acompanhar a aprovação por lá."
+                    : ". A recepção conferirá o pedido e entrará em contato para confirmar."}
+                </p>
+              </div>
+
+              <div className="hidden pt-2 lg:block">
+                <Button type="submit" disabled={pending} className="min-h-[50px] w-full text-sm font-semibold">
+                  {pending ? "Enviando solicitação..." : "Solicitar agendamento"}
+                </Button>
+              </div>
+            </form>
           ) : null}
         </div>
 
-        {timeBecameIncompatible ? (
-          <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            <AlertCircle size={14} className="mt-0.5 shrink-0" />
-            <span>
-              O horário <strong>{time}</strong> não comporta o bloco contíguo de{" "}
-              <strong>{minutesToLabel(totalDurationMin)}</strong> na agenda desta profissional. Escolha outro encaixe disponível abaixo.
-            </span>
-          </div>
-        ) : null}
+        {/* Sticky Desktop Summary Rail */}
+        <aside className="hidden rounded-3xl border border-line bg-paper p-5 lg:sticky lg:top-6 lg:block">
+          <h3 className="text-sm font-semibold text-ink">Resumo do agendamento</h3>
 
-        {!selectedServices.length ? (
-          <p className="rounded-xl border border-line bg-sand/30 px-3 py-2.5 text-xs text-ink-soft">
-            Selecione pelo menos um serviço acima para calcular os blocos livres.
-          </p>
-        ) : !effectiveProfessionalId ? (
-          <p className="rounded-xl border border-line bg-sand/30 px-3 py-2.5 text-xs text-ink-soft">
-            Escolha a profissional para consultar os horários compatíveis com {minutesToLabel(totalDurationMin)}.
-          </p>
-        ) : loadingDate === date ? (
-          <p className="rounded-xl border border-line bg-sand/30 px-3 py-2.5 text-xs text-ink-soft">
-            Validando blocos contíguos disponíveis na agenda...
-          </p>
-        ) : freeSlotOptions.length ? (
-          <div className="grid max-h-48 grid-cols-3 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-4">
-            {freeSlotOptions.map((slot) => {
-              const isSelected = slot.start === selectedTime;
-              return (
-                <button
-                  key={slot.start}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => {
-                    setTime(slot.start);
-                    setError(null);
-                  }}
-                  className={cn(
-                    "flex flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition",
-                    isSelected
-                      ? "border-wine bg-wine text-white"
-                      : "border-line bg-white text-ink hover:border-wine/50 hover:bg-sand/50",
-                  )}
-                >
-                  <span className="text-sm font-semibold">{slot.start}</span>
-                  <span className={cn("text-[10px]", isSelected ? "text-white/85" : "text-ink-soft")}>
-                    até {slot.end}
+          {selectedServices.length > 0 ? (
+            <div className="mt-4 space-y-3">
+              <ul className="space-y-2">
+                {selectedServices.map((svc) => (
+                  <li key={svc.id} className="flex items-start justify-between gap-2 text-sm">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-ink">{svc.name}</p>
+                      <p className="text-xs text-ink-soft tabular-nums">{minutesToLabel(svc.durationMin)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Remover ${svc.name}`}
+                      onClick={() => toggleService(svc.id)}
+                      className="rounded-lg p-1 text-ink-soft transition hover:bg-sand hover:text-wine"
+                    >
+                      <X size={14} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="space-y-1.5 border-t border-line pt-3 text-xs text-ink-soft">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5">
+                    <User size={13} />
+                    Profissional
                   </span>
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs text-amber-900">
-            <p className="font-medium">
-              Sem bloco contíguo livre de {minutesToLabel(totalDurationMin)} neste dia.
-            </p>
-            <p className="mt-0.5 text-amber-800/90">
-              {blockedSlotCount > 0
-                ? "Os intervalos livres existentes são menores que a duração total selecionada ou ultrapassam o expediente."
-                : "Não há mais horários livres dentro do expediente hoje."}
-              {" "}Experimente outra data nos próximos {maxDays} dias ou ajuste os serviços selecionados.
-            </p>
-          </div>
-        )}
+                  <span className="font-medium text-ink">
+                    {activeSpecificProfessional ? activeSpecificProfessional.name : "Qualquer disponível"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5">
+                    <CalendarDays size={13} />
+                    Data
+                  </span>
+                  <span className="font-medium capitalize text-ink">{formatDayLabel(date)}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock size={13} />
+                    Horário
+                  </span>
+                  <span className="font-medium text-ink tabular-nums">
+                    {selectedTime
+                      ? `${selectedTime} – ${formatSlotEndTime(selectedTime, totalDurationMin)}`
+                      : "A escolher"}
+                  </span>
+                </div>
+              </div>
 
-        {effectiveProfessionalId && totalDurationMin > 0 && freeSlotOptions.length > 0 ? (
-          <p className="inline-flex items-center gap-1.5 text-xs text-ink-soft">
-            <Clock size={12} />
-            Mostrando apenas os {freeSlotOptions.length} encaixe(s) com bloco contíguo de{" "}
-            {minutesToLabel(totalDurationMin)} ({effectiveOpenTime} às {effectiveCloseTime}).
-          </p>
-        ) : null}
+              <div className="flex items-baseline justify-between border-t border-line pt-3">
+                <span className="text-xs text-ink-soft">Total estimado</span>
+                <div className="text-right tabular-nums">
+                  {selectedPricing.discountCents > 0 ? (
+                    <span className="block text-xs text-emerald-700">
+                      Economia de {formatBRL(selectedPricing.discountCents)}
+                    </span>
+                  ) : null}
+                  <span className="text-lg font-bold text-ink">{formatBRL(selectedPricing.totalFinalCents)}</span>
+                </div>
+              </div>
+
+              <div className="pt-2">
+                {step === 1 ? (
+                  <Button
+                    type="button"
+                    disabled={selectedServices.length === 0 || eligiblePros.length === 0}
+                    onClick={() => goToStep(2)}
+                    className="min-h-[48px] w-full"
+                  >
+                    Ver horários disponíveis
+                    <ArrowRight size={16} />
+                  </Button>
+                ) : step === 2 ? (
+                  <Button
+                    type="button"
+                    disabled={!selectedTime}
+                    onClick={() => goToStep(3)}
+                    className="min-h-[48px] w-full"
+                  >
+                    Continuar para cadastro
+                    <ArrowRight size={16} />
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    disabled={pending}
+                    onClick={handleSubmit}
+                    className="min-h-[48px] w-full"
+                  >
+                    {pending ? "Enviando solicitação..." : "Solicitar agendamento"}
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <p className="mt-3 text-xs leading-relaxed text-ink-soft">
+              Selecione um ou mais serviços à esquerda para consultar os horários livres no {salon}.
+            </p>
+          )}
+        </aside>
       </div>
 
-      <Field label="Seu nome">
-        <Input name="name" required maxLength={120} />
-      </Field>
-      <Field label="WhatsApp">
-        <Input name="phone" required placeholder="11999999999" />
-      </Field>
+      {/* Compact Mobile Bottom Action Bar (<= 15% viewport height) */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-paper/95 px-4 py-3 backdrop-blur-md lg:hidden">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+          <div className="min-w-0 tabular-nums">
+            <p className="text-sm font-bold text-ink">
+              {selectedServices.length > 0 ? formatBRL(selectedPricing.totalFinalCents) : "Selecione um serviço"}
+            </p>
+            <p className="truncate text-xs text-ink-soft">
+              {selectedServices.length > 0
+                ? selectedTime
+                  ? `${minutesToLabel(totalDurationMin)} · ${selectedTime}`
+                  : `${selectedServices.length} item${selectedServices.length === 1 ? "" : "s"} · ${minutesToLabel(totalDurationMin)}`
+                : `Horários livres em ${salon}`}
+            </p>
+          </div>
 
-      {selectedPricing.appliedPromos.length ? (
-        <p className="text-sm text-emerald-700">
-          Desconto aplicado neste dia:{" "}
-          {selectedPricing.appliedPromos
-            .map((p) => `${p.serviceName} (${p.promoName}) por ${formatBRL(p.priceCents)}`)
-            .join(" · ")}
-        </p>
-      ) : null}
-
-      {error ? <p className="text-sm text-warn">{error}</p> : null}
-      <Button disabled={!canSubmit}>
-        {pending
-          ? "Reservando..."
-          : selectedTime
-            ? `Confirmar (${selectedTime} – ${formatSlotEndTime(selectedTime, totalDurationMin)})`
-            : "Confirmar agendamento"}
-      </Button>
-    </form>
+          {step === 1 ? (
+            <Button
+              type="button"
+              disabled={selectedServices.length === 0 || eligiblePros.length === 0}
+              onClick={() => goToStep(2)}
+              className="min-h-[46px] shrink-0 px-5 whitespace-nowrap"
+            >
+              Ver horários
+              <ArrowRight size={16} />
+            </Button>
+          ) : step === 2 ? (
+            <Button
+              type="button"
+              disabled={!selectedTime}
+              onClick={() => goToStep(3)}
+              className="min-h-[46px] shrink-0 px-5 whitespace-nowrap"
+            >
+              Continuar
+              <ArrowRight size={16} />
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              disabled={pending}
+              onClick={handleSubmit}
+              className="min-h-[46px] shrink-0 px-5 whitespace-nowrap"
+            >
+              {pending ? "Enviando..." : "Solicitar"}
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

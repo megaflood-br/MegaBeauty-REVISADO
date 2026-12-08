@@ -1,5 +1,6 @@
+import { cache } from "react";
 import { cookies, headers } from "next/headers";
-import { prisma } from "@/lib/db";
+import { isLocalSqliteReady, prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { brandFromPartner, brandTheme, SYSTEM_LOGO, SYSTEM_LOGO_DARK, SYSTEM_PRIMARY } from "@/lib/branding";
 import {
@@ -15,7 +16,7 @@ import { publicAppOrigin } from "@/lib/public-url";
 
 async function hqBrand() {
   const fallback = brandTheme(SYSTEM_PRIMARY);
-  if (typeof prisma.tenant?.findFirst !== "function") return fallback;
+  if (!isLocalSqliteReady() || typeof prisma.tenant?.findFirst !== "function") return fallback;
   const hq = await prisma.tenant.findFirst({
     where: { isPlatform: true },
     select: { logoUrl: true, logoDarkUrl: true, faviconUrl: true, accentColor: true },
@@ -61,7 +62,10 @@ async function loadPartnerBrandBySlug(slug: string, publicSurface = false) {
   return brandOf(partner);
 }
 
-export async function loadSystemBrand() {
+async function loadSystemBrandUncached() {
+  if (!isLocalSqliteReady()) {
+    return brandTheme(SYSTEM_PRIMARY);
+  }
   try {
     const session = await getSession().catch(() => null);
     const headerList = await headers();
@@ -114,3 +118,5 @@ export async function loadSystemBrand() {
     return brandTheme(SYSTEM_PRIMARY);
   }
 }
+
+export const loadSystemBrand = cache(loadSystemBrandUncached);

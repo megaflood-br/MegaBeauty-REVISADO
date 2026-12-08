@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { applyTenantIsolation, createTenantPrisma } from "@/lib/prisma-tenant";
@@ -10,8 +11,28 @@ const globalForPrisma = globalThis as unknown as {
 
 function resolveDatabaseUrl() {
   const configured = process.env.DATABASE_URL?.trim();
-  if (configured) return configured;
+  if (configured) {
+    if (configured.startsWith("file:./") || configured.startsWith("file:../")) {
+      return `file:${path.resolve(process.cwd(), "prisma", configured.slice("file:".length))}`;
+    }
+    return configured;
+  }
   return `file:${path.resolve(process.cwd(), "prisma/dev.db")}`;
+}
+
+/**
+ * Returns false only when using a local SQLite file that has not yet been
+ * created/migrated (e.g. during the first few seconds of a cold dev boot).
+ */
+export function isLocalSqliteReady(): boolean {
+  const url = resolveDatabaseUrl();
+  if (!url.startsWith("file:")) return true;
+  const filePath = url.slice("file:".length).split("?")[0];
+  try {
+    return fs.existsSync(filePath) && fs.statSync(filePath).size >= 4096;
+  } catch {
+    return false;
+  }
 }
 
 function createBasePrisma() {
@@ -58,6 +79,12 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
   }
   if (
     typeof (client as { salonMarketingPost?: { findMany?: unknown } }).salonMarketingPost?.findMany !==
+    "function"
+  ) {
+    return false;
+  }
+  if (
+    typeof (client as { checklist?: { findMany?: unknown } }).checklist?.findMany !==
     "function"
   ) {
     return false;

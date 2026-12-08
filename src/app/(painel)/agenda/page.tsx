@@ -1,13 +1,19 @@
 import { prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
-import { parseDateParam, rangeOfCalendarDate } from "@/lib/dates";
+import { calendarDate, parseDateParam, rangeOfCalendarDate } from "@/lib/dates";
 import { AgendaBoard } from "@/components/agenda/board";
-import type { AgendaAppointment, AgendaClient, AgendaScheduleBlock } from "@/components/agenda/types";
+import type {
+  AgendaAppointment,
+  AgendaClient,
+  AgendaScheduleBlock,
+  PendingOnlineRequest,
+} from "@/components/agenda/types";
 import type { AppointmentStatus } from "@/lib/constants";
 import { canAccess, canBlockAgendaSlots, canViewAllAgenda, shouldHidePhones } from "@/lib/permissions";
 import { redactPhone } from "@/lib/utils";
 import { isClientPackageExpired } from "@/lib/packages-shared";
 import { loadPlatformModules } from "@/lib/platform-modules-server";
+import { appointmentPin, whatsappPhoneCandidates } from "@/lib/whatsapp-campaigns";
 
 export default async function AgendaPage({
   searchParams,
@@ -18,12 +24,13 @@ export default async function AgendaPage({
   const params = await searchParams;
   const date = parseDateParam(typeof params.date === "string" ? params.date : null);
   const { start, end } = rangeOfCalendarDate(date);
+  const todayStart = rangeOfCalendarDate(calendarDate()).start;
   const hidePhones = shouldHidePhones(access);
   const ownOnly = !canViewAllAgenda(access);
   const scopedProfessionalId = ownOnly ? access.professionalId ?? "__none__" : null;
   const professionalFilter = scopedProfessionalId ? { professionalId: scopedProfessionalId } : {};
 
-  const [modules, professionals, appointments, scheduleBlocks, clients, services] = await Promise.all([
+  const [modules, professionals, appointments, scheduleBlocks, clients, services, pendingOnlineRows] = await Promise.all([
     loadPlatformModules(),
     prisma.professional.findMany({
       where: {
@@ -61,7 +68,55 @@ export default async function AgendaPage({
       where: { tenantId: session.tenantId, active: true },
       orderBy: { name: "asc" },
     }),
+    prisma.appointment.findMany({
+      where: {
+        tenantId: session.tenantId,
+        source: "online",
+        status: "PENDING",
+        startAt: { gte: todayStart },
+        ...professionalFilter,
+      },
+      include: {
+        client: { select: { id: true, name: true, phone: true } },
+        professional: { select: { name: true } },
+        items: { include: { service: { select: { name: true } } }, orderBy: { startAt: "asc" } },
+      },
+      orderBy: { startAt: "asc" },
+      take: 25,
+    }),
   ]);
+
+  const pendingPhoneCandidates = Array.from(
+    new Set(pendingOnlineRows.flatMap((row) => whatsappPhoneCandidates(row.client.phone))),
+  );
+  const inboundConversations = pendingPhoneCandidates.length
+    ? await prisma.conversation.findMany({
+        where: {
+          tenantId: session.tenantId,
+          phone: { in: pendingPhoneCandidates },
+          messages: { some: { direction: "IN" } },
+        },
+        select: { phone: true },
+      })
+    : [];
+  const inboundPhoneSet = new Set(inboundConversations.map((c) => c.phone));
+
+  const pendingOnlineRequests: PendingOnlineRequest[] = pendingOnlineRows.map((row) => {
+    const candidates = whatsappPhoneCandidates(row.client.phone);
+    return {
+      id: row.id,
+      protocolCode: appointmentPin(row.id),
+      date: calendarDate(row.startAt),
+      startAt: row.startAt.toISOString(),
+      endAt: row.endAt.toISOString(),
+      clientName: row.client.name,
+      clientPhone: redactPhone(row.client.phone, hidePhones),
+      professionalName: row.professional.name,
+      serviceNames: row.items.map((item) => item.service.name),
+      notes: row.notes,
+      whatsappInitiated: candidates.some((phone) => inboundPhoneSet.has(phone)),
+    };
+  });
 
   const mappedClients: AgendaClient[] = clients.map((c) => ({
     id: c.id,
@@ -96,6 +151,7 @@ export default async function AgendaPage({
     startAt: a.startAt.toISOString(),
     endAt: a.endAt.toISOString(),
     status: a.status as AppointmentStatus,
+    source: a.source,
     notes: a.notes,
     professionalId: a.professionalId,
     comandaId: a.comanda?.id ?? null,
@@ -121,11 +177,13 @@ export default async function AgendaPage({
   return (
     <AgendaBoard
       date={date}
+      bookingSlug={tenant.slug}
       openTime={tenant.openTime}
       closeTime={tenant.closeTime}
       slotMinutes={tenant.slotMinutes}
       professionals={professionals}
       appointments={mapped}
+      pendingOnlineRequests={pendingOnlineRequests}
       blocks={modules.agendaBlocks ? mappedBlocks : []}
       clients={mappedClients}
       services={services}

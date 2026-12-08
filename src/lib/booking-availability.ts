@@ -254,3 +254,93 @@ export function isContiguousBlockAvailable(
   if (!input.startTime) return false;
   return publicBookingSlotOptions(input).some((option) => option.start === input.startTime && option.available);
 }
+
+export type BookingTimePeriod = "morning" | "afternoon" | "evening";
+
+export type AggregateBookingSlotOption = {
+  start: string;
+  end: string;
+  availableProfessionalIds: string[];
+};
+
+export type AggregateBookingProfessional = {
+  id: string;
+  workStart?: string | null;
+  workEnd?: string | null;
+};
+
+/**
+ * Computes all available contiguous start times across a pool of eligible professionals
+ * (used when the client chooses "Any available professional").
+ * Preserves chronological order and tracks which professionals can serve each slot.
+ */
+export function publicBookingAggregateSlots(input: {
+  date: string;
+  openTime: string;
+  closeTime: string;
+  slotMinutes: number;
+  durationMin: number;
+  professionals: AggregateBookingProfessional[];
+  busy: BookingBusyInterval[];
+  today?: string;
+  now?: Date;
+}): AggregateBookingSlotOption[] {
+  if (!input.professionals.length || !isValidCalendarDate(input.date)) return [];
+  if (!Number.isFinite(input.durationMin) || input.durationMin <= 0) return [];
+
+  const byStart = new Map<string, { end: string; professionalIds: string[] }>();
+
+  for (const pro of input.professionals) {
+    const options = publicBookingSlotOptions({
+      date: input.date,
+      openTime: pro.workStart || input.openTime,
+      closeTime: pro.workEnd || input.closeTime,
+      slotMinutes: input.slotMinutes,
+      durationMin: input.durationMin,
+      professionalId: pro.id,
+      busy: input.busy,
+      today: input.today,
+      now: input.now,
+    });
+
+    for (const opt of options) {
+      if (!opt.available) continue;
+      const existing = byStart.get(opt.start);
+      if (existing) {
+        existing.professionalIds.push(pro.id);
+      } else {
+        byStart.set(opt.start, { end: opt.end, professionalIds: [pro.id] });
+      }
+    }
+  }
+
+  return Array.from(byStart.entries())
+    .sort(([a], [b]) => parseHHmm(a) - parseHHmm(b))
+    .map(([start, value]) => ({
+      start,
+      end: value.end,
+      availableProfessionalIds: value.professionalIds,
+    }));
+}
+
+export function groupSlotsByPeriod<T extends { start: string }>(
+  slots: T[],
+): { period: BookingTimePeriod; label: string; slots: T[] }[] {
+  const morning: T[] = [];
+  const afternoon: T[] = [];
+  const evening: T[] = [];
+
+  for (const slot of slots) {
+    const min = parseHHmm(slot.start);
+    if (min < 12 * 60) morning.push(slot);
+    else if (min < 18 * 60) afternoon.push(slot);
+    else evening.push(slot);
+  }
+
+  return [
+    { period: "morning" as const, label: "Manhã", slots: morning },
+    { period: "afternoon" as const, label: "Tarde", slots: afternoon },
+    { period: "evening" as const, label: "Noite", slots: evening },
+  ].filter((group) => group.slots.length > 0);
+}
+

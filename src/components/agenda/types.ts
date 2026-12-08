@@ -32,6 +32,7 @@ export type AgendaAppointment = {
   startAt: string;
   endAt: string;
   status: AppointmentStatus;
+  source?: string;
   notes: string | null;
   professionalId: string;
   comandaId: string | null;
@@ -44,6 +45,20 @@ export type AgendaAppointment = {
     priceCents: number;
     service: { name: string; color: string };
   }[];
+};
+
+export type PendingOnlineRequest = {
+  id: string;
+  protocolCode: string;
+  date: string;
+  startAt: string;
+  endAt: string;
+  clientName: string;
+  clientPhone: string;
+  professionalName: string;
+  serviceNames: string[];
+  notes: string | null;
+  whatsappInitiated: boolean;
 };
 
 export type AgendaScheduleBlock = {

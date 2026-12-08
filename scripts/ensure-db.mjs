@@ -74,9 +74,15 @@ export function resolveLocalBin(binName) {
 
 function runLocalBin(binName, args, env) {
   const { cmd, prefixArgs } = resolveLocalBin(binName);
+  const childEnv = {
+    ...env,
+    CHECKPOINT_DISABLE: "1",
+    PRISMA_HIDE_UPDATE_MESSAGE: "1",
+    NODE_OPTIONS: env.NODE_OPTIONS ? env.NODE_OPTIONS : "--max-old-space-size=512",
+  };
   execFileSync(cmd, [...prefixArgs, ...args], {
     cwd,
-    env,
+    env: childEnv,
     stdio: "inherit",
   });
 }

@@ -246,6 +246,23 @@ export function AppointmentEditor({
                 </Button>
               </div>
             ) : null}
+            {mode === "edit" && appointment && status === "PENDING" && appointment.source === "online" ? (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                <div>
+                  <strong>Solicitação pelo agendamento online</strong> — aguardando análise da recepção. Ao aprovar, o
+                  cliente recebe a confirmação no WhatsApp.
+                </div>
+                <Button
+                  type="button"
+                  variant="success"
+                  disabled={pending}
+                  onClick={confirmAiBooking}
+                >
+                  <CheckCircle2 size={15} />
+                  {pending ? "Aprovando..." : "Aprovar agendamento"}
+                </Button>
+              </div>
+            ) : null}
             <div className="grid gap-3 md:grid-cols-4">
               <label className="grid gap-1 text-sm md:col-span-2">
                 <span className="font-medium text-ink-soft">Cliente</span>

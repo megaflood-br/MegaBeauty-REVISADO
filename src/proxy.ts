@@ -25,6 +25,7 @@ const PUBLIC_PREFIXES = [
   "/api/webhooks",
   "/api/instagram/oauth/callback",
   "/api/health",
+  "/api/public",
   "/api/mobile/auth/login",
   "/uploads",
 ];

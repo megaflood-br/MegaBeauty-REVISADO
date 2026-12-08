@@ -404,7 +404,7 @@ export function MobileAgendaTab({
                       className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 transition active:scale-[0.98] disabled:opacity-60"
                     >
                       <CheckCircle2 size={16} />
-                      Confirmar
+                      {selectedAppointment.status === "PENDING" ? "Aprovar" : "Confirmar"}
                     </button>
                   ) : null}
 

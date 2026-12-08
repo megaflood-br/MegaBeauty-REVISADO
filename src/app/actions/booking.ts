@@ -1,18 +1,64 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { addMinutes } from "date-fns";
+import QRCode from "qrcode";
 import { prisma } from "@/lib/db";
 import { hasConflict } from "@/lib/appointments";
-import { calendarDate, minutesInTz, parseHHmm, rangeOfCalendarDate } from "@/lib/dates";
+import {
+  calendarDate,
+  formatDayLabel,
+  formatTime,
+  minutesInTz,
+  parseHHmm,
+  rangeOfCalendarDate,
+} from "@/lib/dates";
 import { applyCatalogPrice } from "@/lib/promotions";
 import { loadPromoRules } from "@/lib/promo-load";
-import { appointmentCampaignVars, safeDispatch } from "@/lib/dispatch-whatsapp-campaign";
 import { withTenantContext } from "@/lib/tenant-context";
+import { appointmentPin } from "@/lib/whatsapp-campaigns";
 import {
   PUBLIC_BOOKING_MAX_DAYS,
   isDateInBookingWindow,
   type BookingBusyInterval,
 } from "@/lib/booking-availability";
+import {
+  ANY_PROFESSIONAL_ID,
+  MAX_PENDING_ONLINE_PER_PHONE,
+  buildClientInitiatedWhatsAppMessage,
+  buildSafeWhatsAppDeepLink,
+  checkPublicBookingRateLimit,
+  resolveSalonWhatsAppDigits,
+  signBookingStatusToken,
+} from "@/lib/public-booking";
+
+export type PublicBookingReceipt = {
+  appointmentId: string;
+  protocolCode: string;
+  status: "PENDING";
+  statusToken: string;
+  salonName: string;
+  salonSlug: string;
+  salonPhone: string | null;
+  salonAddress: string | null;
+  clientName: string;
+  professionalName: string;
+  anyProfessional: boolean;
+  serviceNames: string[];
+  date: string;
+  dateLabel: string;
+  startTime: string;
+  endTime: string;
+  totalDurationMin: number;
+  totalPriceCents: number;
+  whatsappUrl: string | null;
+  whatsappMessage: string;
+  whatsappQrDataUrl: string | null;
+};
+
+export type PublicBookingResult =
+  | { ok: true; booking: PublicBookingReceipt }
+  | { error: string };
 
 export async function getPublicBookingBusySlots(input: {
   slug: string;
@@ -66,25 +112,45 @@ export async function getPublicBookingBusySlots(input: {
   };
 }
 
-export async function publicBook(formData: FormData) {
+function safeRevalidate(pathname: string) {
+  try {
+    revalidatePath(pathname);
+  } catch {
+    // Non-fatal outside Next.js request context (e.g. unit tests)
+  }
+}
+
+export async function submitPublicBooking(formData: FormData): Promise<PublicBookingResult> {
+  // Honeypot field for simple bot mitigation
+  const honeypot = String(formData.get("website") ?? "").trim();
+  if (honeypot) {
+    return { error: "Não foi possível processar sua solicitação. Tente novamente." };
+  }
+
   const slug = String(formData.get("slug") ?? "").trim();
-  const professionalId = String(formData.get("professionalId") ?? "").trim();
+  const requestedProfessionalId = String(formData.get("professionalId") ?? "").trim() || ANY_PROFESSIONAL_ID;
+  const anyProfessional = requestedProfessionalId === ANY_PROFESSIONAL_ID;
+
   const rawServiceIds = [
     ...formData.getAll("serviceIds").map((value) => String(value ?? "").trim()),
     String(formData.get("serviceId") ?? "").trim(),
   ].filter(Boolean);
-  const serviceIds = Array.from(new Set(rawServiceIds));
+  const serviceIds = Array.from(new Set(rawServiceIds)).slice(0, 8);
+
   const startAt = new Date(String(formData.get("startAt") ?? ""));
-  const name = String(formData.get("name") ?? "").trim().slice(0, 120);
+  const name = String(formData.get("name") ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
   const phone = String(formData.get("phone") ?? "").replace(/\D/g, "");
+  const rawEmail = String(formData.get("email") ?? "").trim().toLowerCase().slice(0, 120);
+  const email = rawEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : null;
+  const notes = String(formData.get("notes") ?? "").trim().slice(0, 300) || null;
 
   const tenant = await prisma.tenant.findUnique({ where: { slug } });
   if (!tenant) return { error: "Salão não encontrado." };
   if (!serviceIds.length) {
     return { error: "Selecione pelo menos um serviço." };
   }
-  if (!name || phone.length < 10 || phone.length > 15) {
-    return { error: "Informe seu nome e um WhatsApp válido com DDD." };
+  if (name.length < 2 || phone.length < 10 || phone.length > 15) {
+    return { error: "Informe seu nome completo e um WhatsApp válido com DDD." };
   }
   if (Number.isNaN(startAt.getTime())) {
     return { error: "Escolha uma data e um horário válidos." };
@@ -99,14 +165,42 @@ export async function publicBook(formData: FormData) {
     return { error: "Esse horário já passou. Escolha um horário futuro." };
   }
 
+  if (!checkPublicBookingRateLimit(`${tenant.id}:${phone}`)) {
+    return {
+      error: "Muitas solicitações seguidas para este WhatsApp. Aguarde alguns minutos e tente novamente.",
+    };
+  }
+
   return withTenantContext(tenant.id, async () => {
-    const [services, professional] = await Promise.all([
+    const existingPendingCount = await prisma.appointment.count({
+      where: {
+        tenantId: tenant.id,
+        source: "online",
+        status: "PENDING",
+        startAt: { gte: new Date() },
+        client: { phone },
+      },
+    });
+    if (existingPendingCount >= MAX_PENDING_ONLINE_PER_PHONE) {
+      return {
+        error:
+          "Você já possui solicitações aguardando análise da recepção. Envie uma mensagem no WhatsApp do salão para agilizar a confirmação.",
+      };
+    }
+
+    const [services, professionals] = await Promise.all([
       prisma.service.findMany({
-        where: { id: { in: serviceIds }, tenantId: tenant.id, active: true },
+        where: { id: { in: serviceIds }, tenantId: tenant.id, active: true, onlineBooking: true },
       }),
-      prisma.professional.findFirst({
-        where: { id: professionalId, tenantId: tenant.id, active: true, generateAgenda: true },
+      prisma.professional.findMany({
+        where: {
+          tenantId: tenant.id,
+          active: true,
+          generateAgenda: true,
+          ...(anyProfessional ? {} : { id: requestedProfessionalId }),
+        },
         include: { serviceLinks: { select: { serviceId: true } } },
+        orderBy: { name: "asc" },
       }),
     ]);
 
@@ -116,16 +210,28 @@ export async function publicBook(formData: FormData) {
       .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
     if (orderedServices.length !== serviceIds.length) {
-      return { error: "Um ou mais serviços selecionados estão indisponíveis." };
+      return { error: "Um ou mais serviços selecionados estão indisponíveis para agendamento online." };
     }
-    if (!professional) return { error: "Profissional indisponível." };
+    if (!professionals.length) {
+      return { error: "Profissional indisponível." };
+    }
 
-    if (professional.serviceLinks.length > 0) {
-      const allowedIds = new Set(professional.serviceLinks.map((link) => link.serviceId));
-      const unsupported = orderedServices.find((svc) => !allowedIds.has(svc.id));
-      if (unsupported) {
-        return { error: `Esta profissional não realiza o serviço "${unsupported.name}".` };
+    const eligibleProfessionals = professionals.filter((prof) => {
+      if (prof.serviceLinks.length === 0) return true;
+      const allowedIds = new Set(prof.serviceLinks.map((link) => link.serviceId));
+      return orderedServices.every((svc) => allowedIds.has(svc.id));
+    });
+
+    if (!eligibleProfessionals.length) {
+      if (!anyProfessional) {
+        const prof = professionals[0];
+        const allowedIds = new Set(prof.serviceLinks.map((link) => link.serviceId));
+        const unsupported = orderedServices.find((svc) => !allowedIds.has(svc.id));
+        if (unsupported) {
+          return { error: `Esta profissional não realiza o serviço "${unsupported.name}".` };
+        }
       }
+      return { error: "Nenhuma profissional disponível realiza todos os serviços selecionados juntos." };
     }
 
     const totalDurationMin = orderedServices.reduce((sum, svc) => sum + Math.max(0, svc.durationMin), 0);
@@ -133,56 +239,82 @@ export async function publicBook(formData: FormData) {
       return { error: "Duração total inválida para os serviços selecionados." };
     }
 
-    const openMin = parseHHmm(professional.workStart || tenant.openTime);
-    const closeMin = parseHHmm(professional.workEnd || tenant.closeTime);
     const startMin = minutesInTz(startAt);
     const endMin = startMin + totalDurationMin;
-    if (startMin < openMin || endMin > closeMin) {
-      return {
-        error: "Este horário não comporta a duração total contínua dos serviços selecionados dentro do expediente.",
-      };
-    }
-
     const endAt = addMinutes(startAt, totalDurationMin);
-    const [busy, blocks] = await Promise.all([
+    const dayRange = rangeOfCalendarDate(bookingDate);
+    const eligibleIds = eligibleProfessionals.map((p) => p.id);
+
+    const [dayAppointments, dayBlocks] = await Promise.all([
       prisma.appointment.findMany({
         where: {
           tenantId: tenant.id,
-          professionalId: professional.id,
+          professionalId: { in: eligibleIds },
           status: { notIn: ["CANCELLED"] },
-          startAt: { lt: endAt },
-          endAt: { gt: startAt },
+          startAt: { lt: dayRange.end },
+          endAt: { gt: dayRange.start },
         },
-        select: { id: true, startAt: true, endAt: true },
+        select: { id: true, professionalId: true, startAt: true, endAt: true },
       }),
       prisma.scheduleBlock.findMany({
         where: {
           tenantId: tenant.id,
-          professionalId: professional.id,
+          professionalId: { in: eligibleIds },
           startAt: { lt: endAt },
           endAt: { gt: startAt },
         },
-        select: { id: true, startAt: true, endAt: true },
+        select: { id: true, professionalId: true, startAt: true, endAt: true },
       }),
     ]);
-    if (
-      hasConflict(
-        { start: startAt, end: endAt },
-        [...busy, ...blocks].map((b) => ({ id: b.id, start: b.startAt, end: b.endAt })),
-      )
-    ) {
-      return { error: "Não há bloco contíguo livre para toda a duração dos serviços neste horário. Escolha outro." };
+
+    // Filter eligible professionals who work during [startMin, endMin] and have zero conflicts.
+    const availableCandidates = eligibleProfessionals
+      .filter((prof) => {
+        const openMin = parseHHmm(prof.workStart || tenant.openTime);
+        const closeMin = parseHHmm(prof.workEnd || tenant.closeTime);
+        if (startMin < openMin || endMin > closeMin) return false;
+
+        const profBusy = dayAppointments
+          .filter((a) => a.professionalId === prof.id)
+          .map((a) => ({ id: a.id, start: a.startAt, end: a.endAt }));
+        const profBlocks = dayBlocks
+          .filter((b) => b.professionalId === prof.id)
+          .map((b) => ({ id: b.id, start: b.startAt, end: b.endAt }));
+
+        return !hasConflict({ start: startAt, end: endAt }, [...profBusy, ...profBlocks]);
+      })
+      .sort((a, b) => {
+        const loadA = dayAppointments.filter((appt) => appt.professionalId === a.id).length;
+        const loadB = dayAppointments.filter((appt) => appt.professionalId === b.id).length;
+        return loadA - loadB || a.name.localeCompare(b.name, "pt-BR");
+      });
+
+    if (!availableCandidates.length) {
+      if (!anyProfessional) {
+        const prof = eligibleProfessionals[0];
+        const openMin = parseHHmm(prof.workStart || tenant.openTime);
+        const closeMin = parseHHmm(prof.workEnd || tenant.closeTime);
+        if (startMin < openMin || endMin > closeMin) {
+          return {
+            error: "Este horário não comporta a duração total contínua dos serviços selecionados dentro do expediente.",
+          };
+        }
+      }
+      return {
+        error: "Não há bloco contíguo livre para toda a duração dos serviços neste horário. Escolha outro.",
+      };
     }
+
+    const chosenProfessional = availableCandidates[0];
 
     const [client, promoRules] = await Promise.all([
       prisma.client.upsert({
         where: { tenantId_phone: { tenantId: tenant.id, phone } },
-        update: { name },
-        create: { tenantId: tenant.id, name, phone, source: "online" },
+        update: { name, ...(email ? { email } : {}) },
+        create: { tenantId: tenant.id, name, phone, ...(email ? { email } : {}), source: "online" },
       }),
       loadPromoRules(tenant.id),
     ]);
-    const isNew = Date.now() - client.createdAt.getTime() < 8000;
 
     let cursor = startAt;
     const itemsToCreate = orderedServices.map((svc) => {
@@ -190,22 +322,30 @@ export async function publicBook(formData: FormData) {
       cursor = addMinutes(cursor, svc.durationMin);
       return {
         serviceId: svc.id,
-        professionalId: professional.id,
+        professionalId: chosenProfessional.id,
         startAt: itemStart,
         priceCents: applyCatalogPrice(promoRules, bookingDate, "SERVICE", svc.id, svc.priceCents).priceCents,
         durationMin: svc.durationMin,
       };
     });
 
+    const totalPriceCents = itemsToCreate.reduce((sum, item) => sum + item.priceCents, 0);
+
+    // IMPORTANT ANTI-SPAM FLOW:
+    // Online requests are created as PENDING (awaiting reception review) with NO cold outbound
+    // WhatsApp message sent here. Instead, the client initiates the first WhatsApp message from
+    // the confirmation screen, opening the 24h conversation window so reception approval and
+    // future reminders follow normally with minimal spam/ban risk.
     const appointment = await prisma.appointment.create({
       data: {
         tenantId: tenant.id,
-        professionalId: professional.id,
+        professionalId: chosenProfessional.id,
         clientId: client.id,
         startAt,
         endAt,
         status: "PENDING",
         source: "online",
+        notes,
         items: {
           create: itemsToCreate,
         },
@@ -216,12 +356,77 @@ export async function publicBook(formData: FormData) {
       },
     });
 
-    const vars = appointmentCampaignVars(appointment);
-    const clientRef = { id: client.id, name: client.name, phone: client.phone };
-    if (isNew) safeDispatch({ tenantId: tenant.id, trigger: "WELCOME", client: clientRef, sentOn: client.id });
-    safeDispatch({ tenantId: tenant.id, trigger: "INFORMED", client: clientRef, sentOn: appointment.id, vars });
-    safeDispatch({ tenantId: tenant.id, trigger: "PIN", client: clientRef, sentOn: appointment.id, vars });
+    safeRevalidate("/agenda");
+    safeRevalidate("/dashboard");
 
-    return { ok: true };
+    const protocolCode = appointmentPin(appointment.id);
+    const serviceNames = appointment.items.map((item) => item.service.name);
+    const dateLabel = formatDayLabel(bookingDate);
+    const startTime = formatTime(appointment.startAt);
+    const endTime = formatTime(appointment.endAt);
+
+    const whatsappMessage = buildClientInitiatedWhatsAppMessage({
+      protocolCode,
+      salonName: tenant.name,
+      clientName: client.name,
+      serviceNames,
+      dateLabel,
+      startTime,
+      professionalName: appointment.professional.name,
+      anyProfessional,
+    });
+    const salonDigits = resolveSalonWhatsAppDigits(tenant);
+    const whatsappUrl = buildSafeWhatsAppDeepLink(salonDigits, whatsappMessage);
+
+    let whatsappQrDataUrl: string | null = null;
+    if (whatsappUrl) {
+      try {
+        whatsappQrDataUrl = await QRCode.toDataURL(whatsappUrl, {
+          width: 200,
+          margin: 1,
+          color: { dark: "#0f172a", light: "#ffffff" },
+        });
+      } catch {
+        whatsappQrDataUrl = null;
+      }
+    }
+
+    const statusToken = signBookingStatusToken(appointment.id, tenant.id);
+
+    return {
+      ok: true,
+      booking: {
+        appointmentId: appointment.id,
+        protocolCode,
+        status: "PENDING",
+        statusToken,
+        salonName: tenant.name,
+        salonSlug: tenant.slug,
+        salonPhone: tenant.phone ?? null,
+        salonAddress: [tenant.address, tenant.city].filter(Boolean).join(" · ") || null,
+        clientName: client.name,
+        professionalName: appointment.professional.name,
+        anyProfessional,
+        serviceNames,
+        date: bookingDate,
+        dateLabel,
+        startTime,
+        endTime,
+        totalDurationMin,
+        totalPriceCents,
+        whatsappUrl,
+        whatsappMessage,
+        whatsappQrDataUrl,
+      },
+    };
   });
+}
+
+/**
+ * Legacy-compatible wrapper returning `{ ok: true }` or `{ error }`.
+ */
+export async function publicBook(formData: FormData): Promise<{ ok: true } | { error: string }> {
+  const result = await submitPublicBooking(formData);
+  if ("error" in result) return { error: result.error };
+  return { ok: true };
 }

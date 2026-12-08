@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { isLocalSqliteReady, prisma } from "@/lib/db";
 import { SYSTEM_BRAND_NAME } from "@/lib/branding";
 import { formatPlanPrice, listPlatformPlans, parsePlanFeatures } from "@/lib/plans";
 import { partnerBrandIsLive, resolveHqLanding, resolvePartnerLanding } from "@/lib/partners";
@@ -28,7 +28,7 @@ export type PartnerLandingPage = {
 };
 
 export async function loadPartnerLanding(slug: string, publicSurface = true): Promise<PartnerLandingPage | null> {
-  if (typeof prisma.partner?.findUnique !== "function") return null;
+  if (!isLocalSqliteReady() || typeof prisma.partner?.findUnique !== "function") return null;
   const partner = await prisma.partner.findUnique({
     where: { slug },
     include: { brand: true },
@@ -62,7 +62,7 @@ export async function loadHqLanding(name = SYSTEM_BRAND_NAME): Promise<PartnerLa
     landingFeatures: string;
   } | null = null;
   try {
-    if (typeof prisma.tenant?.findFirst === "function") {
+    if (isLocalSqliteReady() && typeof prisma.tenant?.findFirst === "function") {
       hq = await prisma.tenant.findFirst({
         where: { isPlatform: true },
         select: {
@@ -98,7 +98,7 @@ export async function loadHqLanding(name = SYSTEM_BRAND_NAME): Promise<PartnerLa
 
 export async function loadLandingPlans(): Promise<LandingPlanCard[]> {
   try {
-    if (typeof prisma.platformPlan?.findMany !== "function") return [];
+    if (!isLocalSqliteReady() || typeof prisma.platformPlan?.findMany !== "function") return [];
     const rows = await listPlatformPlans(true);
     return rows.map((plan) => ({
       name: plan.name,

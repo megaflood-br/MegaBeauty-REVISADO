@@ -23,7 +23,7 @@ function buildAllowedDevOrigins() {
 }
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["@prisma/client", "bcryptjs", "xlsx"],
+  serverExternalPackages: ["@prisma/client", "bcryptjs", "xlsx", "openai", "qrcode"],
   allowedDevOrigins: buildAllowedDevOrigins(),
   experimental: {
     cpus: 2,

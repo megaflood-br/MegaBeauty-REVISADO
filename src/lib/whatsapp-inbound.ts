@@ -1,9 +1,12 @@
 import { prisma } from "@/lib/db";
+import { calendarDate, formatDayLabel, formatTime } from "@/lib/dates";
 import { markMarketingReplies } from "@/lib/marketing";
+import { extractOnlineBookingCode } from "@/lib/public-booking";
 import { maybeReplyAsReceptionist } from "@/lib/receptionist-runtime";
-import { whatsappPhoneCandidates } from "@/lib/whatsapp-campaigns";
+import { appointmentPin, whatsappPhoneCandidates } from "@/lib/whatsapp-campaigns";
 import { botPausedUntilFromNow } from "@/lib/whatsapp-copy";
 import { normalizeWhatsAppProvider, type WhatsAppProvider } from "@/lib/whatsapp-meta";
+import { sendSalonWhatsApp } from "@/lib/whatsapp-send";
 
 export function conversationPhoneCandidates(rawPhone: string): string[] {
   const digits = rawPhone.replace(/\D/g, "");
@@ -183,6 +186,59 @@ export async function ingestInboundWhatsApp(input: {
       conversationId: conversation.id,
       botStatus: `other-channel:${active}`,
     };
+  }
+
+  const bookingCode = extractOnlineBookingCode(body);
+  if (bookingCode && client?.id) {
+    const pendingOnline = await prisma.appointment.findMany({
+      where: {
+        tenantId: input.tenantId,
+        source: "online",
+        status: "PENDING",
+        clientId: client.id,
+        createdAt: { gte: new Date(Date.now() - 1000 * 60 * 60 * 48) },
+      },
+      include: {
+        client: { select: { name: true } },
+        items: { include: { service: { select: { name: true } } }, orderBy: { startAt: "asc" } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+    });
+
+    const matched = pendingOnline.find((appt) => appointmentPin(appt.id) === bookingCode);
+    if (matched) {
+      const firstName = matched.client.name.trim().split(/\s+/)[0] || "cliente";
+      const serviceNames = matched.items.map((item) => item.service.name).filter(Boolean).join(" + ") || "seu atendimento";
+      const dayLabel = formatDayLabel(calendarDate(matched.startAt));
+      const timeLabel = formatTime(matched.startAt);
+      const ackText = `Oi ${firstName}! Recebemos sua solicitação de agendamento (#${bookingCode}) para ${serviceNames} em ${dayLabel} às ${timeLabel}. Nossa recepção já está analisando e te confirma por aqui em instantes!`;
+
+      await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: { botPausedUntil: botPausedUntilFromNow() },
+      });
+
+      const sent = await sendSalonWhatsApp({
+        tenantId: input.tenantId,
+        phone: conversation.phone,
+        text: ackText,
+        presence: true,
+      }).catch(() => ({ sent: false as const }));
+
+      if (sent.sent) {
+        await prisma.message.create({
+          data: {
+            conversationId: conversation.id,
+            direction: "OUT",
+            body: ackText,
+            source: "BOT",
+          },
+        });
+      }
+
+      return { skipped: null, conversationId: conversation.id, botStatus: "online-booking-ack" };
+    }
   }
 
   const reply = await maybeReplyAsReceptionist({
