@@ -7,6 +7,7 @@ import { LogOut, Menu, X } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth";
 import { BrandMark } from "@/components/brand-mark";
 import { useBrand } from "@/components/branding-provider";
+import { isMobilePhoneBrowser } from "@/lib/mobile-device";
 import { cn } from "@/lib/utils";
 
 export type SidebarNavItem = {
@@ -14,6 +15,7 @@ export type SidebarNavItem = {
   label: string;
   icon: ComponentType<{ size?: number; className?: string }>;
   exact?: boolean;
+  mobileOnly?: boolean;
 };
 
 export function SidebarLayout({
@@ -42,9 +44,19 @@ export function SidebarLayout({
   const pathname = usePathname();
   const { name: brandName } = useBrand();
   const [openPathname, setOpenPathname] = useState<string | null>(null);
+  const [isPhoneClient, setIsPhoneClient] = useState(false);
+
+  useEffect(() => {
+    const sync = () => setIsPhoneClient(isMobilePhoneBrowser());
+    sync();
+    window.addEventListener("resize", sync);
+    return () => window.removeEventListener("resize", sync);
+  }, []);
+
+  const visibleItems = items.filter((item) => !item.mobileOnly || isPhoneClient);
   const open = openPathname === pathname;
   const setOpen = (next: boolean) => setOpenPathname(next ? pathname : null);
-  const current = items.find((item) => (item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`)));
+  const current = visibleItems.find((item) => (item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`)));
 
   useEffect(() => {
     if (!open) return;
@@ -102,7 +114,7 @@ export function SidebarLayout({
           <div className="mt-3 truncate text-sm text-slate-300">{title}</div>
         </div>
         <nav className="flex-1 space-y-1 overflow-y-auto px-3">
-          {items.map((item) => {
+          {visibleItems.map((item) => {
             const active = item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
             const highlighted = Boolean(highlightedHref && highlightedHref === item.href);
             const Icon = item.icon;
@@ -113,6 +125,7 @@ export function SidebarLayout({
                 data-tour-href={item.href}
                 className={cn(
                   "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition",
+                  item.mobileOnly && "md:hidden",
                   active
                     ? "bg-wine text-white"
                     : highlighted

@@ -1,9 +1,11 @@
+import { headers } from "next/headers";
 import Link from "next/link";
-import { Smartphone } from "lucide-react";
+import { Monitor, Smartphone } from "lucide-react";
 import { requireTenant } from "@/lib/tenant";
 import { loadPlatformModules } from "@/lib/platform-modules-server";
 import { loadMobileBootstrapData } from "@/lib/mobile-api-server";
 import { parseMobileModule, parseMobileTab } from "@/lib/mobile-app";
+import { isMobilePhoneHeaders } from "@/lib/mobile-device";
 import { MobileAppShell } from "@/components/mobile/mobile-app-shell";
 
 export const dynamic = "force-dynamic";
@@ -13,10 +15,11 @@ export default async function MobileAppPage({
 }: {
   searchParams: Promise<{ tab?: string; date?: string; module?: string }>;
 }) {
-  const [{ session, tenant, access }, modules, params] = await Promise.all([
+  const [{ session, tenant, access }, modules, params, headerList] = await Promise.all([
     requireTenant(),
     loadPlatformModules(),
     searchParams,
+    headers(),
   ]);
 
   if (!modules.mobileApp) {
@@ -35,6 +38,29 @@ export default async function MobileAppPage({
             className="mt-5 flex h-12 w-full items-center justify-center rounded-2xl bg-wine text-sm font-bold text-white"
           >
             Voltar ao painel Web
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isMobilePhoneHeaders(headerList)) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-cream p-6 text-ink">
+        <div className="w-full max-w-md rounded-3xl border border-line bg-paper p-7 text-center shadow-sm">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gold-soft/80 text-wine-deep">
+            <Smartphone size={26} />
+          </div>
+          <h1 className="mt-4 text-xl font-bold text-ink">Versão App exclusiva para celular</h1>
+          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+            O aplicativo móvel funciona apenas em smartphones. No computador, utilize o painel Web completo com todos os recursos.
+          </p>
+          <Link
+            href="/dashboard"
+            className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-wine text-sm font-bold text-white transition hover:bg-wine-deep"
+          >
+            <Monitor size={17} />
+            Ir para o painel Web
           </Link>
         </div>
       </div>

@@ -11,9 +11,11 @@ import {
   Plus,
   Receipt,
   RefreshCw,
+  Smartphone,
 } from "lucide-react";
 import type { MobileAppointmentItem, MobileBootstrapPayload } from "@/lib/mobile-api-server";
 import type { MobileNativeModuleId, MobileTabId } from "@/lib/mobile-app";
+import { isMobilePhoneBrowser } from "@/lib/mobile-device";
 import { OfflineBanner } from "@/components/mobile/pwa-install-banner";
 import { MobileHomeTab } from "@/components/mobile/mobile-home-tab";
 import { MobileAgendaTab } from "@/components/mobile/mobile-agenda-tab";
@@ -50,6 +52,16 @@ export function MobileAppShell({
   const [selectedAppointment, setSelectedAppointment] = useState<MobileAppointmentItem | null>(null);
   const [selectedComandaId, setSelectedComandaId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [desktopBlocked, setDesktopBlocked] = useState(false);
+
+  useEffect(() => {
+    const verifyDevice = () => {
+      setDesktopBlocked(!isMobilePhoneBrowser());
+    };
+    verifyDevice();
+    window.addEventListener("resize", verifyDevice);
+    return () => window.removeEventListener("resize", verifyDevice);
+  }, []);
 
   const selectTab = useCallback((tab: MobileTabId) => {
     setActiveTab(tab);
@@ -145,6 +157,29 @@ export function MobileAppShell({
     data.permissions.clientsCreate;
   const showFab =
     canQuickCreate && (activeTab === "hoje" || activeTab === "agenda" || activeTab === "comandas");
+
+  if (desktopBlocked) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-cream p-6 text-ink">
+        <div className="w-full max-w-md rounded-3xl border border-line bg-paper p-7 text-center shadow-sm">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gold-soft/80 text-wine-deep">
+            <Smartphone size={26} />
+          </div>
+          <h1 className="mt-4 text-xl font-bold text-ink">Versão App exclusiva para celular</h1>
+          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+            O aplicativo móvel funciona apenas em smartphones. No computador, utilize o painel Web completo com todos os recursos.
+          </p>
+          <Link
+            href="/dashboard"
+            className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-wine text-sm font-bold text-white transition hover:bg-wine-deep"
+          >
+            <Monitor size={17} />
+            Ir para o painel Web
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh bg-cream text-ink">
