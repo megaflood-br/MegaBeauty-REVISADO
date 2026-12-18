@@ -349,7 +349,7 @@ export async function cancelContoraDocument(token: string, kind: string, documen
   await contoraRequest(token, `/${family}/drafts/${documentId}/cancel`, {
     method: "POST",
     companyDocument,
-    body: JSON.stringify({ justification: "Cancelamento solicitado pelo salão no MegaBeauty." }),
+    body: JSON.stringify({ justification: "Cancelamento solicitado pelo salão no sistema." }),
   });
 }
 

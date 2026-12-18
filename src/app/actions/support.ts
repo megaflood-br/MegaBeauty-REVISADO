@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
+import { loadPlatformBrandName } from "@/lib/load-system-brand";
 import { isPlatformAdmin } from "@/lib/auth";
 import { requirePlatformAdmin, requireSession } from "@/lib/tenant";
 import {
@@ -200,6 +201,7 @@ export async function startSupportCall(formData: FormData) {
   const existingTicket = requestedTicketId
     ? await prisma.supportTicket.findFirst({ where: { id: requestedTicketId, tenantId: tenant.id } })
     : null;
+  const brandName = side === "PLATFORM" ? "" : await loadPlatformBrandName();
   const ticket = existingTicket
     ? existingTicket
     : await ensureLiveTicket({
@@ -209,7 +211,7 @@ export async function startSupportCall(formData: FormData) {
           body:
             side === "PLATFORM"
               ? `${session.name} está chamando o salão.`
-              : `${session.name} está chamando o suporte MegaBeauty.`,
+              : `${session.name} está chamando o suporte ${brandName}.`,
           side,
         });
 

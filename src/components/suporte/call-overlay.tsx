@@ -3,9 +3,11 @@
 import { Phone, PhoneOff, Radio } from "lucide-react";
 import { Button } from "@/components/ui";
 import { acceptSupportCall, declineSupportCall, endSupportCall } from "@/app/actions/support";
+import { useBrand } from "@/components/branding-provider";
 import { useSupportLive } from "@/components/suporte/live-context";
 
 export function SupportCallOverlay() {
+  const { name: brandName } = useBrand();
   const { state, setSelectedId, refresh } = useSupportLive();
   if (!state) return null;
 
@@ -36,7 +38,7 @@ export function SupportCallOverlay() {
             <div>
               <div className="text-xs font-medium uppercase tracking-wide text-emerald-700">Chamada ao vivo</div>
               <div className="font-display text-2xl">
-                {state.side === "PLATFORM" ? incoming.tenantName : "Suporte MegaBeauty"}
+                {state.side === "PLATFORM" ? incoming.tenantName : `Suporte ${brandName}`}
               </div>
               <p className="text-sm text-ink-soft">
                 {incoming.startedByName} está chamando

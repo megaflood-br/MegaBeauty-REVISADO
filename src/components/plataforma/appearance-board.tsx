@@ -5,15 +5,17 @@ import { ImageIcon } from "lucide-react";
 import { savePlatformBrand } from "@/app/actions/platform-brand";
 import { Button, Card, Field, Input } from "@/components/ui";
 import { readBrandLogo } from "@/lib/product-photo";
-import { SYSTEM_FAVICON, SYSTEM_LOGO, SYSTEM_LOGO_DARK, SYSTEM_PRIMARY } from "@/lib/branding";
+import { SYSTEM_BRAND_NAME, SYSTEM_FAVICON, SYSTEM_LOGO, SYSTEM_LOGO_DARK, SYSTEM_PRIMARY } from "@/lib/branding";
 import { useRouter } from "next/navigation";
 
 export function AppearanceBoard({
+  brandName,
   logoUrl,
   logoDarkUrl,
   faviconUrl,
   primary,
 }: {
+  brandName: string;
   logoUrl: string;
   logoDarkUrl: string;
   faviconUrl: string;
@@ -23,22 +25,27 @@ export function AppearanceBoard({
   const fileRef = useRef<HTMLInputElement>(null);
   const darkRef = useRef<HTMLInputElement>(null);
   const iconRef = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState(brandName || SYSTEM_BRAND_NAME);
   const [url, setUrl] = useState(logoUrl || SYSTEM_LOGO);
   const [darkUrl, setDarkUrl] = useState(logoDarkUrl || SYSTEM_LOGO_DARK);
   const [icon, setIcon] = useState(faviconUrl || "");
   const [color, setColor] = useState(primary || SYSTEM_PRIMARY);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function onSave(formData: FormData) {
     setBusy(true);
     setError(null);
+    setSaved(false);
+    formData.set("brandName", name.trim() || SYSTEM_BRAND_NAME);
     formData.set("logoUrl", url);
     formData.set("logoDarkUrl", darkUrl);
     formData.set("faviconUrl", icon);
     formData.set("accentColor", color);
     await savePlatformBrand(formData);
     setBusy(false);
+    setSaved(true);
     router.refresh();
   }
 
@@ -47,7 +54,7 @@ export function AppearanceBoard({
       <div>
         <h1 className="font-display text-3xl">Aparência</h1>
         <p className="mt-1 text-sm text-ink-soft">
-          Logo, favicon, cor e landing da home oficial. A identidade de cada salão continua nas configurações da empresa.
+          Nome do sistema, logos, favicon, cor e landing da home oficial. A identidade de cada salão continua nas configurações da empresa.
         </p>
       </div>
 
@@ -59,6 +66,39 @@ export function AppearanceBoard({
             void onSave(new FormData(event.currentTarget));
           }}
         >
+          <Field label="Nome do sistema">
+            <div className="flex flex-wrap items-center gap-3">
+              <Input
+                name="brandName"
+                value={name}
+                maxLength={60}
+                onChange={(event) => {
+                  setSaved(false);
+                  setName(event.target.value);
+                }}
+                placeholder={SYSTEM_BRAND_NAME}
+                className="max-w-sm"
+                required
+              />
+              {name.trim() !== SYSTEM_BRAND_NAME ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-8 px-3 text-xs"
+                  onClick={() => {
+                    setSaved(false);
+                    setName(SYSTEM_BRAND_NAME);
+                  }}
+                >
+                  Restaurar {SYSTEM_BRAND_NAME}
+                </Button>
+              ) : null}
+            </div>
+            <p className="text-xs text-ink-soft">
+              Usado em todas as menções da marca: login, cadastro, aba do navegador, app instalado, suporte, assistente IA, apresentações e configurações.
+            </p>
+          </Field>
+
           <Field label="Logo para fundo claro">
             <input type="hidden" name="logoUrl" value={url} />
             <div className="flex flex-wrap items-center gap-4">
@@ -199,7 +239,10 @@ export function AppearanceBoard({
           </Field>
 
           <div className="rounded-xl border border-line bg-sand/60 p-4">
-            <p className="text-xs font-medium text-ink-soft uppercase tracking-wide">Prévia</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-medium text-ink-soft uppercase tracking-wide">Prévia</p>
+              <span className="text-xs font-medium text-ink">{name.trim() || SYSTEM_BRAND_NAME}</span>
+            </div>
             <div className="mt-3 flex flex-wrap items-center gap-3">
               <div className="flex items-center bg-white px-3 py-3 ring-1 ring-line">
                 {url ? <img src={url} alt="" className="h-12 w-auto max-w-[12rem] object-contain" /> : null}
@@ -220,6 +263,7 @@ export function AppearanceBoard({
           </div>
 
           {error ? <p className="text-sm text-warn">{error}</p> : null}
+          {saved ? <p className="text-sm text-emerald-700">Aparência atualizada em todo o sistema.</p> : null}
           <Button type="submit" disabled={busy}>
             {busy ? "Salvando..." : "Salvar aparência"}
           </Button>

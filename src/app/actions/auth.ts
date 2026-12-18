@@ -17,6 +17,7 @@ import { ensureAnamnesisForms } from "@/lib/anamnesis";
 import { resolveSignupPlan } from "@/lib/plans";
 import { firstTouchPartnerId, PARTNER_REF_COOKIE, partnerHostCandidates, sanitizePartnerSlug } from "@/lib/partners";
 import { getDetectedTenantHeaders } from "@/lib/tenant-headers";
+import { loadPlatformBrandName } from "@/lib/load-system-brand";
 import { withoutTenantScope } from "@/lib/tenant-context";
 
 async function resolveSignupPartner() {
@@ -56,7 +57,8 @@ export async function loginAction(formData: FormData) {
   const ok = await verifyPassword(password, user.passwordHash);
   if (!ok) return { error: "E-mail ou senha inválidos." };
   if (user.tenant.status === "SUSPENDED" && user.role !== "SUPER_ADMIN") {
-    return { error: "Esta conta está suspensa. Fale com o suporte MegaBeauty." };
+    const brandName = await loadPlatformBrandName();
+    return { error: `Esta conta está suspensa. Fale com o suporte ${brandName}.` };
   }
 
   // If signing in through a specific salon subdomain or `/t/[slug]/login`, ensure the account belongs to that salon.

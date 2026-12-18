@@ -73,8 +73,9 @@ async function main() {
 
   const hq = await prisma.tenant.create({
     data: {
-      name: "MegaBeauty Plataforma",
-      slug: "megabeauty",
+      name: "Floody",
+      tradeName: "Floody",
+      slug: "floody",
       email: "nathan.k@example.net",
       city: "São Paulo, SP",
       plan: "premium",
@@ -90,7 +91,7 @@ async function main() {
       tenantId: hq.id,
       email: "nathan.k@example.net",
       passwordHash: adminHash,
-      name: "Admin MegaBeauty",
+      name: "Admin Floody",
       role: "SUPER_ADMIN",
     },
   });
@@ -597,7 +598,7 @@ async function main() {
       amountCents: 4500,
       points: 45,
       reason: "Saldo inicial de demonstração",
-      createdByName: "Admin MegaBeauty",
+      createdByName: "Admin Floody",
     },
   });
 

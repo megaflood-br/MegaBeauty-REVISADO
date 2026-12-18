@@ -3,12 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/tenant";
-import { parseHexColor, SYSTEM_LOGO, SYSTEM_LOGO_DARK, SYSTEM_PRIMARY } from "@/lib/branding";
+import { parseHexColor, SYSTEM_BRAND_NAME, SYSTEM_LOGO, SYSTEM_LOGO_DARK, SYSTEM_PRIMARY } from "@/lib/branding";
 import { saveTenantLogo } from "@/lib/product-upload";
 import { serializeLandingFeatures } from "@/lib/partners";
 
 export async function savePlatformBrand(formData: FormData) {
   const { tenant } = await requirePlatformAdmin();
+  const brandName = String(formData.get("brandName") ?? "").trim().slice(0, 60) || SYSTEM_BRAND_NAME;
   const primary = parseHexColor(String(formData.get("accentColor") ?? ""), SYSTEM_PRIMARY);
   const logoRaw = String(formData.get("logoUrl") ?? "").trim();
   const logoDarkRaw = String(formData.get("logoDarkUrl") ?? "").trim();
@@ -19,12 +20,15 @@ export async function savePlatformBrand(formData: FormData) {
   const faviconUrl = await saveTenantLogo(`${tenant.id}-favicon`, faviconRaw || null, tenant.faviconUrl);
   await prisma.tenant.update({
     where: { id: tenant.id },
-    data: { accentColor: primary, logoUrl, logoDarkUrl, faviconUrl },
+    data: { name: brandName, tradeName: brandName, accentColor: primary, logoUrl, logoDarkUrl, faviconUrl },
   });
   revalidatePath("/", "layout");
+  revalidatePath("/");
+  revalidatePath("/plataforma");
   revalidatePath("/plataforma/aparencia");
   revalidatePath("/login");
   revalidatePath("/cadastro");
+  revalidatePath("/apresentacao");
   return { ok: true as const };
 }
 

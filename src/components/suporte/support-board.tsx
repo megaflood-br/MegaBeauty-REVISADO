@@ -15,6 +15,7 @@ import {
   type SupportTicketStatus,
 } from "@/lib/constants";
 import { formatSupportWhen } from "@/lib/support";
+import { useBrand } from "@/components/branding-provider";
 import { cn } from "@/lib/utils";
 
 export function SupportBoard({
@@ -24,6 +25,7 @@ export function SupportBoard({
   side: "PLATFORM" | "SALON";
   initialTicketId?: string | null;
 }) {
+  const { name: brandName } = useBrand();
   const { state, selectedId, setSelectedId, refresh } = useSupportLive();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<SupportTicketStatus | "ALL">("ALL");
@@ -103,7 +105,7 @@ export function SupportBoard({
           <p className="mt-1 text-sm text-ink-soft">
             {side === "PLATFORM"
               ? "Tickets e chat ao vivo com todos os salões."
-              : "Fale com o suporte MegaBeauty por ticket ou chamada ao vivo."}
+              : `Fale com o suporte ${brandName} por ticket ou chamada ao vivo.`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

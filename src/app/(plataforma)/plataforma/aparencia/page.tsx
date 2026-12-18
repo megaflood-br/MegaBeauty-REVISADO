@@ -20,6 +20,7 @@ export default async function PlataformaAparenciaPage() {
   return (
     <div className="space-y-10">
       <AppearanceBoard
+        brandName={brand.name}
         logoUrl={brand.logoUrl}
         logoDarkUrl={brand.logoDarkUrl || ""}
         faviconUrl={brand.faviconUrl || ""}

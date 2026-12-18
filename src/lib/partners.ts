@@ -1,3 +1,4 @@
+import { SYSTEM_BRAND_NAME } from "@/lib/branding";
 import { slugify } from "@/lib/utils";
 import { publicAppOrigin } from "@/lib/public-url";
 
@@ -95,7 +96,7 @@ export const RESERVED_PARTNER_SLUGS = new Set([
   "parceiro",
   "p",
   "beauty",
-  "megabeauty",
+  "floody",
   "dashboard",
   "uploads",
   "apresentacao",
@@ -235,7 +236,7 @@ export const DEFAULT_HQ_FEATURES: PartnerLandingFeature[] = [
 ];
 
 export function defaultHqLanding(name: string) {
-  const brand = name.trim() || "MegaBeauty";
+  const brand = name.trim() || SYSTEM_BRAND_NAME;
   return {
     kicker: "Para salões, barbearias e clínicas de estética",
     headline: "Sua agenda, seu caixa e suas clientes em um só sistema.",

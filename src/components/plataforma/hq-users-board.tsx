@@ -6,6 +6,7 @@ import { Plus, Shield } from "lucide-react";
 import { Badge, Button, Card } from "@/components/ui";
 import { HqUserDrawer } from "@/components/plataforma/hq-user-drawer";
 import { setPlatformUserActive } from "@/app/actions/platform-users";
+import { useBrand } from "@/components/branding-provider";
 import type { PlatformAdminRow } from "@/components/plataforma/hq-user-types";
 
 export function HqUsersBoard({
@@ -16,6 +17,7 @@ export function HqUsersBoard({
   currentUserId: string;
 }) {
   const router = useRouter();
+  const { name: brandName } = useBrand();
   const [editing, setEditing] = useState<PlatformAdminRow | null | undefined>(undefined);
 
   return (
@@ -24,7 +26,7 @@ export function HqUsersBoard({
         <div>
           <h1 className="font-display text-3xl">Administradores</h1>
           <p className="mt-1 text-sm text-ink-soft">
-            Quem opera a plataforma MegaBeauty. Os usuários dos salões ficam no painel de cada conta.
+            Quem opera a plataforma {brandName}. Os usuários dos salões ficam no painel de cada conta.
           </p>
         </div>
         <Button type="button" onClick={() => setEditing(null)}>

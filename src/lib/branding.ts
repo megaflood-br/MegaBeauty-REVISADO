@@ -2,8 +2,9 @@ export const SYSTEM_PRIMARY = "#ff0447";
 export const SYSTEM_LOGO = "/branding/logo.png";
 export const SYSTEM_LOGO_DARK = "/branding/logo-dark.png";
 export const SYSTEM_FAVICON = "/icons/icon-192.png";
-export const SYSTEM_BRAND_NAME = "MegaBeauty";
+export const SYSTEM_BRAND_NAME = "Floody";
 export const LEGACY_PRIMARY = "#2563eb";
+const LEGACY_BRAND_NAMES = new Set(["megabeauty", "megabeauty plataforma"]);
 
 export type SystemBrand = {
   logoUrl: string;
@@ -17,6 +18,17 @@ export type SystemBrand = {
   secondary: string;
   partnerSlug: string | null;
 };
+
+export function resolveSystemBrandName(hq?: { name?: string | null; tradeName?: string | null } | null) {
+  const candidates = [hq?.tradeName, hq?.name];
+  for (const raw of candidates) {
+    const clean = String(raw ?? "").trim();
+    if (!clean) continue;
+    if (LEGACY_BRAND_NAMES.has(clean.toLowerCase())) continue;
+    return clean.slice(0, 60);
+  }
+  return SYSTEM_BRAND_NAME;
+}
 
 export function brandLogoSrc(brand: Pick<SystemBrand, "logoUrl" | "logoDarkUrl">, onDark = false) {
   const light = brand.logoUrl || SYSTEM_LOGO;
@@ -57,8 +69,9 @@ export function resolveSystemPrimary(value?: string | null) {
   return parsed === LEGACY_PRIMARY ? SYSTEM_PRIMARY : parsed;
 }
 
-export function brandTheme(primary?: string | null): SystemBrand {
+export function brandTheme(primary?: string | null, name?: string | null): SystemBrand {
   const wine = resolveSystemPrimary(primary);
+  const resolvedName = String(name ?? "").trim() || SYSTEM_BRAND_NAME;
   return {
     logoUrl: SYSTEM_LOGO,
     logoDarkUrl: SYSTEM_LOGO_DARK,
@@ -66,7 +79,7 @@ export function brandTheme(primary?: string | null): SystemBrand {
     wine,
     wineDeep: mixHex(wine, "#000000", 0.22),
     goldSoft: mixHex(wine, "#ffffff", 0.86),
-    name: SYSTEM_BRAND_NAME,
+    name: resolvedName,
     faviconUrl: null,
     secondary: "#0f172a",
     partnerSlug: null,
@@ -82,7 +95,7 @@ export function brandFromPartner(input: {
   secondary?: string | null;
   slug?: string | null;
 }): SystemBrand {
-  const theme = brandTheme(input.primary);
+  const theme = brandTheme(input.primary, input.name);
   return {
     ...theme,
     logoUrl: input.logoUrl || SYSTEM_LOGO,

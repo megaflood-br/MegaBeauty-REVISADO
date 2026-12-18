@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, type ReactNode } from "react";
-import { SYSTEM_FAVICON, SYSTEM_LOGO, SYSTEM_LOGO_DARK, SYSTEM_PRIMARY, type SystemBrand } from "@/lib/branding";
+import { SYSTEM_BRAND_NAME, SYSTEM_FAVICON, SYSTEM_LOGO, SYSTEM_LOGO_DARK, SYSTEM_PRIMARY, type SystemBrand } from "@/lib/branding";
 
 const BrandingContext = createContext<SystemBrand>({
   logoUrl: SYSTEM_LOGO,
@@ -10,7 +10,7 @@ const BrandingContext = createContext<SystemBrand>({
   wine: SYSTEM_PRIMARY,
   wineDeep: "#c70337",
   goldSoft: "#ffdce5",
-  name: "MegaBeauty",
+  name: SYSTEM_BRAND_NAME,
   faviconUrl: null,
   secondary: "#0f172a",
   partnerSlug: null,

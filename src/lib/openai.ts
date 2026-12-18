@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { ASSISTANT_SYSTEM_PROMPT } from "@/lib/assistant";
+import { buildAssistantSystemPrompt } from "@/lib/assistant";
 
 export function createOpenAI(apiKey?: string | null) {
   const key = apiKey || process.env.OPENAI_API_KEY;
@@ -43,6 +43,7 @@ export async function chatWithSalonContext(params: {
   apiKey?: string | null;
   question: string;
   context: string;
+  brandName?: string;
 }) {
   const client = createOpenAI(params.apiKey);
   if (!client) {
@@ -61,7 +62,7 @@ export async function chatWithSalonContext(params: {
     messages: [
       {
         role: "system",
-        content: ASSISTANT_SYSTEM_PROMPT,
+        content: buildAssistantSystemPrompt(params.brandName),
       },
       { role: "user", content: `Contexto do salão:\n${params.context}\n\nPergunta: ${params.question}` },
     ],

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { LogOut, Menu, X } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth";
 import { BrandMark } from "@/components/brand-mark";
+import { useBrand } from "@/components/branding-provider";
 import { cn } from "@/lib/utils";
 
 export type SidebarNavItem = {
@@ -39,6 +40,7 @@ export function SidebarLayout({
   children: ReactNode;
 }) {
   const pathname = usePathname();
+  const { name: brandName } = useBrand();
   const [openPathname, setOpenPathname] = useState<string | null>(null);
   const open = openPathname === pathname;
   const setOpen = (next: boolean) => setOpenPathname(next ? pathname : null);
@@ -147,7 +149,7 @@ export function SidebarLayout({
           </button>
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-semibold">
-              {pathname.startsWith("/avisos") ? "Avisos" : (current?.label ?? "MegaBeauty")}
+              {pathname.startsWith("/avisos") ? "Avisos" : (current?.label ?? brandName)}
             </div>
             <div className="truncate text-xs text-ink-soft">{title}</div>
           </div>

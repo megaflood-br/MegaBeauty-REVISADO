@@ -2,7 +2,15 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { isLocalSqliteReady, prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { brandFromPartner, brandTheme, SYSTEM_LOGO, SYSTEM_LOGO_DARK, SYSTEM_PRIMARY } from "@/lib/branding";
+import {
+  brandFromPartner,
+  brandTheme,
+  resolveSystemBrandName,
+  SYSTEM_BRAND_NAME,
+  SYSTEM_LOGO,
+  SYSTEM_LOGO_DARK,
+  SYSTEM_PRIMARY,
+} from "@/lib/branding";
 import {
   hostSlugFromHost,
   isPublicBrandPath,
@@ -15,18 +23,29 @@ import {
 import { publicAppOrigin } from "@/lib/public-url";
 
 async function hqBrand() {
-  const fallback = brandTheme(SYSTEM_PRIMARY);
+  const fallback = brandTheme(SYSTEM_PRIMARY, SYSTEM_BRAND_NAME);
   if (!isLocalSqliteReady() || typeof prisma.tenant?.findFirst !== "function") return fallback;
   const hq = await prisma.tenant.findFirst({
     where: { isPlatform: true },
-    select: { logoUrl: true, logoDarkUrl: true, faviconUrl: true, accentColor: true },
+    select: { name: true, tradeName: true, logoUrl: true, logoDarkUrl: true, faviconUrl: true, accentColor: true },
   });
+  const name = resolveSystemBrandName(hq);
   return {
-    ...brandTheme(hq?.accentColor),
+    ...brandTheme(hq?.accentColor, name),
+    name,
     logoUrl: hq?.logoUrl || SYSTEM_LOGO,
     logoDarkUrl: hq?.logoDarkUrl || SYSTEM_LOGO_DARK,
     faviconUrl: hq?.faviconUrl || null,
   };
+}
+
+export async function loadPlatformBrandName(): Promise<string> {
+  try {
+    const brand = await hqBrand();
+    return brand.name || SYSTEM_BRAND_NAME;
+  } catch {
+    return SYSTEM_BRAND_NAME;
+  }
 }
 
 function brandOf(partner: {
@@ -64,7 +83,7 @@ async function loadPartnerBrandBySlug(slug: string, publicSurface = false) {
 
 async function loadSystemBrandUncached() {
   if (!isLocalSqliteReady()) {
-    return brandTheme(SYSTEM_PRIMARY);
+    return brandTheme(SYSTEM_PRIMARY, SYSTEM_BRAND_NAME);
   }
   try {
     const session = await getSession().catch(() => null);
@@ -115,7 +134,7 @@ async function loadSystemBrandUncached() {
 
     return await hqBrand();
   } catch {
-    return brandTheme(SYSTEM_PRIMARY);
+    return brandTheme(SYSTEM_PRIMARY, SYSTEM_BRAND_NAME);
   }
 }
 

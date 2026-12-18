@@ -37,7 +37,7 @@ export const RESERVED_TENANT_SLUGS = new Set([
   "p",
   "t",
   "beauty",
-  "megabeauty",
+  "floody",
   "dashboard",
   "uploads",
   "apresentacao",

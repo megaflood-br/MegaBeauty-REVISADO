@@ -3,6 +3,7 @@ import { Button, Card, Field, Input } from "@/components/ui";
 import { saveAsaasIntegration, saveContoraIntegration, saveEvolutionIntegration, saveMetaIntegration, saveOpenAiIntegration } from "@/app/actions/platform-integrations";
 import { cn, formAction } from "@/lib/utils";
 import { INTEGRATION_TABS, type IntegrationTab } from "@/lib/integrations";
+import { loadPlatformBrandName } from "@/lib/load-system-brand";
 
 export type PlatformIntegrationValue = {
   openaiMasked: string;
@@ -128,7 +129,7 @@ function ContoraForm({ masked }: { masked: string }) {
   );
 }
 
-function EvolutionForm({
+async function EvolutionForm({
   evolutionUrl,
   evolutionMasked,
   publicAppUrl,
@@ -137,6 +138,7 @@ function EvolutionForm({
   evolutionMasked: string;
   publicAppUrl: string | null;
 }) {
+  const brandName = await loadPlatformBrandName();
   return (
     <Card>
       <form action={formAction(saveEvolutionIntegration)} className="grid gap-3">
@@ -146,8 +148,8 @@ function EvolutionForm({
         <Field label="API key global">
           <Input name="evolutionApiKey" type="password" placeholder={evolutionMasked || "chave da Evolution"} />
         </Field>
-        <Field label="URL pública do MegaBeauty">
-          <Input name="publicAppUrl" defaultValue={publicAppUrl ?? ""} placeholder="https://beauty.megaflood.cloud" />
+        <Field label={`URL pública do ${brandName}`}>
+          <Input name="publicAppUrl" defaultValue={publicAppUrl ?? ""} placeholder="https://floody.com.br" />
         </Field>
         <p className="text-xs text-ink-soft">
           Só o endereço do site, sem /api/webhooks. O webhook da Evolution é montado sozinho. Os salões não veem estas chaves.

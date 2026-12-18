@@ -7,6 +7,7 @@ import { savePartnerBrand } from "@/app/actions/partner-brand";
 import { Button, Card, Field, Input } from "@/components/ui";
 import { readBrandLogo } from "@/lib/product-photo";
 import { SYSTEM_PRIMARY } from "@/lib/branding";
+import { useBrand } from "@/components/branding-provider";
 
 export function PartnerAppearanceBoard({
   name,
@@ -26,6 +27,7 @@ export function PartnerAppearanceBoard({
   customHost: string;
 }) {
   const router = useRouter();
+  const { name: systemBrandName } = useBrand();
   const logoRef = useRef<HTMLInputElement>(null);
   const darkRef = useRef<HTMLInputElement>(null);
   const iconRef = useRef<HTMLInputElement>(null);
@@ -64,7 +66,7 @@ export function PartnerAppearanceBoard({
       <div>
         <h1 className="font-display text-3xl">Marca do sistema</h1>
         <p className="mt-1 text-sm text-ink-soft">
-          Isto troca o logo e as cores da landing e do cadastro pelo seu link. Quem entra no painel pelo sistema vê a marca MegaBeauty. A logo da empresa de cada salão continua nas configurações deles.
+          Isto troca o logo e as cores da landing e do cadastro pelo seu link. Quem entra no painel pelo sistema vê a marca {systemBrandName}. A logo da empresa de cada salão continua nas configurações deles.
         </p>
       </div>
       <Card>

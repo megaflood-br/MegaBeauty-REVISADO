@@ -6,6 +6,7 @@ import { ImageIcon, User, X } from "lucide-react";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui";
 import { upsertProfessional } from "@/app/actions/team";
 import { cn, initials } from "@/lib/utils";
+import { useBrand } from "@/components/branding-provider";
 import type { ProfessionalFormValue } from "@/components/equipe/types";
 
 const TABS = [
@@ -35,6 +36,7 @@ export function ProfessionalDrawer({
   onClose: () => void;
 }) {
   const router = useRouter();
+  const { name: brandName } = useBrand();
   const fileRef = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("cadastro");
   const [error, setError] = useState<string | null>(null);
@@ -261,7 +263,7 @@ export function ProfessionalDrawer({
               </div>
 
               <div className={tab === "usuario" ? "grid gap-3" : "hidden"}>
-                <p className="text-sm text-ink-soft">Acesso ao painel MegaBeauty para este profissional.</p>
+                <p className="text-sm text-ink-soft">Acesso ao painel {brandName} para este profissional.</p>
                 <Field label="E-mail">
                   <Input
                     name="userEmail"

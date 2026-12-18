@@ -14,6 +14,7 @@ import { WhatsAppConnect } from "@/components/whatsapp/whatsapp-connect";
 import { resolveCityLabel } from "@/lib/br-cities";
 import type { CashbackConfig } from "@/lib/cashback";
 import type { WhatsAppLive } from "@/lib/whatsapp-live";
+import { loadPlatformBrandName } from "@/lib/load-system-brand";
 
 export type SalonSettingsValue = {
   name: string;
@@ -204,12 +205,13 @@ function CashbackForm({ cashback }: { cashback: CashbackConfig }) {
   );
 }
 
-function FiscalForm({
+async function FiscalForm({
   fiscal,
 }: {
   fiscal: FiscalConfig & { hasPlatformToken: boolean; cscTokenMasked: string };
 }) {
   const parsed = parseIssuerAddress(fiscal.street || fiscal.address, fiscal.city);
+  const brandName = await loadPlatformBrandName();
 
   return (
     <Card>
@@ -306,7 +308,7 @@ function FiscalForm({
           Emitir automaticamente ao fechar a comanda
         </label>
         <p className="text-xs text-ink-soft">
-          O A1 vai direto para a Contora. O MegaBeauty guarda só a validade. Sem token, a nota autoriza em modo local.
+          O A1 vai direto para a Contora. O {brandName} guarda só a validade. Sem token, a nota autoriza em modo local.
         </p>
         <Button>Salvar fiscal</Button>
       </form>

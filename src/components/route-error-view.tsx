@@ -26,7 +26,7 @@ export function RouteErrorView({
   inPanel?: boolean;
 }) {
   useEffect(() => {
-    console.error("[MegaBeauty route error]", error);
+    console.error("[Floody route error]", error);
   }, [error]);
 
   const chunkError = isChunkLoadError(error);

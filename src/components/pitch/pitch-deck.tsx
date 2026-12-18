@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { BrandMark } from "@/components/brand-mark";
+import { useBrand } from "@/components/branding-provider";
 import type { PitchDeck, PitchSlide } from "@/lib/pitch-decks";
 import { listPitchDecks } from "@/lib/pitch-decks";
 
@@ -194,8 +195,10 @@ export function PitchDeckView({ deck }: { deck: PitchDeck }) {
   );
 }
 
-export function PitchHub() {
-  const decks = listPitchDecks();
+export function PitchHub({ brandName }: { brandName?: string } = {}) {
+  const brand = useBrand();
+  const resolvedName = brandName?.trim() || brand.name;
+  const decks = listPitchDecks(resolvedName);
   return (
     <div className="relative min-h-dvh overflow-hidden bg-[#1a1014] text-white">
       <img src="/apresentacao/salao-cover.jpg" alt="" className="absolute inset-0 h-full w-full object-cover" />
@@ -204,7 +207,7 @@ export function PitchHub() {
       <div className="relative z-10 mx-auto flex min-h-dvh max-w-6xl flex-col px-5 py-8 sm:px-8">
         <BrandMark onDark imgClassName="h-10 max-w-[13rem]" />
         <div className="mt-14 max-w-3xl">
-          <p className="text-sm font-medium tracking-[0.22em] text-wine uppercase">MegaBeauty · Apresentações</p>
+          <p className="text-sm font-medium tracking-[0.22em] text-wine uppercase">{resolvedName} · Apresentações</p>
           <h1 className="mt-5 font-display text-[clamp(2.2rem,5.6vw,4.8rem)] leading-[0.95]">Três conversas. Três portas de entrada.</h1>
           <p className="mt-5 max-w-xl text-lg text-white/80">
             Abra em tela cheia. Use as setas. Cada deck é uma reunião: dona de salão, fornecedor e influenciadora parceira.

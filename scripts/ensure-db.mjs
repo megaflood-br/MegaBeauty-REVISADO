@@ -196,7 +196,7 @@ export async function ensureDb() {
 
   const shouldSeed = plan.isFreshDb || (await countTenants(plan.databaseUrl)) === 0;
   if (shouldSeed) {
-    console.log("[ensure-db] Seeding initial MegaBeauty data...");
+    console.log("[ensure-db] Seeding initial Floody data...");
     runLocalBin("tsx", ["prisma/seed.ts"], env);
   }
 

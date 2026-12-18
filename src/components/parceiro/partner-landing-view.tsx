@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SYSTEM_BRAND_NAME } from "@/lib/branding";
 import {
   Bell,
   Boxes,
@@ -74,7 +75,7 @@ export function PartnerLandingView({
 }) {
   const signup = signupHref(landing.slug);
   const login = loginHref(landing.slug);
-  const brand = landing.name || "MegaBeauty";
+  const brand = landing.name || SYSTEM_BRAND_NAME;
 
   return (
     <main className="min-h-dvh bg-cream">

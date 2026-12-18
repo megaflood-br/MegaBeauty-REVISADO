@@ -2,9 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { askAssistant } from "@/app/actions/ai";
+import { useBrand } from "@/components/branding-provider";
 import { Button, Card, Textarea } from "@/components/ui";
 
 export function AssistantChat({ greeting }: { greeting: string }) {
+  const { name: brandName } = useBrand();
   const [messages, setMessages] = useState<{ role: "user" | "assistant"; text: string }[]>([
     { role: "assistant", text: greeting },
   ]);
@@ -38,7 +40,7 @@ export function AssistantChat({ greeting }: { greeting: string }) {
         }}
       >
         <Textarea name="question" placeholder="Ex.: Tem horário disponível na agenda da Kelly?" />
-        <Button disabled={pending}>{pending ? "Pensando..." : "Perguntar à MegaBeauty"}</Button>
+        <Button disabled={pending}>{pending ? "Pensando..." : `Perguntar ao ${brandName}`}</Button>
       </form>
     </Card>
   );

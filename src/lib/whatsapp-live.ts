@@ -408,7 +408,7 @@ export async function testEvolutionAuthAndWebhook(tenantId: string): Promise<Evo
 
   checks.push({
     id: "webhook_url",
-    label: "URL do webhook apontada para o MegaBeauty",
+    label: "URL do webhook apontada para o sistema",
     ok: Boolean(remote?.enabled && urlCheck.exactMatch),
     detail: !remote?.url
       ? "Nenhuma URL configurada na Evolution. Clique em Sincronizar webhook."

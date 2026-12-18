@@ -227,7 +227,7 @@ export function applyTenantIsolation(
   scopeProvider: () => Promise<TenantScope | null> = defaultScopeProvider,
 ) {
   return baseClient.$extends({
-    name: "megaBeautyTenantIsolation",
+    name: "floodyTenantIsolation",
     query: {
       $allModels: {
         async $allOperations({ model, operation, args, query }) {

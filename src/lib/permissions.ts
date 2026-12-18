@@ -154,7 +154,7 @@ export const PERMISSION_MODULES = [
   {
     id: "support",
     label: "Suporte",
-    description: "Tickets e chamadas com a MegaBeauty.",
+    description: "Tickets e chamadas com o suporte da plataforma.",
     href: "/suporte",
     extras: [] as const,
   },

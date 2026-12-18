@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
 import { chatWithSalonContext, fallbackInsight } from "@/lib/openai";
 import { resolvePlatformIntegrations } from "@/lib/integrations";
+import { loadPlatformBrandName } from "@/lib/load-system-brand";
 import { occupancyPercent } from "@/lib/appointments";
 import { formatTime, rangeOfCalendarDate, shiftCalendarDate, calendarDate } from "@/lib/dates";
 import {
@@ -48,11 +49,15 @@ export async function askAssistant(question: string) {
     return { source: "local" as const, answer: fact };
   }
 
-  const integrations = await resolvePlatformIntegrations();
+  const [integrations, brandName] = await Promise.all([
+    resolvePlatformIntegrations(),
+    loadPlatformBrandName(),
+  ]);
   return chatWithSalonContext({
     apiKey: integrations.openaiApiKey,
     question,
     context: formatAssistantContext(snapshot),
+    brandName,
   });
 }
 

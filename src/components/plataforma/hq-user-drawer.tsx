@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { Button, Field, Input } from "@/components/ui";
 import { savePlatformUser } from "@/app/actions/platform-users";
+import { useBrand } from "@/components/branding-provider";
 import type { PlatformAdminRow } from "@/components/plataforma/hq-user-types";
 
 export function HqUserDrawer({
@@ -17,6 +18,7 @@ export function HqUserDrawer({
   onClose: () => void;
 }) {
   const router = useRouter();
+  const { name: brandName } = useBrand();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -55,7 +57,7 @@ export function HqUserDrawer({
               Acesso ao painel da revenda: contas, planos, integrações e suporte. Não entra no salão.
             </p>
             <Field label="Nome" required>
-              <Input name="name" required defaultValue={user?.name ?? ""} placeholder="Admin MegaBeauty" />
+              <Input name="name" required defaultValue={user?.name ?? ""} placeholder={`Admin ${brandName}`} />
             </Field>
             <Field label="E-mail" required>
               <Input name="email" type="email" required defaultValue={user?.email ?? ""} placeholder="nathan.k@example.net" />

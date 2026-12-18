@@ -2,7 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import { useBrand } from "@/components/branding-provider";
-import { brandLogoSrc } from "@/lib/branding";
+import { brandLogoSrc, SYSTEM_BRAND_NAME } from "@/lib/branding";
 
 export function BrandMark({
   className,
@@ -17,7 +17,7 @@ export function BrandMark({
   return (
     <img
       src={brandLogoSrc(brand, onDark)}
-      alt={brand.name || "MegaBeauty"}
+      alt={brand.name || SYSTEM_BRAND_NAME}
       className={cn("h-12 w-auto max-w-[16rem] object-contain object-left", className, imgClassName)}
     />
   );

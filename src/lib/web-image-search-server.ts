@@ -143,7 +143,7 @@ async function searchWikimediaFallback(query: string): Promise<WebImageCandidate
       `&gsrsearch=${encodeURIComponent(query)}&gsrlimit=8&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=600&format=json`;
     const res = await fetch(url, {
       headers: {
-        "User-Agent": "MegaBeautyCatalog/1.0 (https://megabeauty.app)",
+        "User-Agent": "FloodyCatalog/1.0 (https://floody.com.br)",
         Accept: "application/json",
       },
       signal: AbortSignal.timeout(6000),
