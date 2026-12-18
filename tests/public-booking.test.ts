@@ -5,8 +5,17 @@ import { calendarDate, shiftCalendarDate, zonedDateTime } from "@/lib/dates";
 import {
   groupSlotsByPeriod,
   publicBookingAggregateSlots,
+  publicBookingSlotOptions,
   type BookingBusyInterval,
 } from "@/lib/booking-availability";
+import {
+  formatWorkDaysSummary,
+  isWorkingOnDate,
+  parseStrictWorkDays,
+  parseWorkDays,
+  serializeWorkDays,
+  weekdayOfCalendarDate,
+} from "@/lib/work-days";
 import {
   ANY_PROFESSIONAL_ID,
   buildClientInitiatedWhatsAppMessage,
@@ -66,6 +75,55 @@ describe("agendamento público: disponibilidade agregada e períodos", () => {
     expect(grouped[0].slots.every((s) => s.start < "12:00")).toBe(true);
     expect(grouped[1].slots.every((s) => s.start >= "12:00" && s.start < "18:00")).toBe(true);
     expect(grouped[2].slots.every((s) => s.start >= "18:00")).toBe(true);
+  });
+
+  it("respeita dias da semana disponíveis (workDays) no expediente individual e agregado", () => {
+    // 2026-08-16 is Sunday (0), 2026-08-17 is Monday (1), 2026-08-18 is Tuesday (2)
+    expect(weekdayOfCalendarDate("2026-08-16")).toBe(0);
+    expect(weekdayOfCalendarDate("2026-08-17")).toBe(1);
+    expect(weekdayOfCalendarDate("2026-08-18")).toBe(2);
+
+    expect(parseWorkDays("2,4,6")).toEqual([2, 4, 6]);
+    expect(parseStrictWorkDays("")).toEqual([]);
+    expect(serializeWorkDays([5, 1, 3, 1])).toBe("1,3,5");
+    expect(formatWorkDaysSummary("1,2,3,4,5")).toBe("Seg a Sex");
+    expect(formatWorkDaysSummary("1,2,3,4,5,6")).toBe("Seg a Sáb");
+    expect(formatWorkDaysSummary("0,1,2,3,4,5,6")).toBe("Todos os dias");
+    expect(formatWorkDaysSummary("2,4,6")).toBe("Ter, Qui, Sáb");
+
+    expect(isWorkingOnDate("1,2,3,4,5,6", "2026-08-16")).toBe(false);
+    expect(isWorkingOnDate("1,2,3,4,5,6", "2026-08-17")).toBe(true);
+    expect(isWorkingOnDate(undefined, "2026-08-16")).toBe(true);
+
+    const sundaySlots = publicBookingSlotOptions({
+      date: "2026-08-16",
+      openTime: "09:00",
+      closeTime: "18:00",
+      slotMinutes: 60,
+      durationMin: 60,
+      professionalId: "pro-1",
+      workDays: "1,2,3,4,5,6",
+      busy: [],
+      today: "2026-08-10",
+    });
+    expect(sundaySlots).toEqual([]);
+
+    // Aggregate on Monday: pro-1 works Tue/Thu/Sat (2,4,6), pro-2 works Mon-Fri (1,2,3,4,5)
+    const mondayAggregate = publicBookingAggregateSlots({
+      date: "2026-08-17",
+      openTime: "09:00",
+      closeTime: "12:00",
+      slotMinutes: 60,
+      durationMin: 60,
+      professionals: [
+        { id: "pro-1", workStart: "09:00", workEnd: "12:00", workDays: "2,4,6" },
+        { id: "pro-2", workStart: "09:00", workEnd: "12:00", workDays: "1,2,3,4,5" },
+      ],
+      busy: [],
+      today: "2026-08-10",
+    });
+    expect(mondayAggregate.length).toBeGreaterThan(0);
+    expect(mondayAggregate.every((s) => s.availableProfessionalIds.join(",") === "pro-2")).toBe(true);
   });
 });
 
@@ -174,7 +232,8 @@ describe("submitPublicBooking: fluxo online em análise sem disparo frio de What
 
     const uniqueSuffix = String(Math.floor(1000 + Math.random() * 9000));
     const testPhone = `1197766${uniqueSuffix}`;
-    const targetDate = shiftCalendarDate(calendarDate(), 6);
+    const candidateDate = shiftCalendarDate(calendarDate(), 6);
+    const targetDate = weekdayOfCalendarDate(candidateDate) === 0 ? shiftCalendarDate(candidateDate, 1) : candidateDate;
     const startAt = zonedDateTime(targetDate, "10:00");
 
     const form = new FormData();

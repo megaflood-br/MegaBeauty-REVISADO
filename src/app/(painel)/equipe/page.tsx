@@ -32,6 +32,7 @@ export default async function EquipePage() {
         active: p.active,
         workStart: p.workStart,
         workEnd: p.workEnd,
+        workDays: p.workDays,
         imageUrl: p.imageUrl,
         birthDate: p.birthDate ? calendarDate(p.birthDate) : null,
         document: p.document,

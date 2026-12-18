@@ -230,6 +230,7 @@ model Professional {
   active        Boolean  @default(true)
   workStart     String   @default("09:00")
   workEnd       String   @default("19:00")
+  workDays      String   @default("1,2,3,4,5,6")
   imageUrl      String?
   birthDate     DateTime?
   document      String?

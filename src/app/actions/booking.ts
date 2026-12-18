@@ -22,6 +22,7 @@ import {
   isDateInBookingWindow,
   type BookingBusyInterval,
 } from "@/lib/booking-availability";
+import { formatWorkDaysSummary, isWorkingOnDate } from "@/lib/work-days";
 import {
   ANY_PROFESSIONAL_ID,
   MAX_PENDING_ONLINE_PER_PHONE,
@@ -267,9 +268,10 @@ export async function submitPublicBooking(formData: FormData): Promise<PublicBoo
       }),
     ]);
 
-    // Filter eligible professionals who work during [startMin, endMin] and have zero conflicts.
+    // Filter eligible professionals who work on this weekday, during [startMin, endMin], and have zero conflicts.
     const availableCandidates = eligibleProfessionals
       .filter((prof) => {
+        if (!isWorkingOnDate(prof.workDays, bookingDate)) return false;
         const openMin = parseHHmm(prof.workStart || tenant.openTime);
         const closeMin = parseHHmm(prof.workEnd || tenant.closeTime);
         if (startMin < openMin || endMin > closeMin) return false;
@@ -292,6 +294,11 @@ export async function submitPublicBooking(formData: FormData): Promise<PublicBoo
     if (!availableCandidates.length) {
       if (!anyProfessional) {
         const prof = eligibleProfessionals[0];
+        if (!isWorkingOnDate(prof.workDays, bookingDate)) {
+          return {
+            error: `${prof.name} não atende neste dia da semana (${formatWorkDaysSummary(prof.workDays)}). Escolha outra data.`,
+          };
+        }
         const openMin = parseHHmm(prof.workStart || tenant.openTime);
         const closeMin = parseHHmm(prof.workEnd || tenant.closeTime);
         if (startMin < openMin || endMin > closeMin) {
@@ -299,6 +306,10 @@ export async function submitPublicBooking(formData: FormData): Promise<PublicBoo
             error: "Este horário não comporta a duração total contínua dos serviços selecionados dentro do expediente.",
           };
         }
+      } else if (eligibleProfessionals.every((prof) => !isWorkingOnDate(prof.workDays, bookingDate))) {
+        return {
+          error: "Nenhuma profissional atende neste dia da semana. Escolha outra data.",
+        };
       }
       return {
         error: "Não há bloco contíguo livre para toda a duração dos serviços neste horário. Escolha outro.",

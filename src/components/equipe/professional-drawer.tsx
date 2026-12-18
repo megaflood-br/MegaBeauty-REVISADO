@@ -8,6 +8,12 @@ import { upsertProfessional } from "@/app/actions/team";
 import { cn, initials } from "@/lib/utils";
 import { useBrand } from "@/components/branding-provider";
 import type { ProfessionalFormValue } from "@/components/equipe/types";
+import {
+  WORK_WEEKDAYS,
+  formatWorkDaysSummary,
+  parseWorkDays,
+  serializeWorkDays,
+} from "@/lib/work-days";
 
 const TABS = [
   { id: "cadastro", label: "Cadastro" },
@@ -44,6 +50,9 @@ export function ProfessionalDrawer({
   const [imageUrl, setImageUrl] = useState(professional?.imageUrl ?? "");
   const [name, setName] = useState(professional?.name ?? "");
   const [color, setColor] = useState(professional?.color ?? "#2563EB");
+  const [workStart, setWorkStart] = useState(professional?.workStart ?? "09:00");
+  const [workEnd, setWorkEnd] = useState(professional?.workEnd ?? "19:00");
+  const [workDays, setWorkDays] = useState<number[]>(() => parseWorkDays(professional?.workDays));
   const [serviceIds, setServiceIds] = useState<string[]>(professional?.serviceIds ?? []);
   const [active, setActive] = useState(professional?.active ?? true);
   const [onlineBooking, setOnlineBooking] = useState(professional?.onlineBooking ?? true);
@@ -55,10 +64,18 @@ export function ProfessionalDrawer({
   if (!open) return null;
 
   async function handleAction(formData: FormData) {
+    if (!workDays.length) {
+      setTab("expediente");
+      setError("Selecione ao menos um dia da semana no expediente.");
+      return;
+    }
     setError(null);
     setPending(true);
     formData.set("imageUrl", imageUrl);
     formData.set("color", color);
+    formData.set("workStart", workStart);
+    formData.set("workEnd", workEnd);
+    formData.set("workDays", serializeWorkDays(workDays));
     formData.set("active", active ? "1" : "0");
     formData.set("onlineBooking", onlineBooking ? "1" : "0");
     formData.set("generateAgenda", generateAgenda ? "1" : "0");
@@ -288,16 +305,132 @@ export function ProfessionalDrawer({
                 )}
               </div>
 
-              <div className={tab === "expediente" ? "grid gap-3 md:grid-cols-2" : "hidden"}>
-                <Field label="Início">
-                  <Input name="workStart" type="time" defaultValue={professional?.workStart ?? "09:00"} />
-                </Field>
-                <Field label="Fim">
-                  <Input name="workEnd" type="time" defaultValue={professional?.workEnd ?? "19:00"} />
-                </Field>
-                <Field label="Cor na agenda">
-                  <Input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
-                </Field>
+              <div className={tab === "expediente" ? "grid gap-5" : "hidden"}>
+                <input type="hidden" name="workDays" value={serializeWorkDays(workDays)} />
+
+                <div className="space-y-3 rounded-xl border border-line bg-slate-50/70 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-semibold text-ink">Dias da semana disponíveis</div>
+                      <p className="text-xs text-ink-soft">
+                        Escolha em quais dias este profissional atende na agenda e no agendamento online.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError(null);
+                          setWorkDays([1, 2, 3, 4, 5]);
+                        }}
+                        className={cn(
+                          "rounded-md border px-2 py-1 text-[11px] font-medium transition",
+                          serializeWorkDays(workDays) === "1,2,3,4,5"
+                            ? "border-blue-600 bg-blue-50 text-blue-700"
+                            : "border-line bg-white text-ink-soft hover:border-slate-300 hover:text-ink",
+                        )}
+                      >
+                        Seg a Sex
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError(null);
+                          setWorkDays([1, 2, 3, 4, 5, 6]);
+                        }}
+                        className={cn(
+                          "rounded-md border px-2 py-1 text-[11px] font-medium transition",
+                          serializeWorkDays(workDays) === "1,2,3,4,5,6"
+                            ? "border-blue-600 bg-blue-50 text-blue-700"
+                            : "border-line bg-white text-ink-soft hover:border-slate-300 hover:text-ink",
+                        )}
+                      >
+                        Seg a Sáb
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError(null);
+                          setWorkDays([0, 1, 2, 3, 4, 5, 6]);
+                        }}
+                        className={cn(
+                          "rounded-md border px-2 py-1 text-[11px] font-medium transition",
+                          serializeWorkDays(workDays) === "0,1,2,3,4,5,6"
+                            ? "border-blue-600 bg-blue-50 text-blue-700"
+                            : "border-line bg-white text-ink-soft hover:border-slate-300 hover:text-ink",
+                        )}
+                      >
+                        Todos os dias
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-1.5" role="group" aria-label="Dias da semana disponíveis">
+                    {WORK_WEEKDAYS.map((weekday) => {
+                      const selected = workDays.includes(weekday.day);
+                      return (
+                        <button
+                          key={weekday.day}
+                          type="button"
+                          aria-pressed={selected}
+                          title={weekday.label}
+                          onClick={() => {
+                            setError(null);
+                            setWorkDays((current) =>
+                              current.includes(weekday.day)
+                                ? current.filter((d) => d !== weekday.day)
+                                : [...current, weekday.day].sort((a, b) => a - b),
+                            );
+                          }}
+                          className={cn(
+                            "flex flex-col items-center justify-center rounded-xl border py-2.5 text-xs font-semibold transition",
+                            selected
+                              ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                              : "border-line bg-white text-slate-500 hover:border-slate-300 hover:bg-slate-50 hover:text-ink",
+                          )}
+                        >
+                          <span>{weekday.short}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs text-ink-soft">
+                    <span>
+                      Resumo:{" "}
+                      <strong className="font-medium text-ink">
+                        {workDays.length
+                          ? `${formatWorkDaysSummary(workDays)} · ${workStart} às ${workEnd}`
+                          : "Nenhum dia selecionado"}
+                      </strong>
+                    </span>
+                    <span>
+                      {workDays.length} {workDays.length === 1 ? "dia" : "dias"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 md:grid-cols-2">
+                  <Field label="Início">
+                    <Input
+                      name="workStart"
+                      type="time"
+                      value={workStart}
+                      onChange={(e) => setWorkStart(e.target.value)}
+                    />
+                  </Field>
+                  <Field label="Fim">
+                    <Input
+                      name="workEnd"
+                      type="time"
+                      value={workEnd}
+                      onChange={(e) => setWorkEnd(e.target.value)}
+                    />
+                  </Field>
+                  <Field label="Cor na agenda">
+                    <Input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
+                  </Field>
+                </div>
               </div>
 
               <div className={tab === "servicos" ? "grid gap-2" : "hidden"}>

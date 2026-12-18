@@ -9,6 +9,7 @@ export type ProfessionalFormValue = {
   active: boolean;
   workStart: string;
   workEnd: string;
+  workDays: string;
   imageUrl: string | null;
   birthDate: string | null;
   document: string | null;

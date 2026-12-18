@@ -456,6 +456,7 @@ export async function GET(request: Request) {
           color: p.color,
           workStart: p.workStart,
           workEnd: p.workEnd,
+          workDays: p.workDays,
           commissionPct: p.commissionPct,
           active: p.active,
           onlineBooking: p.onlineBooking,

@@ -1,5 +1,6 @@
 import { calendarDate, formatDayLabel, parseHHmm, rangeOfCalendarDate, shiftCalendarDate, zonedDateTime } from "@/lib/dates";
 import { calendarDayDiff, clampDurationMin, isValidCalendarDate } from "@/lib/receptionist-availability";
+import { isWorkingOnDate } from "@/lib/work-days";
 
 export const PUBLIC_BOOKING_MAX_DAYS = 30;
 
@@ -159,6 +160,7 @@ export type PublicBookingSlotsInput = {
   slotMinutes: number;
   durationMin: number;
   professionalId: string;
+  workDays?: string | null;
   busy: BookingBusyInterval[];
   today?: string;
   now?: Date;
@@ -172,6 +174,7 @@ export type PublicBookingSlotsInput = {
 export function publicBookingSlotOptions(input: PublicBookingSlotsInput): BookingSlotOption[] {
   if (!input.professionalId || !isValidCalendarDate(input.date)) return [];
   if (!Number.isFinite(input.durationMin) || input.durationMin <= 0) return [];
+  if (!isWorkingOnDate(input.workDays, input.date)) return [];
 
   const step = Math.max(5, Math.min(120, Math.round(input.slotMinutes || 15)));
   const duration = clampDurationMin(input.durationMin, step);
@@ -267,6 +270,7 @@ export type AggregateBookingProfessional = {
   id: string;
   workStart?: string | null;
   workEnd?: string | null;
+  workDays?: string | null;
 };
 
 /**
@@ -298,6 +302,7 @@ export function publicBookingAggregateSlots(input: {
       slotMinutes: input.slotMinutes,
       durationMin: input.durationMin,
       professionalId: pro.id,
+      workDays: pro.workDays,
       busy: input.busy,
       today: input.today,
       now: input.now,

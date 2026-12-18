@@ -131,6 +131,7 @@ export default async function PublicBookingPage({ params }: { params: Promise<{ 
             color: p.color,
             workStart: p.workStart,
             workEnd: p.workEnd,
+            workDays: p.workDays,
             serviceIds: p.serviceLinks.map((l) => l.serviceId),
           }))}
           busy={busy.map((b) => ({

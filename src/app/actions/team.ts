@@ -8,6 +8,7 @@ import { canAccess, canManageCommissions } from "@/lib/permissions";
 import { ROLES, type Role } from "@/lib/constants";
 import { digitsOnly } from "@/lib/utils";
 import { zonedDateTime } from "@/lib/dates";
+import { DEFAULT_WORK_DAYS, parseStrictWorkDays, serializeWorkDays } from "@/lib/work-days";
 
 function toInt(raw: FormDataEntryValue | null, fallback: number) {
   const value = Number(String(raw ?? "").replace(",", ".").replace("%", ""));
@@ -34,6 +35,18 @@ export async function upsertProfessional(formData: FormData) {
   const phone = phoneRaw ? digitsOnly(phoneRaw) || null : null;
   const workStart = String(formData.get("workStart") ?? "09:00") || "09:00";
   const workEnd = String(formData.get("workEnd") ?? "19:00") || "19:00";
+  const workDaysEntry = formData.get("workDays");
+  const workDayEntries = formData.getAll("workDay").map(String).filter(Boolean);
+  const parsedWorkDays =
+    workDaysEntry != null
+      ? parseStrictWorkDays(String(workDaysEntry))
+      : workDayEntries.length
+        ? parseStrictWorkDays(workDayEntries.join(","))
+        : DEFAULT_WORK_DAYS;
+  if (!parsedWorkDays.length) {
+    return { error: "Selecione ao menos um dia da semana no expediente." };
+  }
+  const workDays = serializeWorkDays(parsedWorkDays);
   const imageUrl = String(formData.get("imageUrl") ?? "").trim() || null;
   const birthRaw = String(formData.get("birthDate") ?? "");
   const birthDate = /^\d{4}-\d{2}-\d{2}$/.test(birthRaw) ? zonedDateTime(birthRaw, "12:00") : null;
@@ -70,6 +83,7 @@ export async function upsertProfessional(formData: FormData) {
     phone,
     workStart,
     workEnd,
+    workDays,
     imageUrl,
     birthDate,
     document,
@@ -151,6 +165,7 @@ export async function upsertProfessional(formData: FormData) {
   revalidatePath("/equipe");
   revalidatePath("/agenda");
   revalidatePath("/comissoes");
+  revalidatePath("/agendar", "layout");
   return { ok: true };
 }
 

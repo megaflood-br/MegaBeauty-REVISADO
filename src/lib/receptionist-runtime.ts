@@ -21,6 +21,7 @@ import { loadPromoRules } from "@/lib/promo-load";
 import { sendSalonWhatsApp } from "@/lib/whatsapp-send";
 import { isConfirmReply, isConversationBotPaused, looksLikeReminderPrompt, spin } from "@/lib/whatsapp-copy";
 import { chatAsReceptionist } from "@/lib/openai";
+import { formatWorkDaysSummary, isWorkingOnDate } from "@/lib/work-days";
 import {
   MAX_LOOKAHEAD_DAYS,
   calendarDayDiff,
@@ -139,6 +140,7 @@ export async function loadReceptionistCatalog(tenantId: string): Promise<Recepti
         specialty: true,
         workStart: true,
         workEnd: true,
+        workDays: true,
         serviceLinks: { select: { service: { select: { name: true, active: true } } } },
       },
     }),
@@ -191,21 +193,25 @@ export async function loadReceptionistCatalog(tenantId: string): Promise<Recepti
         nickname: row.nickname,
         specialty: row.specialty,
         services: allowedServices,
-        today: contiguousSlotsForDuration({
-          openTime,
-          closeTime,
-          slotMinutes: tenant.slotMinutes,
-          durationMin: tenant.slotMinutes,
-          nowHHmm,
-          busy: todayBusy,
-        }),
-        tomorrow: contiguousSlotsForDuration({
-          openTime,
-          closeTime,
-          slotMinutes: tenant.slotMinutes,
-          durationMin: tenant.slotMinutes,
-          busy: tomorrowBusy,
-        }),
+        today: isWorkingOnDate(row.workDays, today)
+          ? contiguousSlotsForDuration({
+              openTime,
+              closeTime,
+              slotMinutes: tenant.slotMinutes,
+              durationMin: tenant.slotMinutes,
+              nowHHmm,
+              busy: todayBusy,
+            })
+          : [],
+        tomorrow: isWorkingOnDate(row.workDays, tomorrow)
+          ? contiguousSlotsForDuration({
+              openTime,
+              closeTime,
+              slotMinutes: tenant.slotMinutes,
+              durationMin: tenant.slotMinutes,
+              busy: tomorrowBusy,
+            })
+          : [],
       };
     }),
   };
@@ -283,6 +289,7 @@ export async function queryReceptionistAvailability(input: {
         specialty: true,
         workStart: true,
         workEnd: true,
+        workDays: true,
         serviceLinks: { select: { serviceId: true } },
       },
     }),
@@ -364,20 +371,25 @@ export async function queryReceptionistAvailability(input: {
       const openTime = row.workStart || tenant.openTime;
       const closeTime = row.workEnd || tenant.closeTime;
       const busy = busyForDayRange(allBusy, row.id, dayRange);
-      const startTimes = contiguousSlotsForDuration({
-        openTime,
-        closeTime,
-        slotMinutes,
-        durationMin,
-        busy,
-        nowHHmm: effectiveNow,
-      });
+      const worksToday = isWorkingOnDate(row.workDays, targetDate);
+      const startTimes = worksToday
+        ? contiguousSlotsForDuration({
+            openTime,
+            closeTime,
+            slotMinutes,
+            durationMin,
+            busy,
+            nowHHmm: effectiveNow,
+          })
+        : [];
       return {
         name: row.name,
         nickname: row.nickname,
         specialty: row.specialty,
         startTimes,
-        summary: formatAvailabilitySlots(startTimes, slotMinutes),
+        summary: worksToday
+          ? formatAvailabilitySlots(startTimes, slotMinutes)
+          : `Não atende neste dia (${formatWorkDaysSummary(row.workDays)})`,
         busy,
         workStart: openTime,
         workEnd: closeTime,
@@ -686,6 +698,7 @@ export async function createReceptionistAppointment(input: {
         specialty: true,
         workStart: true,
         workEnd: true,
+        workDays: true,
         serviceLinks: {
           select: {
             serviceId: true,
@@ -825,6 +838,11 @@ export async function createReceptionistAppointment(input: {
   let lastFailureReason = "";
 
   for (const prof of candidateProfessionals) {
+    if (!isWorkingOnDate(prof.workDays, parsedDate.date)) {
+      lastFailureReason = `${prof.name} não atende neste dia da semana (expediente: ${formatWorkDaysSummary(prof.workDays)}).`;
+      continue;
+    }
+
     const openTime = prof.workStart || tenant.openTime;
     const closeTime = prof.workEnd || tenant.closeTime;
     const openMin = parseHHmm(openTime);

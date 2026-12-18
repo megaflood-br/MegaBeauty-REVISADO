@@ -19,6 +19,7 @@ import {
   type AssistantSnapshot,
 } from "@/lib/assistant";
 import { STATUS_LABEL, type AppointmentStatus } from "@/lib/constants";
+import { isWorkingOnDate } from "@/lib/work-days";
 
 function statusLabel(status: string) {
   return STATUS_LABEL[status as AppointmentStatus] ?? status;
@@ -90,7 +91,7 @@ async function loadAssistantSnapshot(
     }),
     prisma.professional.findMany({
       where: { tenantId, active: true },
-      select: { id: true, name: true, nickname: true, workStart: true, workEnd: true },
+      select: { id: true, name: true, nickname: true, workStart: true, workEnd: true, workDays: true },
       orderBy: { name: "asc" },
     }),
   ]);
@@ -125,20 +126,22 @@ async function loadAssistantSnapshot(
       appointmentsToday: counts.get(row.id) ?? 0,
       workStart: row.workStart || tenant.openTime,
       workEnd: row.workEnd || tenant.closeTime,
-      freeSlots: freeSlotsForProfessional({
-        openTime: row.workStart || tenant.openTime,
-        closeTime: row.workEnd || tenant.closeTime,
-        slotMinutes: tenant.slotMinutes,
-        nowHHmm,
-        busy: [
-          ...appointments
-            .filter((item) => item.professionalId === row.id && item.status !== "CANCELLED")
-            .map((item) => ({ start: formatTime(item.startAt), end: formatTime(item.endAt) })),
-          ...blocks
-            .filter((item) => item.professionalId === row.id)
-            .map((item) => ({ start: formatTime(item.startAt), end: formatTime(item.endAt) })),
-        ],
-      }),
+      freeSlots: isWorkingOnDate(row.workDays, day)
+        ? freeSlotsForProfessional({
+            openTime: row.workStart || tenant.openTime,
+            closeTime: row.workEnd || tenant.closeTime,
+            slotMinutes: tenant.slotMinutes,
+            nowHHmm,
+            busy: [
+              ...appointments
+                .filter((item) => item.professionalId === row.id && item.status !== "CANCELLED")
+                .map((item) => ({ start: formatTime(item.startAt), end: formatTime(item.endAt) })),
+              ...blocks
+                .filter((item) => item.professionalId === row.id)
+                .map((item) => ({ start: formatTime(item.startAt), end: formatTime(item.endAt) })),
+            ],
+          })
+        : [],
     })),
   };
 }

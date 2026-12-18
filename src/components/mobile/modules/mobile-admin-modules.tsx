@@ -19,6 +19,7 @@ import { createAnamnesisInvite } from "@/app/actions/anamnesis";
 import { createSupportTicket, sendSupportMessage } from "@/app/actions/support";
 import { saveCashbackSettings, saveSettings } from "@/app/actions/settings";
 import { MobileBottomSheet } from "@/components/mobile/mobile-sheet";
+import { formatWorkDaysSummary } from "@/lib/work-days";
 
 /* ============================================================================
  * 10. EQUIPE NATIVO
@@ -34,6 +35,7 @@ export type MobileTeamPayload = {
     color: string;
     workStart: string;
     workEnd: string;
+    workDays?: string;
     commissionPct: number;
     active: boolean;
     onlineBooking: boolean;
@@ -110,7 +112,7 @@ export function MobileTeamModule({
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold text-ink">{p.name}</p>
                 <p className="truncate text-xs text-ink-soft">
-                  {p.specialty || "Equipe"} · {p.workStart}–{p.workEnd}
+                  {p.specialty || "Equipe"} · {formatWorkDaysSummary(p.workDays)} · {p.workStart}–{p.workEnd}
                 </p>
               </div>
             </div>

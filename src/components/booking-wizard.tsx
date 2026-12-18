@@ -65,6 +65,7 @@ type Professional = {
   color: string;
   workStart?: string | null;
   workEnd?: string | null;
+  workDays?: string | null;
   serviceIds: string[];
 };
 

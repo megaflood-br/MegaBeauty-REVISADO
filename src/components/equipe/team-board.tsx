@@ -5,6 +5,7 @@ import { CirclePlay, GripVertical, Plus } from "lucide-react";
 import { Button } from "@/components/ui";
 import { ProfessionalDrawer } from "@/components/equipe/professional-drawer";
 import { cn, formatPhoneBR, initials } from "@/lib/utils";
+import { formatWorkDaysSummary } from "@/lib/work-days";
 import type { ProfessionalFormValue } from "@/components/equipe/types";
 
 export function TeamBoard({
@@ -97,7 +98,10 @@ export function TeamBoard({
                             <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">Admin</span>
                           ) : null}
                         </span>
-                        <span className="truncate text-xs text-ink-soft sm:hidden">{formatPhoneBR(p.phone)}</span>
+                        <span className="truncate text-xs text-ink-soft">
+                          {formatWorkDaysSummary(p.workDays)} · {p.workStart}–{p.workEnd}
+                          {p.phone ? <span className="sm:hidden"> · {formatPhoneBR(p.phone)}</span> : null}
+                        </span>
                       </span>
                     </span>
                     <span className="hidden text-right text-sm text-ink-soft sm:block">{formatPhoneBR(p.phone)}</span>
