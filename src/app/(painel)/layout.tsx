@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { requireTenant } from "@/lib/tenant";
 import { AppShell } from "@/components/app-shell";
 import { listPlatformPlans, planLabel } from "@/lib/plans";
@@ -7,10 +8,10 @@ import { loadOnboardingState } from "@/lib/onboarding-server";
 import { loadPlatformModules } from "@/lib/platform-modules-server";
 import { allowedNavHrefs, canAccess, moduleFromPath } from "@/lib/permissions";
 import { isMobilePhoneHeaders } from "@/lib/mobile-device";
+import { mobileAppUrlForPanelPath } from "@/lib/mobile-app";
 
 const NAV_HREFS = [
   "/dashboard",
-  "/app",
   "/ia",
   "/atendimento",
   "/recepcionista",
@@ -50,12 +51,14 @@ export default async function PainelLayout({ children }: { children: React.React
     ? await loadOnboardingState(session, tenant, access)
     : null;
   const pathname = headerList.get("x-pathname") || "";
+  const isMobilePhone = isMobilePhoneHeaders(headerList);
+  if (isMobilePhone && modules.mobileApp) {
+    redirect(mobileAppUrlForPanelPath(pathname));
+  }
   const area = moduleFromPath(pathname);
   const allowed = area ? canAccess(access, area) : true;
-  const isMobilePhone = isMobilePhoneHeaders(headerList);
   const visibleNavHrefs = NAV_HREFS.filter((href) => {
     if (href === "/pacotes" && !modules.packages) return false;
-    if (href === "/app" && (!modules.mobileApp || !isMobilePhone)) return false;
     if (href === "/checklists" && !modules.checklists) return false;
     return true;
   });

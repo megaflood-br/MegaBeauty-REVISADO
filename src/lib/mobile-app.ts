@@ -113,3 +113,27 @@ export function parseMobileModule(value?: string | null): MobileNativeModuleId |
   return null;
 }
 
+export function mobileAppUrlForPanelPath(pathname?: string | null): string {
+  const clean = String(pathname ?? "")
+    .split("?")[0]
+    .replace(/\/+$/, "")
+    .toLowerCase();
+
+  if (!clean || clean === "/" || clean === "/dashboard" || clean === "/app") {
+    return "/app";
+  }
+
+  const firstSegment = clean.replace(/^\/+/, "").split("/")[0] || "";
+  if (firstSegment === "agenda") return "/app?tab=agenda";
+  if (firstSegment === "comandas") return "/app?tab=comandas";
+  if (firstSegment === "atendimento") return "/app?tab=chat";
+
+  const matchedModule = parseMobileModule(firstSegment);
+  if (matchedModule) {
+    return `/app?module=${matchedModule}`;
+  }
+
+  return "/app";
+}
+
+

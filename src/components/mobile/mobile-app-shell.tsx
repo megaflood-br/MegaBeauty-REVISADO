@@ -298,14 +298,6 @@ export function MobileAppShell({
               >
                 <RefreshCw size={17} className={refreshing ? "animate-spin text-wine" : ""} />
               </button>
-              <Link
-                href="/dashboard"
-                aria-label="Abrir versão web"
-                title="Abrir painel Web"
-                className="flex h-10 w-10 items-center justify-center rounded-full text-ink-soft transition hover:bg-sand hover:text-ink lg:hidden"
-              >
-                <Monitor size={17} />
-              </Link>
             </div>
           </header>
 

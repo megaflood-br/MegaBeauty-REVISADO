@@ -27,7 +27,6 @@ import {
   Bot,
   Shield,
   Package,
-  Smartphone,
 } from "lucide-react";
 import Link from "next/link";
 import { stopImpersonation } from "@/app/actions/platform";
@@ -44,7 +43,6 @@ import type { OnboardingState } from "@/lib/onboarding";
 
 const NAV: SidebarNavItem[] = [
   { href: "/dashboard", label: "Painel", icon: LayoutDashboard },
-  { href: "/app", label: "App Celular", icon: Smartphone, mobileOnly: true },
   { href: "/ia", label: "Assistente IA", icon: Sparkles },
   { href: "/atendimento", label: "Atendimento", icon: MessageCircle },
   { href: "/recepcionista", label: "Recepcionista", icon: Bot },

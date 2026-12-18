@@ -1,14 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
 import {
   AlertTriangle,
   Bot,
   Boxes,
   ChevronRight,
   ClipboardList,
-  ExternalLink,
   FileText,
   FolderOpen,
   Gem,
@@ -373,17 +371,6 @@ export function MobileMoreTab({
       <section className="space-y-2.5">
         <PWAInstallCard compact />
 
-        <Link
-          href="/dashboard"
-          className="flex min-h-[52px] w-full items-center justify-between rounded-2xl border border-line bg-paper px-4 text-sm font-semibold text-ink shadow-xs transition active:scale-[0.99]"
-        >
-          <span className="flex items-center gap-3">
-            <ExternalLink size={17} className="text-wine" />
-            Abrir painel Web completo
-          </span>
-          <ChevronRight size={16} className="text-ink-soft" />
-        </Link>
-
         <form action={logoutAction}>
           <button
             type="submit"
@@ -517,12 +504,13 @@ export function MobileMoreTab({
               </div>
             ) : null}
 
-            <Link
-              href={`/clientes/${clientDetail.client.id}`}
+            <button
+              type="button"
+              onClick={() => setClientDetail(null)}
               className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-wine text-sm font-bold text-white"
             >
-              Abrir ficha completa
-            </Link>
+              Fechar ficha
+            </button>
           </div>
         ) : null}
       </MobileBottomSheet>

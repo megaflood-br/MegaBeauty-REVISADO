@@ -18,6 +18,9 @@ import { resolveSignupPlan } from "@/lib/plans";
 import { firstTouchPartnerId, PARTNER_REF_COOKIE, partnerHostCandidates, sanitizePartnerSlug } from "@/lib/partners";
 import { getDetectedTenantHeaders } from "@/lib/tenant-headers";
 import { loadPlatformBrandName } from "@/lib/load-system-brand";
+import { loadPlatformModules } from "@/lib/platform-modules-server";
+import { isMobilePhoneHeaders } from "@/lib/mobile-device";
+import { mobileAppUrlForPanelPath } from "@/lib/mobile-app";
 import { withoutTenantScope } from "@/lib/tenant-context";
 
 async function resolveSignupPartner() {
@@ -84,7 +87,13 @@ export async function loginAction(formData: FormData) {
   });
   const home = homePath(user.role, user.tenant.kind);
   const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : home;
-  const allowedNext = home === "/dashboard" ? safeNext : home;
+  let allowedNext = home === "/dashboard" ? safeNext : home;
+  if (home === "/dashboard") {
+    const [headerList, modules] = await Promise.all([headers(), loadPlatformModules()]);
+    if (modules.mobileApp && isMobilePhoneHeaders(headerList)) {
+      allowedNext = mobileAppUrlForPanelPath(allowedNext);
+    }
+  }
   redirect(allowedNext);
 }
 
@@ -155,7 +164,8 @@ export async function registerAction(formData: FormData) {
     name: user.name,
     role: "OWNER",
   });
-  redirect("/dashboard");
+  const [headerList, modules] = await Promise.all([headers(), loadPlatformModules()]);
+  redirect(modules.mobileApp && isMobilePhoneHeaders(headerList) ? "/app" : "/dashboard");
 }
 
 export async function logoutAction() {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isMobilePhoneHeaders, isMobilePhoneUserAgent } from "@/lib/mobile-device";
+import { mobileAppUrlForPanelPath } from "@/lib/mobile-app";
 
 describe("detecção de celular para a versão App (/app)", () => {
   it("bloqueia navegadores de PC (Windows, macOS, Linux)", () => {
@@ -62,5 +63,15 @@ describe("detecção de celular para a versão App (/app)", () => {
 
     expect(isMobilePhoneHeaders(mobileHeaders)).toBe(true);
     expect(isMobilePhoneHeaders(desktopHeaders)).toBe(false);
+  });
+
+  it("redireciona rotas do painel PC para a aba/módulo correspondente no App", () => {
+    expect(mobileAppUrlForPanelPath("/dashboard")).toBe("/app");
+    expect(mobileAppUrlForPanelPath("/agenda")).toBe("/app?tab=agenda");
+    expect(mobileAppUrlForPanelPath("/comandas/abc123")).toBe("/app?tab=comandas");
+    expect(mobileAppUrlForPanelPath("/atendimento")).toBe("/app?tab=chat");
+    expect(mobileAppUrlForPanelPath("/equipe")).toBe("/app?module=equipe");
+    expect(mobileAppUrlForPanelPath("/financeiro")).toBe("/app?module=financeiro");
+    expect(mobileAppUrlForPanelPath("/clientes")).toBe("/app");
   });
 });
