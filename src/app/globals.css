@@ -30,8 +30,8 @@
   --color-line: var(--line);
   --color-success: var(--success);
   --color-warn: var(--warn);
-  --font-sans: var(--font-inter);
-  --font-display: var(--font-inter);
+  --font-sans: var(--font-dm-sans);
+  --font-display: var(--font-plus-jakarta);
 }
 
 * {
@@ -46,12 +46,19 @@ body {
 
 html {
   -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 }
 
 body {
   background: var(--cream);
   color: var(--ink);
-  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
 }
 
 button,
@@ -66,8 +73,8 @@ textarea {
 }
 
 .font-display {
-  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  font-weight: 650;
+  font-family: var(--font-plus-jakarta), ui-sans-serif, system-ui, sans-serif;
+  font-weight: 700;
   letter-spacing: -0.03em;
 }
 
