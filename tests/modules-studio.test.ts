@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  PLAN_CONFIGURABLE_MODULES,
   PLATFORM_MODULES,
   countEnabledModules,
+  countEnabledPlanModules,
   defaultPlatformModules,
   isModuleEnabled,
+  mergePlanWithGlobalModules,
+  moduleDisabledMessage,
+  moduleKeyForPanelPath,
+  parsePlanModules,
   parsePlatformModules,
+  serializePlanModules,
   serializePlatformModules,
 } from "@/lib/platform-modules";
 import {
@@ -41,6 +48,60 @@ describe("módulos globais da plataforma", () => {
     expect(isModuleEnabled(parsed, "aiMarketingStudio")).toBe(true);
     expect(isModuleEnabled(parsed, "packages")).toBe(true);
     expect(countEnabledModules(parsed).enabled).toBe(PLATFORM_MODULES.length - 2);
+  });
+
+  it("inclui os 11 módulos solicitados no admin e nos planos e combina global + plano", () => {
+    const requestedKeys = [
+      "aiAssistant",
+      "atendimento",
+      "virtualReceptionist",
+      "anamnesis",
+      "documentation",
+      "checklists",
+      "goals",
+      "fiscalInvoices",
+      "promotions",
+      "suppliers",
+      "marketing",
+    ] as const;
+
+    for (const key of requestedKeys) {
+      expect(PLATFORM_MODULES.some((m) => m.key === key)).toBe(true);
+      expect(PLAN_CONFIGURABLE_MODULES.some((m) => m.key === key)).toBe(true);
+    }
+
+    const globalConfig = parsePlatformModules(
+      serializePlatformModules(defaultPlatformModules(), {
+        fiscalInvoices: false,
+      }),
+    );
+    const planJson = serializePlanModules({
+      ...defaultPlatformModules(),
+      aiAssistant: false,
+      marketing: false,
+      suppliers: false,
+    });
+    const planConfig = parsePlanModules(planJson);
+    expect(countEnabledPlanModules(planConfig).enabled).toBe(PLAN_CONFIGURABLE_MODULES.length - 3);
+
+    const effective = mergePlanWithGlobalModules(globalConfig, planConfig);
+    expect(effective.fiscalInvoices).toBe(false);
+    expect(effective.aiAssistant).toBe(false);
+    expect(effective.suppliers).toBe(false);
+    expect(effective.marketing).toBe(false);
+    // Disabling marketing also disables its sub-modules
+    expect(effective.aiMarketingStudio).toBe(false);
+    expect(effective.instagramPublish).toBe(false);
+    expect(effective.marketingPlanner).toBe(false);
+    // Unaffected modules remain active
+    expect(effective.atendimento).toBe(true);
+    expect(effective.goals).toBe(true);
+    expect(effective.anamnesis).toBe(true);
+
+    expect(moduleKeyForPanelPath("/ia")).toBe("aiAssistant");
+    expect(moduleKeyForPanelPath("/notas/123")).toBe("fiscalInvoices");
+    expect(moduleKeyForPanelPath("/recepcionista")).toBe("virtualReceptionist");
+    expect(moduleDisabledMessage("goals", "plan", "Essencial")).toContain("Essencial");
   });
 });
 

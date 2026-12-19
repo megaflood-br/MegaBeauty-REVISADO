@@ -8,6 +8,7 @@ const globalForPrisma = globalThis as unknown as {
   prismaBase?: PrismaClient;
   prisma?: ReturnType<typeof applyTenantIsolation>;
   commissionRuleTableReady?: Promise<void>;
+  planModulesColumnReady?: Promise<void>;
 };
 
 function resolveDatabaseUrl() {
@@ -110,6 +111,7 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
   const messageFields = models?.Message?.fields;
   const comandaItemFields = models?.ComandaItem?.fields;
   const userFields = models?.User?.fields;
+  const platformPlanFields = models?.PlatformPlan?.fields;
   return Boolean(
     productFields?.some((field) => field.name === "imageUrl") &&
       tenantFields?.some((field) => field.name === "servedCities") &&
@@ -126,6 +128,7 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
       messageFields?.some((field) => field.name === "source") &&
       comandaItemFields?.some((field) => field.name === "clientPackageItemId") &&
       userFields?.some((field) => field.name === "onboardingTourStatus") &&
+      platformPlanFields?.some((field) => field.name === "modulesJson") &&
       tenantFields?.some((field) => field.name === "whatsappProvider") &&
       tenantFields?.some((field) => field.name === "metaPhoneNumberId") &&
       tenantFields?.some((field) => field.name === "evolutionQr") &&
@@ -227,4 +230,29 @@ export async function ensureProfessionalCommissionRuleTable(): Promise<void> {
   }
   await globalForPrisma.commissionRuleTableReady;
 }
+
+/**
+ * Ensures the `PlatformPlan.modulesJson` column exists on existing SQLite
+ * production databases even if the host boots directly via `next start`.
+ */
+export async function ensurePlatformPlanModulesColumn(): Promise<void> {
+  if (!resolveDatabaseUrl().startsWith("file:")) return;
+  if (!globalForPrisma.planModulesColumnReady) {
+    globalForPrisma.planModulesColumnReady = (async () => {
+      const cols = await unscopedPrisma.$queryRawUnsafe<{ name: string }[]>(
+        `PRAGMA table_info("PlatformPlan")`,
+      );
+      if (cols.length > 0 && !cols.some((c) => c.name === "modulesJson")) {
+        await unscopedPrisma.$executeRawUnsafe(
+          `ALTER TABLE "PlatformPlan" ADD COLUMN "modulesJson" TEXT NOT NULL DEFAULT '{}'`,
+        );
+      }
+    })().catch((err) => {
+      globalForPrisma.planModulesColumnReady = undefined;
+      console.error("[db] Failed to ensure PlatformPlan.modulesJson column:", err);
+    });
+  }
+  await globalForPrisma.planModulesColumnReady;
+}
+
 

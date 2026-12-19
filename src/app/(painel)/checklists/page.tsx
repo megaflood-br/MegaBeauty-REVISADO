@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ListChecks } from "lucide-react";
 import { requireTenant } from "@/lib/tenant";
-import { loadPlatformModules } from "@/lib/platform-modules-server";
+import { loadEffectiveSalonModules } from "@/lib/platform-modules-server";
 import { loadChecklistsBoardData } from "@/lib/checklists-server";
 import { ChecklistsBoard } from "@/components/checklists/checklists-board";
 
@@ -12,11 +12,11 @@ export default async function ChecklistsPage({
 }: {
   searchParams: Promise<{ date?: string }>;
 }) {
-  const [{ session, access }, modules, params] = await Promise.all([
+  const [{ session, tenant, access }, params] = await Promise.all([
     requireTenant(),
-    loadPlatformModules(),
     searchParams,
   ]);
+  const modules = await loadEffectiveSalonModules(tenant.plan);
 
   if (!modules.checklists) {
     return (

@@ -15,7 +15,7 @@ import { PlannerBoard } from "@/components/marketing/planner-board";
 import { ensureWhatsAppCampaigns } from "@/lib/ensure-campaigns";
 import { runDueCampaigns } from "@/lib/run-due-campaigns";
 import { runDueMarketingPosts, serializePlannerPost } from "@/lib/run-due-marketing-posts";
-import { loadPlatformModules } from "@/lib/platform-modules-server";
+import { loadEffectiveSalonModules } from "@/lib/platform-modules-server";
 import { instagramOAuthCallbackUrl, resolvePlatformIntegrations } from "@/lib/integrations";
 import { publicAppOrigin } from "@/lib/public-url";
 import { parseStudioFormat, parseStudioStyle, type StudioCatalogItem } from "@/lib/marketing-studio";
@@ -28,7 +28,7 @@ export default async function MarketingPage({
 }) {
   const { session, tenant, access } = await requireTenant();
   const hidePhones = shouldHidePhones(access);
-  const [params, modules] = await Promise.all([searchParams, loadPlatformModules()]);
+  const [params, modules] = await Promise.all([searchParams, loadEffectiveSalonModules(tenant.plan)]);
   if (params.tab === "inbox") redirect(atendimentoPath(params.c));
   if (params.tab === "conexao") redirect(settingsPath("whatsapp"));
 

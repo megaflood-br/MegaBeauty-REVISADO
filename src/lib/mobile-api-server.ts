@@ -26,7 +26,7 @@ import {
   shouldHidePhones,
   type Access,
 } from "@/lib/permissions";
-import { loadPlatformModules } from "@/lib/platform-modules-server";
+import { loadEffectiveSalonModules } from "@/lib/platform-modules-server";
 import type { PlatformModulesConfig } from "@/lib/platform-modules";
 import { loadReceptionistConfig } from "@/lib/receptionist-runtime";
 import { readWhatsAppLive } from "@/lib/whatsapp-live";
@@ -244,22 +244,13 @@ export async function authenticateMobileRequest(request: Request) {
     return { ok: false as const, status: 401, error: "Faça login para acessar o aplicativo." };
   }
 
-  const [tenant, user, modules] = await Promise.all([
+  const [tenant, user] = await Promise.all([
     prisma.tenant.findUnique({ where: { id: session.tenantId } }),
     prisma.user.findUnique({
       where: { id: session.userId },
       select: { id: true, tenantId: true, active: true, role: true, name: true, email: true },
     }),
-    loadPlatformModules(),
   ]);
-
-  if (!modules.mobileApp) {
-    return {
-      ok: false as const,
-      status: 403,
-      error: "Aplicativo Celular está desativado pelo administrador da plataforma.",
-    };
-  }
 
   if (!user || !user.active || user.tenantId !== session.tenantId) {
     return { ok: false as const, status: 401, error: "Sessão inválida." };
@@ -269,6 +260,16 @@ export async function authenticateMobileRequest(request: Request) {
   }
   if (tenant.status === "SUSPENDED" && !session.impersonatorId) {
     return { ok: false as const, status: 403, error: "Conta suspensa." };
+  }
+
+  const modules = await loadEffectiveSalonModules(tenant.plan);
+
+  if (!modules.mobileApp) {
+    return {
+      ok: false as const,
+      status: 403,
+      error: "Aplicativo Celular está desativado para esta conta.",
+    };
   }
 
   const access = await loadAccess(session);
@@ -627,23 +628,23 @@ export async function loadMobileBootstrapData(input: {
       comandasEdit: canAccess(access, "comandas", "edit"),
       clients: canAccess(access, "clients"),
       clientsCreate: canAccess(access, "clients", "create"),
-      whatsapp: canAccess(access, "atendimento"),
+      whatsapp: canAccess(access, "atendimento") && modules.atendimento,
       finance: canAccess(access, "finance"),
       inventory: canAccess(access, "stock"),
       services: canAccess(access, "services"),
       packages: canAccess(access, "comandas") && modules.packages,
-      marketing: canAccess(access, "marketing"),
-      receptionist: canAccess(access, "receptionist"),
+      marketing: canAccess(access, "marketing") && modules.marketing,
+      receptionist: canAccess(access, "receptionist") && modules.virtualReceptionist,
       commissions: canAccess(access, "commissions"),
       commissionsManage: canManageCommissions(access),
-      goals: canAccess(access, "goals"),
+      goals: canAccess(access, "goals") && modules.goals,
       settings: canAccess(access, "settings"),
       team: canAccess(access, "team"),
-      promotions: canAccess(access, "promotions"),
-      anamnesis: canAccess(access, "anamnesis"),
-      invoices: canAccess(access, "invoices"),
-      suppliers: canAccess(access, "suppliers"),
-      docs: canAccess(access, "docs"),
+      promotions: canAccess(access, "promotions") && modules.promotions,
+      anamnesis: canAccess(access, "anamnesis") && modules.anamnesis,
+      invoices: canAccess(access, "invoices") && modules.fiscalInvoices,
+      suppliers: canAccess(access, "suppliers") && modules.suppliers,
+      docs: canAccess(access, "docs") && modules.documentation,
       checklists: canAccess(access, "checklists") && modules.checklists,
       support: canAccess(access, "support"),
     },

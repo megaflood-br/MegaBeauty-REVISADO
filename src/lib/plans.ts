@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { ensurePlatformPlanModulesColumn, prisma } from "@/lib/db";
 import { slugify } from "@/lib/utils";
 import {
   PLAN_INTERVALS,
@@ -62,6 +62,7 @@ export const DEFAULT_PLATFORM_PLANS = [
 ] as const;
 
 export async function ensurePlatformPlans() {
+  await ensurePlatformPlanModulesColumn();
   const count = await prisma.platformPlan.count();
   if (count > 0) return;
   await prisma.platformPlan.createMany({

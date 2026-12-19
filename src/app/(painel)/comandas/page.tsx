@@ -8,14 +8,14 @@ import { decorateCatalogItem } from "@/lib/promotions";
 import { loadPromoRules } from "@/lib/promo-load";
 import { canAccess, canReopenComandas, shouldHidePhones } from "@/lib/permissions";
 import { loadClientActivePackageBalances, loadClientSidebarSummaries } from "@/lib/packages";
-import { loadPlatformModules } from "@/lib/platform-modules-server";
+import { loadEffectiveSalonModules } from "@/lib/platform-modules-server";
 
 export default async function ComandasPage() {
-  const { session, access } = await requireTenant();
+  const { session, tenant, access } = await requireTenant();
   const hidePhones = shouldHidePhones(access);
   const [modules, comandas, clients, clientPackagesByClient, professionals, services, products, last, catalog, promos] =
     await Promise.all([
-      loadPlatformModules(),
+      loadEffectiveSalonModules(tenant.plan),
       prisma.comanda.findMany({
         where: { tenantId: session.tenantId },
         include: {

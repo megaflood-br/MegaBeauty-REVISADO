@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { Monitor, Smartphone } from "lucide-react";
 import { requireTenant } from "@/lib/tenant";
-import { loadPlatformModules } from "@/lib/platform-modules-server";
+import { loadEffectiveSalonModules } from "@/lib/platform-modules-server";
 import { loadMobileBootstrapData } from "@/lib/mobile-api-server";
 import { parseMobileModule, parseMobileTab } from "@/lib/mobile-app";
 import { isMobilePhoneHeaders } from "@/lib/mobile-device";
@@ -15,12 +15,12 @@ export default async function MobileAppPage({
 }: {
   searchParams: Promise<{ tab?: string; date?: string; module?: string }>;
 }) {
-  const [{ session, tenant, access }, modules, params, headerList] = await Promise.all([
+  const [{ session, tenant, access }, params, headerList] = await Promise.all([
     requireTenant(),
-    loadPlatformModules(),
     searchParams,
     headers(),
   ]);
+  const modules = await loadEffectiveSalonModules(tenant.plan);
 
   if (!modules.mobileApp) {
     return (

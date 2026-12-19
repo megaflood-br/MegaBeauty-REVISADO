@@ -12,7 +12,7 @@ import type { AppointmentStatus } from "@/lib/constants";
 import { canAccess, canBlockAgendaSlots, canViewAllAgenda, shouldHidePhones } from "@/lib/permissions";
 import { redactPhone } from "@/lib/utils";
 import { isClientPackageExpired } from "@/lib/packages-shared";
-import { loadPlatformModules } from "@/lib/platform-modules-server";
+import { loadEffectiveSalonModules } from "@/lib/platform-modules-server";
 import { appointmentPin, whatsappPhoneCandidates } from "@/lib/whatsapp-campaigns";
 
 export default async function AgendaPage({
@@ -31,7 +31,7 @@ export default async function AgendaPage({
   const professionalFilter = scopedProfessionalId ? { professionalId: scopedProfessionalId } : {};
 
   const [modules, professionals, appointments, scheduleBlocks, clients, services, pendingOnlineRows] = await Promise.all([
-    loadPlatformModules(),
+    loadEffectiveSalonModules(tenant.plan),
     prisma.professional.findMany({
       where: {
         tenantId: session.tenantId,

@@ -1,16 +1,36 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/db";
+import { ensurePlatformPlanModulesColumn, prisma } from "@/lib/db";
 import { requirePlatformAdmin } from "@/lib/tenant";
 import { parseBRLToCents } from "@/lib/money";
 import { slugify } from "@/lib/utils";
 import { featuresFromText, nextPlanSlug, PLAN_INTERVALS } from "@/lib/plans";
+import {
+  PLAN_CONFIGURABLE_MODULES,
+  serializePlanModules,
+  type PlatformModuleKey,
+} from "@/lib/platform-modules";
 
 function revalidatePlans() {
   revalidatePath("/plataforma");
   revalidatePath("/plataforma/planos");
   revalidatePath("/dashboard");
+  revalidatePath("/ia");
+  revalidatePath("/atendimento");
+  revalidatePath("/recepcionista");
+  revalidatePath("/agenda");
+  revalidatePath("/comandas");
+  revalidatePath("/pacotes");
+  revalidatePath("/anamneses");
+  revalidatePath("/documentacao");
+  revalidatePath("/checklists");
+  revalidatePath("/metas");
+  revalidatePath("/notas");
+  revalidatePath("/promocoes");
+  revalidatePath("/fornecedores");
+  revalidatePath("/marketing");
+  revalidatePath("/app");
 }
 
 function flag(formData: FormData, key: string) {
@@ -22,8 +42,29 @@ function toInt(raw: FormDataEntryValue | null, fallback: number) {
   return Number.isFinite(value) ? Math.round(value) : fallback;
 }
 
+function parseModulesFromFormData(formData: FormData): string | null {
+  if (formData.has("modulesJson")) {
+    const raw = String(formData.get("modulesJson") ?? "{}");
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const record = parsed as Record<string, unknown>;
+        const selection: Partial<Record<PlatformModuleKey, boolean>> = {};
+        for (const def of PLAN_CONFIGURABLE_MODULES) {
+          selection[def.key] = record[def.key] !== false;
+        }
+        return serializePlanModules(selection);
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export async function savePlatformPlan(formData: FormData) {
   await requirePlatformAdmin();
+  await ensurePlatformPlanModulesColumn();
   const id = String(formData.get("id") ?? "");
   const name = String(formData.get("name") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim() || null;
@@ -31,6 +72,7 @@ export async function savePlatformPlan(formData: FormData) {
   const priceCents = Math.max(0, parseBRLToCents(String(formData.get("price") ?? "0")));
   const trialDays = Math.max(0, toInt(formData.get("trialDays"), 14));
   const features = featuresFromText(String(formData.get("features") ?? ""));
+  const modulesJson = parseModulesFromFormData(formData);
   const active = formData.getAll("active").map(String).at(-1) !== "0";
   const highlighted = flag(formData, "highlighted");
   const isDefault = flag(formData, "isDefault");
@@ -66,6 +108,7 @@ export async function savePlatformPlan(formData: FormData) {
         interval,
         trialDays,
         features,
+        ...(modulesJson !== null ? { modulesJson } : {}),
         active,
         highlighted,
         isDefault: isDefault || existing.isDefault,
@@ -82,6 +125,7 @@ export async function savePlatformPlan(formData: FormData) {
         interval,
         trialDays,
         features,
+        modulesJson: modulesJson ?? "{}",
         active,
         highlighted,
         isDefault,
@@ -95,6 +139,7 @@ export async function savePlatformPlan(formData: FormData) {
 
 export async function deletePlatformPlan(formData: FormData) {
   await requirePlatformAdmin();
+  await ensurePlatformPlanModulesColumn();
   const id = String(formData.get("id") ?? "");
   const plan = await prisma.platformPlan.findUnique({ where: { id } });
   if (!plan) return { error: "Plano não encontrado." };
@@ -116,6 +161,7 @@ export async function deletePlatformPlan(formData: FormData) {
 
 export async function setPlatformPlanActive(formData: FormData) {
   await requirePlatformAdmin();
+  await ensurePlatformPlanModulesColumn();
   const id = String(formData.get("id") ?? "");
   const active = String(formData.get("active") ?? "") === "1";
   const plan = await prisma.platformPlan.findUnique({ where: { id } });

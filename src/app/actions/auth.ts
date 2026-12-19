@@ -18,7 +18,7 @@ import { resolveSignupPlan } from "@/lib/plans";
 import { firstTouchPartnerId, PARTNER_REF_COOKIE, partnerHostCandidates, sanitizePartnerSlug } from "@/lib/partners";
 import { getDetectedTenantHeaders } from "@/lib/tenant-headers";
 import { loadPlatformBrandName } from "@/lib/load-system-brand";
-import { loadPlatformModules } from "@/lib/platform-modules-server";
+import { loadEffectiveSalonModules } from "@/lib/platform-modules-server";
 import { isMobilePhoneHeaders } from "@/lib/mobile-device";
 import { mobileAppUrlForPanelPath } from "@/lib/mobile-app";
 import { withoutTenantScope } from "@/lib/tenant-context";
@@ -89,7 +89,10 @@ export async function loginAction(formData: FormData) {
   const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : home;
   let allowedNext = home === "/dashboard" ? safeNext : home;
   if (home === "/dashboard") {
-    const [headerList, modules] = await Promise.all([headers(), loadPlatformModules()]);
+    const [headerList, modules] = await Promise.all([
+      headers(),
+      loadEffectiveSalonModules(user.tenant.plan),
+    ]);
     if (modules.mobileApp && isMobilePhoneHeaders(headerList)) {
       allowedNext = mobileAppUrlForPanelPath(allowedNext);
     }
@@ -164,7 +167,10 @@ export async function registerAction(formData: FormData) {
     name: user.name,
     role: "OWNER",
   });
-  const [headerList, modules] = await Promise.all([headers(), loadPlatformModules()]);
+  const [headerList, modules] = await Promise.all([
+    headers(),
+    loadEffectiveSalonModules(tenant.plan),
+  ]);
   redirect(modules.mobileApp && isMobilePhoneHeaders(headerList) ? "/app" : "/dashboard");
 }
 

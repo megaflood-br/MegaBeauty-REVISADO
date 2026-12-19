@@ -1,4 +1,5 @@
 import type { PlanInterval } from "@/lib/plans";
+import type { PlatformModulesConfig } from "@/lib/platform-modules";
 
 export type PlatformPlanRow = {
   id: string;
@@ -9,6 +10,7 @@ export type PlatformPlanRow = {
   interval: PlanInterval;
   trialDays: number;
   features: string[];
+  modules: PlatformModulesConfig;
   active: boolean;
   highlighted: boolean;
   isDefault: boolean;

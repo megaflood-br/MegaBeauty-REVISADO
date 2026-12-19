@@ -14,6 +14,20 @@ import { loadReceptionistConfig } from "@/lib/receptionist-runtime";
 import { serializePlannerPost } from "@/lib/run-due-marketing-posts";
 import { ensureAnamnesisForms } from "@/lib/anamnesis";
 import { loadChecklistsBoardData } from "@/lib/checklists-server";
+import { moduleDisabledMessage, type PlatformModuleKey } from "@/lib/platform-modules";
+
+const MOBILE_MODULE_TO_PLATFORM_KEY: Partial<Record<MobileNativeModuleId, PlatformModuleKey>> = {
+  pacotes: "packages",
+  metas: "goals",
+  marketing: "marketing",
+  recepcionista: "virtualReceptionist",
+  promocoes: "promotions",
+  anamneses: "anamnesis",
+  checklists: "checklists",
+  notas: "fiscalInvoices",
+  fornecedores: "suppliers",
+  documentacao: "documentation",
+};
 
 export const runtime = "nodejs";
 
@@ -29,6 +43,11 @@ export async function GET(request: Request) {
 
   const tenantId = auth.tenant.id;
   const { access, modules } = auth;
+
+  const requiredModule = MOBILE_MODULE_TO_PLATFORM_KEY[modName];
+  if (requiredModule && !modules[requiredModule]) {
+    return NextResponse.json({ error: moduleDisabledMessage(requiredModule) }, { status: 403 });
+  }
 
   const deny = () =>
     NextResponse.json({ error: "Sem permissão para acessar este módulo." }, { status: 403 });

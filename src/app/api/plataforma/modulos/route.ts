@@ -19,14 +19,26 @@ function json(body: unknown, status = 200) {
 function revalidateAllPortals() {
   revalidatePath("/plataforma");
   revalidatePath("/plataforma/modulos");
+  revalidatePath("/plataforma/planos");
   revalidatePath("/plataforma/materiais");
   revalidatePath("/dashboard");
+  revalidatePath("/ia");
+  revalidatePath("/atendimento");
+  revalidatePath("/recepcionista");
   revalidatePath("/agenda");
   revalidatePath("/comandas");
   revalidatePath("/pacotes");
+  revalidatePath("/anamneses");
+  revalidatePath("/documentacao");
+  revalidatePath("/checklists");
+  revalidatePath("/metas");
+  revalidatePath("/notas");
   revalidatePath("/servicos");
   revalidatePath("/estoque");
+  revalidatePath("/promocoes");
+  revalidatePath("/fornecedores");
   revalidatePath("/marketing");
+  revalidatePath("/app");
   revalidatePath("/fornecedor");
   revalidatePath("/parceiro");
   revalidatePath("/parceiro/materiais");

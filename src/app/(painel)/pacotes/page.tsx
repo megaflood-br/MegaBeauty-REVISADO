@@ -1,7 +1,7 @@
 import { requireTenant } from "@/lib/tenant";
 import { canAccess, shouldHidePhones } from "@/lib/permissions";
 import { loadPackagesWorkspace } from "@/lib/packages";
-import { loadPlatformModules } from "@/lib/platform-modules-server";
+import { loadEffectiveSalonModules } from "@/lib/platform-modules-server";
 import { moduleDisabledMessage } from "@/lib/platform-modules";
 import { PackagesBoard } from "@/components/pacotes/packages-board";
 
@@ -10,8 +10,8 @@ export default async function PacotesPage({
 }: {
   searchParams: Promise<{ novo?: string; cliente?: string }>;
 }) {
-  const { session, access } = await requireTenant();
-  const modules = await loadPlatformModules();
+  const { session, tenant, access } = await requireTenant();
+  const modules = await loadEffectiveSalonModules(tenant.plan);
   if (!modules.packages) {
     return (
       <div className="rounded-xl border border-line bg-white p-8 text-sm text-ink-soft">

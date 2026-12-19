@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { signSession, verifyPassword } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { SESSION_COOKIE, type Role } from "@/lib/constants";
-import { loadPlatformModules } from "@/lib/platform-modules-server";
+import { loadEffectiveSalonModules, loadPlatformModules } from "@/lib/platform-modules-server";
 
 export const runtime = "nodejs";
 
@@ -48,6 +48,10 @@ export async function POST(request: Request) {
     }
     if (user.tenant.status === "SUSPENDED") {
       return json({ error: "Conta suspensa. Entre em contato com o suporte." }, 403);
+    }
+    const effectiveModules = await loadEffectiveSalonModules(user.tenant.plan);
+    if (!effectiveModules.mobileApp) {
+      return json({ error: "Aplicativo Celular não está disponível no seu plano atual." }, 403);
     }
 
     const token = await signSession({
