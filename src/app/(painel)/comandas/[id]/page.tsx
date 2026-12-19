@@ -18,6 +18,7 @@ import { financeMethodLabel } from "@/lib/finance";
 import { canAccess, canReopenComandas, shouldHidePhones } from "@/lib/permissions";
 import { loadClientActivePackageBalances } from "@/lib/packages";
 import { ReopenComandaButton } from "@/components/comandas/reopen-comanda-button";
+import { DeleteComandaButton } from "@/components/comandas/delete-comanda-button";
 import { ComandaAddItemCards, ComandaItemPriceCell } from "@/components/comandas/comanda-detail-controls";
 import { Package, Trash2 } from "lucide-react";
 
@@ -55,8 +56,11 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
   );
 
   const open = comanda.status === "OPEN";
+  const closed = comanda.status === "CLOSED";
+  const cancelled = comanda.status === "CANCELLED";
   const canEdit = canAccess(access, "comandas", "edit");
-  const canReopen = comanda.status === "CLOSED" && canReopenComandas(access);
+  const canRemove = !cancelled && canAccess(access, "comandas", "remove");
+  const canReopen = closed && canReopenComandas(access);
   const subtotal = comandaSubtotal(comanda.items);
   const total = comandaTotal({
     items: comanda.items,
@@ -83,9 +87,19 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
             <p className="mt-1 text-sm text-ink-soft">Consulta apenas. Incluir itens e fechar a comanda ficam com quem tem permissão.</p>
           ) : null}
         </div>
-        <Badge color={COMANDA_STATUS_COLOR[comanda.status as ComandaStatus]}>
-          {COMANDA_STATUS_LABEL[comanda.status as ComandaStatus]}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge color={COMANDA_STATUS_COLOR[comanda.status as ComandaStatus]}>
+            {COMANDA_STATUS_LABEL[comanda.status as ComandaStatus]}
+          </Badge>
+          {canRemove ? (
+            <DeleteComandaButton
+              comandaId={comanda.id}
+              comandaNumber={comanda.number}
+              comandaStatus={comanda.status}
+              redirectTo="/comandas"
+            />
+          ) : null}
+        </div>
       </div>
 
       {open && clientBalances.length > 0 ? (
@@ -225,7 +239,7 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
               <Button variant="success">{total === 0 ? "Fechar e dar baixa no pacote" : "Fechar comanda"}</Button>
             </form>
           ) : null}
-          {!open ? (
+          {closed ? (
             <div className="flex flex-wrap items-center gap-3">
               <p className="text-sm text-ink-soft">
                 Paga via {financeMethodLabel(comanda.paymentMethod ?? "", catalog.methods.find((m) => m.code === comanda.paymentMethod)?.name)}
@@ -245,6 +259,9 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
                 Ver notas
               </Link>
             </div>
+          ) : null}
+          {cancelled ? (
+            <p className="text-sm text-ink-soft">Esta comanda foi excluída e não entra nos totais do caixa.</p>
           ) : null}
         </div>
       </Card>

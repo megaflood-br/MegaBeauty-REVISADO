@@ -35,7 +35,7 @@ export const PERMISSION_MODULES = [
   {
     id: "comandas",
     label: "Comandas",
-    description: "Abrir, editar e faturar comandas. Reabrir comandas fechadas fica só com o administrador.",
+    description: "Abrir, editar, excluir e faturar comandas. Ative Excluir para permitir excluir comandas; reabrir fechadas fica só com o administrador.",
     href: "/comandas",
     extras: [] as const,
   },

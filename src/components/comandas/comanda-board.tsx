@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CirclePlay, Plus } from "lucide-react";
 import { Badge, Button, Input } from "@/components/ui";
 import { ComandaDrawer } from "@/components/comandas/comanda-drawer";
+import { DeleteComandaButton } from "@/components/comandas/delete-comanda-button";
 import { ReopenComandaButton } from "@/components/comandas/reopen-comanda-button";
 import { formatBRL } from "@/lib/money";
 import { formatShortDate } from "@/lib/dates";
@@ -23,6 +24,7 @@ export function ComandaBoard({
   paymentMethods = [],
   canCreate = true,
   canEdit = true,
+  canRemove = false,
   canReopen = false,
   hidePhones = false,
 }: {
@@ -36,17 +38,19 @@ export function ComandaBoard({
   paymentMethods?: PaymentMethodOption[];
   canCreate?: boolean;
   canEdit?: boolean;
+  canRemove?: boolean;
   canReopen?: boolean;
   hidePhones?: boolean;
 }) {
   const [editing, setEditing] = useState<ComandaFormValue | null | undefined>(undefined);
-  const [reopenError, setReopenError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showOpen, setShowOpen] = useState(true);
   const [showClosed, setShowClosed] = useState(true);
   const [showCancelled, setShowCancelled] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [methods, setMethods] = useState<string[]>(Object.keys(PAYMENT_LABEL));
+  const hasActionsColumn = canReopen || canRemove;
 
   const visible = useMemo(
     () =>
@@ -112,12 +116,12 @@ export function ComandaBoard({
         </aside>
 
         <div className="overflow-hidden rounded-2xl border border-line bg-white">
-          {reopenError ? (
+          {actionError ? (
             <div className="flex items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
-              <span>{reopenError}</span>
+              <span>{actionError}</span>
               <button
                 type="button"
-                onClick={() => setReopenError(null)}
+                onClick={() => setActionError(null)}
                 className="text-xs font-medium text-red-700 underline"
               >
                 Fechar
@@ -130,8 +134,8 @@ export function ComandaBoard({
             <div className="overflow-x-auto">
               <div
                 className={`grid items-center gap-2 border-b border-line px-4 py-2.5 text-sm font-medium text-ink-soft ${
-                  canReopen
-                    ? "min-w-[650px] grid-cols-[80px_1fr_120px_120px_110px_104px]"
+                  hasActionsColumn
+                    ? "min-w-[720px] grid-cols-[80px_1fr_120px_120px_110px_184px]"
                     : "min-w-[540px] grid-cols-[80px_1fr_120px_120px_110px]"
                 }`}
               >
@@ -140,9 +144,9 @@ export function ComandaBoard({
                 <span>Status</span>
                 <span className="text-right">Total</span>
                 <span className="text-right">Data</span>
-                {canReopen ? <span className="text-right">Ações</span> : null}
+                {hasActionsColumn ? <span className="text-right">Ações</span> : null}
               </div>
-              <ul className={canReopen ? "min-w-[650px]" : "min-w-[540px]"}>
+              <ul className={hasActionsColumn ? "min-w-[720px]" : "min-w-[540px]"}>
                 {visible.map((c) => (
                   <li key={c.id} className="flex items-center border-b border-line last:border-0 hover:bg-slate-50">
                     {c.status === "OPEN" && canEdit ? (
@@ -150,7 +154,7 @@ export function ComandaBoard({
                         type="button"
                         onClick={() => setEditing(c)}
                         className={`grid min-w-0 flex-1 grid-cols-[80px_1fr_120px_120px_110px] items-center gap-2 py-3 text-left ${
-                          canReopen ? "pl-4 pr-2" : "px-4"
+                          hasActionsColumn ? "pl-4 pr-2" : "px-4"
                         }`}
                       >
                         <Row comanda={c} />
@@ -159,20 +163,29 @@ export function ComandaBoard({
                       <Link
                         href={`/comandas/${c.id}`}
                         className={`grid min-w-0 flex-1 grid-cols-[80px_1fr_120px_120px_110px] items-center gap-2 py-3 ${
-                          canReopen ? "pl-4 pr-2" : "px-4"
+                          hasActionsColumn ? "pl-4 pr-2" : "px-4"
                         }`}
                       >
                         <Row comanda={c} />
                       </Link>
                     )}
-                    {canReopen ? (
-                      <div className="flex w-[120px] shrink-0 justify-end pr-4">
-                        {c.status === "CLOSED" ? (
+                    {hasActionsColumn ? (
+                      <div className="flex w-[192px] shrink-0 items-center justify-end gap-1.5 pr-4">
+                        {canReopen && c.status === "CLOSED" ? (
                           <ReopenComandaButton
                             comandaId={c.id}
                             comandaNumber={c.number}
                             compact
-                            onError={setReopenError}
+                            onError={setActionError}
+                          />
+                        ) : null}
+                        {canRemove && c.status !== "CANCELLED" ? (
+                          <DeleteComandaButton
+                            comandaId={c.id}
+                            comandaNumber={c.number}
+                            comandaStatus={c.status}
+                            compact
+                            onError={setActionError}
                           />
                         ) : null}
                       </div>
@@ -197,6 +210,7 @@ export function ComandaBoard({
           services={services}
           products={products}
           paymentMethods={paymentMethods}
+          canRemove={canRemove}
           hidePhones={hidePhones}
           onClose={() => setEditing(undefined)}
         />

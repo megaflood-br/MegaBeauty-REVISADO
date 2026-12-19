@@ -27,6 +27,7 @@ import {
   allocatePayments,
   comandaTotal,
   computeReopenedBalances,
+  deleteComandaGuards,
   paymentChange,
   reopenComandaGuards,
 } from "@/lib/comandas";
@@ -3077,6 +3078,62 @@ describe("reabertura de comanda fechada (somente admin)", () => {
         invoices: [{ status: "CANCELLED" }, { status: "REJECTED" }],
       }),
     ).toEqual({ ok: true });
+  });
+
+  it("permite excluir comanda apenas quando usuário tem permissão comandas.remove", () => {
+    const owner = resolveAccess({ role: "OWNER" });
+    const manager = resolveAccess({ role: "MANAGER" });
+    const reception = resolveAccess({ role: "RECEPTIONIST" });
+    const professional = resolveAccess({ role: "PROFESSIONAL", professionalId: "pro-1" });
+
+    expect(canAccess(owner, "comandas", "remove")).toBe(true);
+    expect(canAccess(manager, "comandas", "remove")).toBe(true);
+    expect(canAccess(reception, "comandas", "remove")).toBe(false);
+    expect(canAccess(professional, "comandas", "remove")).toBe(false);
+
+    const receptionWithDelete = resolveAccess({
+      role: "RECEPTIONIST",
+      accessJson: serializeAccess({
+        admin: false,
+        modules: { comandas: { access: true, create: true, edit: true, remove: true } },
+      }),
+    });
+    expect(canAccess(receptionWithDelete, "comandas", "remove")).toBe(true);
+  });
+
+  it("valida regras de bloqueio ao excluir comanda", () => {
+    expect(deleteComandaGuards({ status: "OPEN", commissions: [], invoices: [] })).toEqual({ ok: true });
+    expect(
+      deleteComandaGuards({
+        status: "CLOSED",
+        commissions: [{ status: "PENDING" }],
+        invoices: [{ status: "CANCELLED" }],
+      }),
+    ).toEqual({ ok: true });
+    expect(deleteComandaGuards({ status: "CANCELLED", commissions: [], invoices: [] })).toEqual({
+      ok: false,
+      error: "Esta comanda já foi excluída.",
+    });
+    expect(
+      deleteComandaGuards({
+        status: "CLOSED",
+        commissions: [{ status: "PAID" }],
+        invoices: [],
+      }),
+    ).toEqual({
+      ok: false,
+      error: "Não é possível excluir: há comissão já paga para esta comanda.",
+    });
+    expect(
+      deleteComandaGuards({
+        status: "CLOSED",
+        commissions: [{ status: "PENDING" }],
+        invoices: [{ status: "AUTHORIZED" }],
+      }),
+    ).toEqual({
+      ok: false,
+      error: "Cancele a nota fiscal emitida antes de excluir esta comanda.",
+    });
   });
 
   it("estorna crédito, cashback e estoque ao reabrir comanda", () => {

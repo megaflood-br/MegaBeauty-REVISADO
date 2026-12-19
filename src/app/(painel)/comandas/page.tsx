@@ -67,6 +67,7 @@ export default async function ComandasPage() {
       nextNumber={(last?.number ?? 0) + 1}
       canCreate={canAccess(access, "comandas", "create")}
       canEdit={canAccess(access, "comandas", "edit")}
+      canRemove={canAccess(access, "comandas", "remove")}
       canReopen={canReopenComandas(access) && modules.reopenComandas}
       hidePhones={hidePhones}
       clients={clients}

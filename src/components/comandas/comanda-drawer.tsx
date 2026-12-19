@@ -11,6 +11,7 @@ import { comandaSubtotal, comandaTotal, itemLineTotal } from "@/lib/comandas";
 import { calendarDate } from "@/lib/dates";
 import { createClientKey } from "@/lib/utils";
 import { PaymentDrawer } from "@/components/comandas/payment-drawer";
+import { DeleteComandaButton } from "@/components/comandas/delete-comanda-button";
 import { useConfirm } from "@/components/confirm-dialog";
 import { ClientPackageSidebar } from "@/components/pacotes/client-sidebar";
 import {
@@ -77,6 +78,7 @@ export function ComandaDrawer({
   services,
   products,
   paymentMethods = [],
+  canRemove = false,
   hidePhones = false,
   onClose,
 }: {
@@ -89,6 +91,7 @@ export function ComandaDrawer({
   services: { id: string; name: string; priceCents: number; promoPriceCents?: number | null; promoName?: string | null }[];
   products: { id: string; name: string; priceCents: number; promoPriceCents?: number | null; promoName?: string | null }[];
   paymentMethods?: PaymentMethodOption[];
+  canRemove?: boolean;
   hidePhones?: boolean;
   onClose: () => void;
 }) {
@@ -661,14 +664,25 @@ export function ComandaDrawer({
               {error && !payOpen ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-4">
-              <button
-                type="button"
-                className="mr-auto rounded-lg p-2 text-ink-soft hover:bg-sand"
-                title="Itens com ícone azul de pacote são reconhecidos automaticamente e têm baixa no saldo ao faturar."
-                aria-label="Ajuda"
-              >
-                <HelpCircle size={18} />
-              </button>
+              <div className="mr-auto flex items-center gap-2">
+                <button
+                  type="button"
+                  className="rounded-lg p-2 text-ink-soft hover:bg-sand"
+                  title="Itens com ícone azul de pacote são reconhecidos automaticamente e têm baixa no saldo ao faturar."
+                  aria-label="Ajuda"
+                >
+                  <HelpCircle size={18} />
+                </button>
+                {comanda && canRemove && comanda.status !== "CANCELLED" ? (
+                  <DeleteComandaButton
+                    comandaId={comanda.id}
+                    comandaNumber={comanda.number}
+                    comandaStatus={comanda.status}
+                    onError={setError}
+                    onDeleted={onClose}
+                  />
+                ) : null}
+              </div>
               <Button type="button" variant="ghost" onClick={onClose}>
                 Cancelar
               </Button>

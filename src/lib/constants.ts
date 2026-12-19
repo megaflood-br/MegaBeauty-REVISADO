@@ -86,7 +86,7 @@ export type ComandaStatus = (typeof COMANDA_STATUSES)[number];
 export const COMANDA_STATUS_LABEL: Record<ComandaStatus, string> = {
   OPEN: "Em aberto",
   CLOSED: "Fechada",
-  CANCELLED: "Cancelada",
+  CANCELLED: "Excluída",
 };
 
 export const COMANDA_STATUS_COLOR: Record<ComandaStatus, string> = {

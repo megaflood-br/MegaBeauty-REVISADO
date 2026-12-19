@@ -19,6 +19,7 @@ import { PAYMENT_LABEL, type PaymentMethod } from "@/lib/constants";
 import {
   addComandaItem,
   closeComanda,
+  deleteComanda,
   removeComandaItem,
   updateComandaItemPrice,
 } from "@/app/actions/comandas";
@@ -340,6 +341,8 @@ function ComandaCheckoutSheet({
     }
   }
 
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
   async function handleCloseComanda() {
     setBusy("CLOSE");
     try {
@@ -359,6 +362,23 @@ function ComandaCheckoutSheet({
       onClose();
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function handleDeleteComanda() {
+    setBusy("DELETE_COMANDA");
+    try {
+      const res = await deleteComanda(comanda.id);
+      if (res && "error" in res && res.error) {
+        onToast(res.error);
+        return;
+      }
+      onToast(`Comanda #${comanda.number} excluída.`);
+      await onRefresh();
+      onClose();
+    } finally {
+      setBusy(null);
+      setConfirmDelete(false);
     }
   }
 
@@ -657,6 +677,49 @@ function ComandaCheckoutSheet({
             <span className="text-xl font-bold tabular-nums">{formatBRL(comanda.totalCents)}</span>
           </div>
         )}
+
+        {data.permissions.comandasRemove && comanda.status !== "CANCELLED" ? (
+          confirmDelete ? (
+            <div className="space-y-2.5 rounded-2xl border border-rose-200 bg-rose-50 p-3.5">
+              <p className="text-xs font-bold text-rose-900">
+                Excluir comanda #{comanda.number}?
+              </p>
+              <p className="text-xs text-rose-800">
+                {isOpen
+                  ? "A comanda será marcada como excluída e sairá das comandas em aberto."
+                  : "Lançamentos financeiros, comissões pendentes, estoque, crédito, cashback e baixas de pacote desta comanda serão estornados."}
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => setConfirmDelete(false)}
+                  className="min-h-[42px] rounded-xl border border-line bg-paper text-xs font-bold text-ink"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => void handleDeleteComanda()}
+                  className="min-h-[42px] rounded-xl bg-rose-600 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  {busy === "DELETE_COMANDA" ? "Excluindo..." : "Sim, excluir"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => setConfirmDelete(true)}
+              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-paper text-xs font-bold text-rose-600 transition hover:bg-rose-50 active:scale-[0.98] disabled:opacity-50"
+            >
+              <Trash2 size={15} />
+              Excluir comanda
+            </button>
+          )
+        ) : null}
       </div>
     </MobileBottomSheet>
   );

@@ -50,6 +50,23 @@ export function reopenComandaGuards(input: {
   return { ok: true };
 }
 
+export function deleteComandaGuards(input: {
+  status: string;
+  commissions: { status: string }[];
+  invoices: { status: string }[];
+}): { ok: true } | { ok: false; error: string } {
+  if (input.status === "CANCELLED") {
+    return { ok: false, error: "Esta comanda já foi excluída." };
+  }
+  if (input.commissions.some((c) => c.status === "PAID")) {
+    return { ok: false, error: "Não é possível excluir: há comissão já paga para esta comanda." };
+  }
+  if (input.invoices.some((i) => i.status === "AUTHORIZED" || i.status === "PROCESSING")) {
+    return { ok: false, error: "Cancele a nota fiscal emitida antes de excluir esta comanda." };
+  }
+  return { ok: true };
+}
+
 export function computeReopenedBalances(input: {
   clientCreditCents: number;
   clientCashbackCents: number;

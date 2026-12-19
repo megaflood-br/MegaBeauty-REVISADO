@@ -8,13 +8,12 @@ import { requireTenant } from "@/lib/tenant";
 import { calculateCommission } from "@/lib/commissions";
 import { nextStock } from "@/lib/stock";
 import {
-  aggregateStockReversal,
   allocatePayments,
   comandaSubtotal,
   comandaTotal,
-  computeReopenedBalances,
   reopenComandaGuards,
 } from "@/lib/comandas";
+import { deleteComandaForTenant, reverseClosedComandaInTx } from "@/lib/comanda-reversal";
 import { parseBRLToCents, formatBRL } from "@/lib/money";
 import { calendarDate, zonedDateTime } from "@/lib/dates";
 import { PAYMENT_METHODS } from "@/lib/constants";
@@ -991,107 +990,27 @@ export async function reopenComanda(comandaId: string) {
       return { error: "Esta comanda já foi reaberta." } as const;
     }
 
-    if (comanda.packageUsages.length > 0) {
-      const restoreByItemId = new Map<string, { totalQty: number; remainingQty: number; addQty: number; clientPackageId: string }>();
-      const affectedPackageIds = new Set<string>();
-      for (const usage of comanda.packageUsages) {
-        affectedPackageIds.add(usage.clientPackageId);
-        const item = usage.clientPackageItem;
-        if (!item) continue;
-        const prev = restoreByItemId.get(item.id);
-        restoreByItemId.set(item.id, {
-          totalQty: item.totalQty,
-          remainingQty: item.remainingQty,
-          addQty: (prev?.addQty ?? 0) + usage.quantity,
-          clientPackageId: item.clientPackageId,
-        });
-      }
-
-      for (const [pkgItemId, info] of restoreByItemId.entries()) {
-        await tx.clientPackageItem.update({
-          where: { id: pkgItemId },
-          data: { remainingQty: Math.min(info.totalQty, info.remainingQty + info.addQty) },
-        });
-      }
-
-      await tx.clientPackageUsage.deleteMany({
-        where: { tenantId, comandaId: comanda.id },
-      });
-
-      for (const pkgId of affectedPackageIds) {
-        const pkg = await tx.clientPackage.findFirst({
-          where: { id: pkgId, tenantId },
-          include: { items: { select: { remainingQty: true } } },
-        });
-        if (!pkg) continue;
-        const nextRemaining = pkg.items.reduce((sum, item) => sum + item.remainingQty, 0);
-        const nextStatus = pkg.status === "CANCELLED" ? "CANCELLED" : nextRemaining > 0 ? "ACTIVE" : "CONSUMED";
-        await tx.clientPackage.update({
-          where: { id: pkg.id },
-          data: { remaining: nextRemaining, status: nextStatus },
-        });
-      }
-    }
-
-    const cashbackMovements = await tx.cashbackMovement.findMany({
-      where: { tenantId, comandaId: comanda.id },
-      select: { id: true, amountCents: true },
-    });
-    if (comanda.client && (comanda.creditCents > 0 || cashbackMovements.length > 0)) {
-      const nextBalances = computeReopenedBalances({
-        clientCreditCents: comanda.client.creditCents,
-        clientCashbackCents: comanda.client.cashbackCents,
-        comandaCreditCents: comanda.creditCents,
-        cashbackMovements,
-      });
-      await tx.client.update({
-        where: { id: comanda.client.id },
-        data: nextBalances,
-      });
-      if (cashbackMovements.length > 0) {
-        await tx.cashbackMovement.deleteMany({
-          where: { tenantId, comandaId: comanda.id },
-        });
-      }
-    }
-
-    await tx.transaction.deleteMany({
-      where: { tenantId, comandaId: comanda.id },
-    });
-
-    await tx.commission.deleteMany({
-      where: { tenantId, comandaId: comanda.id, status: { not: "PAID" } },
-    });
-
-    if (comanda.stockMoves.length > 0) {
-      const stockDeltas = aggregateStockReversal(comanda.stockMoves);
-      for (const [productId, delta] of stockDeltas.entries()) {
-        if (delta === 0) continue;
-        const product = await tx.product.findFirst({
-          where: { id: productId, tenantId },
-          select: { id: true, stock: true },
-        });
-        if (!product) continue;
-        await tx.product.update({
-          where: { id: product.id },
-          data: { stock: product.stock + delta },
-        });
-      }
-      await tx.stockMovement.deleteMany({
-        where: { tenantId, comandaId: comanda.id },
-      });
-    }
-
-    if (comanda.appointmentId && comanda.appointment?.status === "COMPLETED") {
-      await tx.appointment.update({
-        where: { id: comanda.appointmentId },
-        data: { status: "CONFIRMED" },
-      });
-    }
+    await reverseClosedComandaInTx(tx, tenantId, comanda);
 
     return { ok: true as const, id: comanda.id, clientId: comanda.clientId };
   });
 
+  if ("error" in result) return { error: result.error };
+
+  revalidateComandas();
+  revalidatePath(`/comandas/${result.id}`);
+  revalidatePath(`/clientes/${result.clientId}`);
+  revalidatePath("/notas");
+  return { ok: true as const, id: result.id };
+}
+
+export async function deleteComanda(comandaId: string) {
+  const { session, access } = await requireTenant();
+  if (!canAccess(access, "comandas", "remove")) {
+    return { error: "Sem permissão para excluir comandas." };
+  }
+
+  const result = await deleteComandaForTenant(session.tenantId, comandaId);
   if ("error" in result) return { error: result.error };
 
   revalidateComandas();

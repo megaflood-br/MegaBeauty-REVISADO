@@ -10,6 +10,7 @@ import { applyCatalogPrice } from "@/lib/promotions";
 import { parseBRLToCents } from "@/lib/money";
 import { loadClientActivePackageBalances } from "@/lib/packages";
 import { matchAvailablePackageItem } from "@/lib/packages-shared";
+import { deleteComandaForTenant } from "@/lib/comanda-reversal";
 
 export const runtime = "nodejs";
 
@@ -150,4 +151,46 @@ export async function POST(request: Request) {
     },
     { status: 201 },
   );
+}
+
+export async function DELETE(request: Request) {
+  const auth = await authenticateMobileRequest(request);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+  if (!canAccess(auth.access, "comandas", "remove")) {
+    return NextResponse.json({ error: "Sem permissão para excluir comandas." }, { status: 403 });
+  }
+
+  const url = new URL(request.url);
+  let comandaId = String(url.searchParams.get("id") ?? "").trim();
+  if (!comandaId) {
+    try {
+      const rawBody = (await request.json()) as Record<string, unknown> | null;
+      comandaId = String(rawBody?.comandaId ?? rawBody?.id ?? "").trim();
+    } catch {
+      // ignore empty body
+    }
+  }
+  if (!comandaId) {
+    return NextResponse.json({ error: "Comanda inválida." }, { status: 400 });
+  }
+
+  const result = await deleteComandaForTenant(auth.tenant.id, comandaId);
+  if ("error" in result) {
+    const status = result.error === "Comanda não encontrada." ? 404 : 400;
+    return NextResponse.json({ error: result.error }, { status });
+  }
+
+  revalidatePath("/comandas");
+  revalidatePath(`/comandas/${result.id}`);
+  revalidatePath(`/clientes/${result.clientId}`);
+  revalidatePath("/app");
+  revalidatePath("/agenda");
+  revalidatePath("/dashboard");
+  revalidatePath("/financeiro");
+  revalidatePath("/comissoes");
+  revalidatePath("/estoque");
+  revalidatePath("/pacotes");
+  revalidatePath("/notas");
+
+  return NextResponse.json({ ok: true, id: result.id });
 }

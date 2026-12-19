@@ -152,6 +152,7 @@ export type MobileBootstrapPayload = {
     comandas: boolean;
     comandasCreate: boolean;
     comandasEdit: boolean;
+    comandasRemove: boolean;
     clients: boolean;
     clientsCreate: boolean;
     whatsapp: boolean;
@@ -375,7 +376,7 @@ export async function loadMobileBootstrapData(input: {
           select: { status: true },
         }),
     prisma.comanda.findMany({
-      where: { tenantId },
+      where: { tenantId, status: { not: "CANCELLED" } },
       include: {
         client: { select: { id: true, name: true } },
         professional: { select: { id: true, name: true, nickname: true } },
@@ -626,6 +627,7 @@ export async function loadMobileBootstrapData(input: {
       comandas: canAccess(access, "comandas"),
       comandasCreate: canAccess(access, "comandas", "create"),
       comandasEdit: canAccess(access, "comandas", "edit"),
+      comandasRemove: canAccess(access, "comandas", "remove"),
       clients: canAccess(access, "clients"),
       clientsCreate: canAccess(access, "clients", "create"),
       whatsapp: canAccess(access, "atendimento") && modules.atendimento,
