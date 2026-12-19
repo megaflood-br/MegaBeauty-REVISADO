@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { addMinutes } from "date-fns";
-import { prisma } from "@/lib/db";
+import { ensureProfessionalCommissionRuleTable, prisma } from "@/lib/db";
 import { checkPlatformModule } from "@/lib/platform-modules-server";
 import { requireTenant } from "@/lib/tenant";
 import { canAccess, canBlockAgendaSlots, canViewAllAgenda } from "@/lib/permissions";
@@ -242,7 +242,7 @@ export async function updateAppointmentStatus(appointmentId: string, status: str
     where: { id: appointmentId, tenantId: session.tenantId },
     include: {
       items: { include: { service: { include: { products: true } } } },
-      professional: { include: { commissionRules: true } },
+      professional: true,
       commissions: true,
       comanda: true,
     },
@@ -260,10 +260,16 @@ export async function updateAppointmentStatus(appointmentId: string, status: str
   if (status === "COMPLETED" && appointment.commissions.length === 0 && appointment.comanda?.status !== "CLOSED") {
     const priceCents = appointment.items.reduce((sum, item) => sum + item.priceCents, 0);
     if (appointment.professional.receivesCommission) {
+      await ensureProfessionalCommissionRuleTable();
+      const profRules = await prisma.professionalCommissionRule
+        .findMany({
+          where: { tenantId: session.tenantId, professionalId: appointment.professionalId },
+        })
+        .catch(() => []);
       let totalCommissionCents = 0;
       for (const item of appointment.items) {
         const matchedRule =
-          appointment.professional.commissionRules.find(
+          profRules.find(
             (r) => r.itemType === "SERVICE" && r.serviceId === item.serviceId,
           ) ?? null;
         const calc = calculateCommission({

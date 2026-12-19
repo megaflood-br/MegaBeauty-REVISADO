@@ -7,6 +7,7 @@ import type { TenantScopeKind } from "@/lib/tenant-context";
 const globalForPrisma = globalThis as unknown as {
   prismaBase?: PrismaClient;
   prisma?: ReturnType<typeof applyTenantIsolation>;
+  commissionRuleTableReady?: Promise<void>;
 };
 
 function resolveDatabaseUrl() {
@@ -89,6 +90,12 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
   ) {
     return false;
   }
+  if (
+    typeof (client as { professionalCommissionRule?: { findMany?: unknown } }).professionalCommissionRule?.findMany !==
+    "function"
+  ) {
+    return false;
+  }
   const models = (
     client as unknown as {
       _runtimeDataModel?: { models?: Record<string, { fields?: { name?: string }[] }> };
@@ -159,3 +166,65 @@ if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prismaBase = currentBase;
   globalForPrisma.prisma = prisma;
 }
+
+/**
+ * Ensures the `ProfessionalCommissionRule` table (and `Professional.workDays`
+ * column) exist on existing SQLite production databases even if the host boots
+ * directly via `next start` without running `prisma db push`.
+ */
+export async function ensureProfessionalCommissionRuleTable(): Promise<void> {
+  if (!resolveDatabaseUrl().startsWith("file:")) return;
+  if (!globalForPrisma.commissionRuleTableReady) {
+    globalForPrisma.commissionRuleTableReady = (async () => {
+      try {
+        const profCols = await unscopedPrisma.$queryRawUnsafe<{ name: string }[]>(
+          `PRAGMA table_info("Professional")`,
+        );
+        if (profCols.length > 0 && !profCols.some((c) => c.name === "workDays")) {
+          await unscopedPrisma.$executeRawUnsafe(
+            `ALTER TABLE "Professional" ADD COLUMN "workDays" TEXT NOT NULL DEFAULT '1,2,3,4,5,6'`,
+          );
+        }
+      } catch (err) {
+        console.warn("[db] Could not verify Professional.workDays column:", err);
+      }
+
+      await unscopedPrisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS "ProfessionalCommissionRule" (
+          "id" TEXT NOT NULL PRIMARY KEY,
+          "tenantId" TEXT NOT NULL,
+          "professionalId" TEXT NOT NULL,
+          "itemType" TEXT NOT NULL DEFAULT 'SERVICE',
+          "serviceId" TEXT,
+          "productId" TEXT,
+          "commissionType" TEXT NOT NULL DEFAULT 'PERCENT',
+          "commissionValueCents" INTEGER NOT NULL DEFAULT 0,
+          "assistantDiscountFrom" TEXT NOT NULL DEFAULT 'ESTABLISHMENT',
+          "assistantValueType" TEXT NOT NULL DEFAULT 'PERCENT',
+          "assistantValueCents" INTEGER NOT NULL DEFAULT 0,
+          "assistantBasis" TEXT NOT NULL DEFAULT 'GROSS',
+          "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" DATETIME NOT NULL,
+          CONSTRAINT "ProfessionalCommissionRule_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+          CONSTRAINT "ProfessionalCommissionRule_professionalId_fkey" FOREIGN KEY ("professionalId") REFERENCES "Professional" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+          CONSTRAINT "ProfessionalCommissionRule_serviceId_fkey" FOREIGN KEY ("serviceId") REFERENCES "Service" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+          CONSTRAINT "ProfessionalCommissionRule_productId_fkey" FOREIGN KEY ("productId") REFERENCES "Product" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+        )
+      `);
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "ProfessionalCommissionRule_tenantId_professionalId_idx" ON "ProfessionalCommissionRule"("tenantId", "professionalId")`,
+      );
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "ProfessionalCommissionRule_professionalId_serviceId_idx" ON "ProfessionalCommissionRule"("professionalId", "serviceId")`,
+      );
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "ProfessionalCommissionRule_professionalId_productId_idx" ON "ProfessionalCommissionRule"("professionalId", "productId")`,
+      );
+    })().catch((err) => {
+      globalForPrisma.commissionRuleTableReady = undefined;
+      console.error("[db] Failed to ensure ProfessionalCommissionRule table:", err);
+    });
+  }
+  await globalForPrisma.commissionRuleTableReady;
+}
+

@@ -17,6 +17,7 @@ export const CORE_TENANT_SCOPED_MODELS = new Set<string>([
   "User",
   "PermissionProfile",
   "Professional",
+  "ProfessionalCommissionRule",
   "ProfessionalGoal",
   "FiscalInvoice",
   "Promotion",

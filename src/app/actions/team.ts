@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/db";
+import { ensureProfessionalCommissionRuleTable, prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
 import { hashPassword } from "@/lib/auth";
 import { canAccess, canManageCommissions } from "@/lib/permissions";
@@ -139,6 +139,7 @@ export async function upsertProfessional(formData: FormData) {
     }
 
     if (formData.has("commissionRulesJson")) {
+      await ensureProfessionalCommissionRuleTable();
       const rawRulesJson = String(formData.get("commissionRulesJson") ?? "[]");
       let parsedRules: unknown[] = [];
       try {

@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { ensureProfessionalCommissionRuleTable, prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
 import { TeamBoard } from "@/components/equipe/team-board";
 import { calendarDate } from "@/lib/dates";
@@ -10,13 +10,14 @@ import {
 
 export default async function EquipePage() {
   const { session } = await requireTenant();
-  const [professionals, services, products] = await Promise.all([
+  await ensureProfessionalCommissionRuleTable();
+
+  const [professionals, services, products, allCommissionRules] = await Promise.all([
     prisma.professional.findMany({
       where: { tenantId: session.tenantId },
       include: {
         user: true,
         serviceLinks: true,
-        commissionRules: { orderBy: { createdAt: "asc" } },
       },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     }),
@@ -30,7 +31,20 @@ export default async function EquipePage() {
       orderBy: [{ active: "desc" }, { name: "asc" }],
       select: { id: true, name: true, active: true, commissionPct: true },
     }),
+    prisma.professionalCommissionRule
+      .findMany({
+        where: { tenantId: session.tenantId },
+        orderBy: { createdAt: "asc" },
+      })
+      .catch((): Awaited<ReturnType<typeof prisma.professionalCommissionRule.findMany>> => []),
   ]);
+
+  const rulesByProfessionalId = new Map<string, (typeof allCommissionRules)[number][]>();
+  for (const rule of allCommissionRules) {
+    const list = rulesByProfessionalId.get(rule.professionalId);
+    if (list) list.push(rule);
+    else rulesByProfessionalId.set(rule.professionalId, [rule]);
+  }
 
   return (
     <TeamBoard
@@ -68,7 +82,7 @@ export default async function EquipePage() {
         sortOrder: p.sortOrder,
         user: p.user ? { id: p.user.id, email: p.user.email, role: p.user.role, name: p.user.name } : null,
         serviceIds: p.serviceLinks.map((link) => link.serviceId),
-        commissionRules: p.commissionRules.map((rule) => ({
+        commissionRules: (rulesByProfessionalId.get(p.id) ?? []).map((rule) => ({
           id: rule.id,
           itemType: rule.itemType === "PRODUCT" ? "PRODUCT" : "SERVICE",
           serviceId: rule.serviceId,

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/db";
+import { ensureProfessionalCommissionRuleTable, prisma } from "@/lib/db";
 import { checkPlatformModule } from "@/lib/platform-modules-server";
 import { requireTenant } from "@/lib/tenant";
 import { calculateCommission } from "@/lib/commissions";
@@ -747,25 +747,40 @@ async function finalizeOpenComanda(
         .filter((pid): pid is string => Boolean(pid)),
     ),
   ];
-  const commissionProfessionals = commissionProfIds.length
-    ? await prisma.professional.findMany({
-        where: { tenantId, id: { in: commissionProfIds } },
-        include: { commissionRules: true },
-      })
-    : [];
+  type CommissionRuleRow = Awaited<ReturnType<typeof prisma.professionalCommissionRule.findMany>>[number];
+  await ensureProfessionalCommissionRuleTable();
+  const [commissionProfessionals, commissionRules] = commissionProfIds.length
+    ? await Promise.all([
+        prisma.professional.findMany({
+          where: { tenantId, id: { in: commissionProfIds } },
+        }),
+        prisma.professionalCommissionRule
+          .findMany({
+            where: { tenantId, professionalId: { in: commissionProfIds } },
+          })
+          .catch((): CommissionRuleRow[] => []),
+      ])
+    : [[], [] as CommissionRuleRow[]];
   const profById = new Map(commissionProfessionals.map((p) => [p.id, p]));
+  const rulesByProfId = new Map<string, CommissionRuleRow[]>();
+  for (const rule of commissionRules) {
+    const list = rulesByProfId.get(rule.professionalId);
+    if (list) list.push(rule);
+    else rulesByProfId.set(rule.professionalId, [rule]);
+  }
 
   for (const item of commissionItems) {
     const professionalId = item.professionalId ?? comanda.professionalId;
     if (!professionalId) continue;
     const professional = profById.get(professionalId);
     if (!professional || !professional.receivesCommission) continue;
+    const profRules = rulesByProfId.get(professionalId) ?? [];
 
     const matchedRule =
       item.type === "SERVICE" && item.serviceId
-        ? professional.commissionRules.find((r) => r.itemType === "SERVICE" && r.serviceId === item.serviceId) ?? null
+        ? profRules.find((r) => r.itemType === "SERVICE" && r.serviceId === item.serviceId) ?? null
         : item.type === "PRODUCT" && item.productId
-          ? professional.commissionRules.find((r) => r.itemType === "PRODUCT" && r.productId === item.productId) ?? null
+          ? profRules.find((r) => r.itemType === "PRODUCT" && r.productId === item.productId) ?? null
           : null;
 
     const productPct = item.type === "PRODUCT" ? item.product?.commissionPct ?? null : null;
