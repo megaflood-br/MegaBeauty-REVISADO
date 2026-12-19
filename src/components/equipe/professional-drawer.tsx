@@ -7,7 +7,15 @@ import { Button, Field, Input, Select, Textarea } from "@/components/ui";
 import { upsertProfessional } from "@/app/actions/team";
 import { cn, initials } from "@/lib/utils";
 import { useBrand } from "@/components/branding-provider";
-import type { ProfessionalFormValue } from "@/components/equipe/types";
+import type {
+  ProfessionalFormValue,
+  TeamCatalogProduct,
+  TeamCatalogService,
+} from "@/components/equipe/types";
+import {
+  ProfessionalCommissionsTab,
+  type EditableCommissionRule,
+} from "@/components/equipe/professional-commissions-tab";
 import {
   WORK_WEEKDAYS,
   formatWorkDaysSummary,
@@ -23,7 +31,7 @@ const TABS = [
   { id: "expediente", label: "Expediente" },
   { id: "servicos", label: "Personalizar serviços" },
   { id: "comissoes", label: "Configurar comissões", badge: "novo" },
-  { id: "auxiliares", label: "Comissões e Auxiliares", disabled: true },
+  { id: "auxiliares", label: "Comissões e Auxiliares" },
   { id: "pagar", label: "Pagar salário/comissão", disabled: true },
   { id: "vales", label: "Vales e Bonificações", disabled: true },
   { id: "permissoes", label: "Permissões", badge: "novo", disabled: true },
@@ -34,11 +42,13 @@ export function ProfessionalDrawer({
   open,
   professional,
   services,
+  products = [],
   onClose,
 }: {
   open: boolean;
   professional: ProfessionalFormValue | null;
-  services: { id: string; name: string }[];
+  services: TeamCatalogService[];
+  products?: TeamCatalogProduct[];
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -54,6 +64,13 @@ export function ProfessionalDrawer({
   const [workEnd, setWorkEnd] = useState(professional?.workEnd ?? "19:00");
   const [workDays, setWorkDays] = useState<number[]>(() => parseWorkDays(professional?.workDays));
   const [serviceIds, setServiceIds] = useState<string[]>(professional?.serviceIds ?? []);
+  const [defaultCommissionPct, setDefaultCommissionPct] = useState<number>(professional?.commissionPct ?? 40);
+  const [commissionRules, setCommissionRules] = useState<EditableCommissionRule[]>(() =>
+    (professional?.commissionRules ?? []).map((rule, idx) => ({
+      ...rule,
+      clientKey: rule.id ?? `rule-${idx}-${rule.serviceId ?? rule.productId ?? idx}`,
+    })),
+  );
   const [active, setActive] = useState(professional?.active ?? true);
   const [onlineBooking, setOnlineBooking] = useState(professional?.onlineBooking ?? true);
   const [generateAgenda, setGenerateAgenda] = useState(professional?.generateAgenda ?? true);
@@ -82,6 +99,23 @@ export function ProfessionalDrawer({
     formData.set("receivesCommission", receivesCommission ? "1" : "0");
     formData.set("isStockist", isStockist ? "1" : "0");
     formData.set("salonPartner", salonPartner ? "1" : "0");
+    formData.set("commissionPct", String(defaultCommissionPct));
+    formData.set(
+      "commissionRulesJson",
+      JSON.stringify(
+        commissionRules.map((rule) => ({
+          itemType: rule.itemType,
+          serviceId: rule.serviceId,
+          productId: rule.productId,
+          commissionType: rule.commissionType,
+          commissionValueCents: rule.commissionValueCents,
+          assistantDiscountFrom: rule.assistantDiscountFrom,
+          assistantValueType: rule.assistantValueType,
+          assistantValueCents: rule.assistantValueCents,
+          assistantBasis: rule.assistantBasis,
+        })),
+      ),
+    );
     formData.delete("serviceId");
     for (const serviceId of serviceIds) formData.append("serviceId", serviceId);
     try {
@@ -100,9 +134,31 @@ export function ProfessionalDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <button type="button" className="absolute inset-0 bg-slate-900/40" aria-label="Fechar" onClick={onClose} />
-      <aside className="relative flex h-full w-full max-w-3xl flex-col bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-line px-5 py-4">
-          <h2 className="text-lg font-semibold">{professional ? "Editar profissional" : "Novo profissional"}</h2>
+      <aside
+        className={cn(
+          "relative flex h-full w-full flex-col bg-white shadow-2xl transition-[max-width] duration-200",
+          tab === "auxiliares" ? "max-w-6xl" : "max-w-3xl",
+        )}
+      >
+        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+          <div className="flex min-w-0 items-center gap-3">
+            {professional || name ? (
+              <span
+                className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-semibold text-white"
+                style={{ background: imageUrl ? undefined : color }}
+              >
+                {imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={imageUrl} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  initials(name || professional?.name || "P")
+                )}
+              </span>
+            ) : null}
+            <h2 className="truncate text-lg font-semibold text-slate-900">
+              {name.trim() || (professional ? professional.name : "Novo profissional")}
+            </h2>
+          </div>
           <button type="button" onClick={onClose} className="rounded-lg p-1 text-ink-soft hover:bg-sand" aria-label="Fechar">
             <X size={18} />
           </button>
@@ -435,28 +491,62 @@ export function ProfessionalDrawer({
 
               <div className={tab === "servicos" ? "grid gap-2" : "hidden"}>
                 <p className="mb-1 text-sm text-ink-soft">Serviços que este profissional realiza.</p>
-                {services.map((service) => (
-                  <label key={service.id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={serviceIds.includes(service.id)}
-                      onChange={(e) =>
-                        setServiceIds((ids) =>
-                          e.target.checked ? [...ids, service.id] : ids.filter((id) => id !== service.id),
-                        )
-                      }
-                      className="accent-blue-600"
-                    />
-                    {service.name}
-                  </label>
-                ))}
+                {services
+                  .filter((service) => service.active || serviceIds.includes(service.id))
+                  .map((service) => (
+                    <label key={service.id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={serviceIds.includes(service.id)}
+                        onChange={(e) =>
+                          setServiceIds((ids) =>
+                            e.target.checked ? [...ids, service.id] : ids.filter((id) => id !== service.id),
+                          )
+                        }
+                        className="accent-blue-600"
+                      />
+                      <span>{service.active ? service.name : `[Desativado] ${service.name}`}</span>
+                    </label>
+                  ))}
               </div>
 
-              <div className={tab === "comissoes" ? "grid max-w-sm gap-3" : "hidden"}>
+              <div className={tab === "comissoes" ? "grid max-w-md gap-3" : "hidden"}>
                 <Field label="Comissão padrão (%)">
-                  <Input name="commissionPct" type="number" min={0} max={100} defaultValue={professional?.commissionPct ?? 40} />
+                  <Input
+                    name="commissionPct"
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={defaultCommissionPct}
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      setDefaultCommissionPct(Number.isFinite(next) ? Math.min(100, Math.max(0, next)) : 0);
+                    }}
+                  />
                 </Field>
-                <p className="text-sm text-ink-soft">Usada quando o serviço não tem comissão própria. Só vale se “Recebe comissão” estiver ativo.</p>
+                <p className="text-sm text-ink-soft">
+                  Usada quando o serviço não tem comissão própria. Só vale se “Recebe comissão” estiver ativo.
+                </p>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setTab("auxiliares")}
+                    className="text-sm font-medium text-blue-600 hover:underline"
+                  >
+                    Configurar comissão individual por serviço ou produto →
+                  </button>
+                </div>
+              </div>
+
+              <div className={tab === "auxiliares" ? "block" : "hidden"}>
+                <ProfessionalCommissionsTab
+                  rules={commissionRules}
+                  services={services}
+                  products={products}
+                  defaultCommissionPct={defaultCommissionPct}
+                  receivesCommission={receivesCommission}
+                  onChange={setCommissionRules}
+                />
               </div>
 
               {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}

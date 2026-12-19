@@ -16,7 +16,6 @@
     "postinstall": "node scripts/postinstall.mjs"
   },
   "trustedDependencies": [
-    "@prisma/client",
     "@prisma/engines",
     "prisma"
   ],

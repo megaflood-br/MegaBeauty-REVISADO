@@ -128,6 +128,7 @@ model Tenant {
   productRequests    ProductRequest[]
   stockMoves         StockMovement[]
   commissions    Commission[]
+  professionalCommissionRules ProfessionalCommissionRule[]
   transactions   Transaction[]
   packages            Package[]
   clientPackages      ClientPackage[]
@@ -258,6 +259,7 @@ model Professional {
   scheduleBlocks ScheduleBlock[]
   commissions    Commission[]
   serviceLinks   ProfessionalService[]
+  commissionRules ProfessionalCommissionRule[]
   comandas         Comanda[]
   comandaItems     ComandaItem[]
   transactions     Transaction[]
@@ -391,6 +393,7 @@ model Service {
   items          AppointmentItem[]
   products       ServiceProduct[]
   professionals  ProfessionalService[]
+  commissionRules ProfessionalCommissionRule[]
   packages           Package[]
   packageItems       PackageItem[]
   clientPackageItems ClientPackageItem[]
@@ -408,6 +411,31 @@ model ProfessionalService {
   service        Service      @relation(fields: [serviceId], references: [id], onDelete: Cascade)
 
   @@id([professionalId, serviceId])
+}
+
+model ProfessionalCommissionRule {
+  id                    String       @id @default(cuid())
+  tenantId              String
+  tenant                Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  professionalId        String
+  professional          Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  itemType              String       @default("SERVICE")
+  serviceId             String?
+  service               Service?     @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  productId             String?
+  product               Product?     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  commissionType        String       @default("PERCENT")
+  commissionValueCents  Int          @default(0)
+  assistantDiscountFrom String       @default("ESTABLISHMENT")
+  assistantValueType    String       @default("PERCENT")
+  assistantValueCents   Int          @default(0)
+  assistantBasis        String       @default("GROSS")
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+
+  @@index([tenantId, professionalId])
+  @@index([professionalId, serviceId])
+  @@index([professionalId, productId])
 }
 
 model ServiceProduct {
@@ -629,6 +657,7 @@ model Product {
   promotions         PromotionItem[]
   packageItems       PackageItem[]
   clientPackageItems ClientPackageItem[]
+  commissionRules    ProfessionalCommissionRule[]
 
   @@index([tenantId])
 }

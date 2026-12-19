@@ -739,22 +739,52 @@ async function finalizeOpenComanda(
     });
   }
 
-  for (const item of comanda.items.filter((i) => i.type === "SERVICE")) {
+  const commissionItems = comanda.items.filter((i) => i.type === "SERVICE" || i.type === "PRODUCT");
+  const commissionProfIds = [
+    ...new Set(
+      commissionItems
+        .map((i) => i.professionalId ?? comanda.professionalId)
+        .filter((pid): pid is string => Boolean(pid)),
+    ),
+  ];
+  const commissionProfessionals = commissionProfIds.length
+    ? await prisma.professional.findMany({
+        where: { tenantId, id: { in: commissionProfIds } },
+        include: { commissionRules: true },
+      })
+    : [];
+  const profById = new Map(commissionProfessionals.map((p) => [p.id, p]));
+
+  for (const item of commissionItems) {
     const professionalId = item.professionalId ?? comanda.professionalId;
     if (!professionalId) continue;
-    const professional = await prisma.professional.findFirst({
-      where: { id: professionalId, tenantId },
-    });
-    if (!professional) continue;
+    const professional = profById.get(professionalId);
+    if (!professional || !professional.receivesCommission) continue;
+
+    const matchedRule =
+      item.type === "SERVICE" && item.serviceId
+        ? professional.commissionRules.find((r) => r.itemType === "SERVICE" && r.serviceId === item.serviceId) ?? null
+        : item.type === "PRODUCT" && item.productId
+          ? professional.commissionRules.find((r) => r.itemType === "PRODUCT" && r.productId === item.productId) ?? null
+          : null;
+
+    const productPct = item.type === "PRODUCT" ? item.product?.commissionPct ?? null : null;
+    if (item.type === "PRODUCT" && !matchedRule && (productPct == null || productPct <= 0)) {
+      continue;
+    }
+
     const commissionUnitPriceCents =
       item.clientPackageItemId && item.priceCents === 0 && item.clientPackageItem
         ? item.clientPackageItem.unitPriceCents
         : item.priceCents;
     const { percent, amountCents } = calculateCommission({
-      priceCents: Math.round(commissionUnitPriceCents * item.quantity),
+      priceCents: Math.max(0, Math.round(commissionUnitPriceCents * item.quantity) - item.discountCents),
+      quantity: item.quantity,
       professionalPct: professional.commissionPct,
-      servicePct: item.service?.commissionPct,
+      servicePct: item.type === "SERVICE" ? item.service?.commissionPct : productPct,
+      rule: matchedRule,
     });
+    if (amountCents <= 0 && item.type === "PRODUCT") continue;
     await prisma.commission.create({
       data: {
         tenantId,

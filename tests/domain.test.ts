@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { calculateCommission, consumedProductCents, availableCommission, sumCommissions } from "@/lib/commissions";
+import {
+  calculateAssistantCommission,
+  calculateCommission,
+  consumedProductCents,
+  availableCommission,
+  sumCommissions,
+} from "@/lib/commissions";
 import { hasConflict, validateScheduleBlockWindow } from "@/lib/appointments";
 import { formatStockQty, isLowStock, nextStock } from "@/lib/stock";
 import {
@@ -3661,5 +3667,88 @@ describe("drive de marketing para parceiros", () => {
     expect(sanitizeDownloadFilename("Post Promoção Verão!", ".png")).toBe("post-promocao-verao.png");
   });
 });
+
+describe("comissões personalizadas por serviço e auxiliar", () => {
+  it("aplica regra percentual decimal e regra em valor fixo (R$) multiplicada pela quantidade", () => {
+    const pctRule = calculateCommission({
+      priceCents: 20000,
+      professionalPct: 40,
+      servicePct: 50,
+      rule: { commissionType: "PERCENT", commissionValueCents: 7050 },
+    });
+    expect(pctRule).toEqual({ percent: 71, amountCents: 14100 });
+
+    const fixedRule = calculateCommission({
+      priceCents: 15000,
+      quantity: 2,
+      professionalPct: 40,
+      servicePct: 50,
+      rule: { commissionType: "FIXED", commissionValueCents: 2500 },
+    });
+    expect(fixedRule).toEqual({ percent: 33, amountCents: 5000 });
+
+    const fallback = calculateCommission({
+      priceCents: 10000,
+      professionalPct: 40,
+      servicePct: 55,
+      rule: null,
+    });
+    expect(fallback).toEqual({ percent: 55, amountCents: 5500 });
+  });
+
+  it("calcula comissão como auxiliar respeitando descontar do, valor e base", () => {
+    const fromEstablishment = calculateAssistantCommission({
+      grossPriceCents: 20000,
+      netPriceCents: 18000,
+      professionalCommissionCents: 10000,
+      rule: {
+        assistantDiscountFrom: "ESTABLISHMENT",
+        assistantValueType: "PERCENT",
+        assistantValueCents: 1000,
+        assistantBasis: "GROSS",
+      },
+    });
+    expect(fromEstablishment).toEqual({
+      assistantAmountCents: 2000,
+      professionalDiscountCents: 0,
+      establishmentDiscountCents: 2000,
+    });
+
+    const fromProfessional = calculateAssistantCommission({
+      grossPriceCents: 20000,
+      netPriceCents: 18000,
+      professionalCommissionCents: 10000,
+      rule: {
+        assistantDiscountFrom: "PROFESSIONAL",
+        assistantValueType: "PERCENT",
+        assistantValueCents: 2000,
+        assistantBasis: "PROFESSIONAL_COMMISSION",
+      },
+    });
+    expect(fromProfessional).toEqual({
+      assistantAmountCents: 2000,
+      professionalDiscountCents: 2000,
+      establishmentDiscountCents: 0,
+    });
+
+    const splitNet = calculateAssistantCommission({
+      grossPriceCents: 20000,
+      netPriceCents: 18000,
+      professionalCommissionCents: 10000,
+      rule: {
+        assistantDiscountFrom: "SPLIT",
+        assistantValueType: "FIXED",
+        assistantValueCents: 1500,
+        assistantBasis: "NET",
+      },
+    });
+    expect(splitNet).toEqual({
+      assistantAmountCents: 1500,
+      professionalDiscountCents: 750,
+      establishmentDiscountCents: 750,
+    });
+  });
+});
+
 
 

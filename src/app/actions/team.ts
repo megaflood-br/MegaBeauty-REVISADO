@@ -9,6 +9,12 @@ import { ROLES, type Role } from "@/lib/constants";
 import { digitsOnly } from "@/lib/utils";
 import { zonedDateTime } from "@/lib/dates";
 import { DEFAULT_WORK_DAYS, parseStrictWorkDays, serializeWorkDays } from "@/lib/work-days";
+import {
+  clampCommissionValueCents,
+  normalizeAssistantBasis,
+  normalizeAssistantDiscountFrom,
+  normalizeCommissionValueType,
+} from "@/lib/commissions";
 
 function toInt(raw: FormDataEntryValue | null, fallback: number) {
   const value = Number(String(raw ?? "").replace(",", ".").replace("%", ""));
@@ -130,6 +136,94 @@ export async function upsertProfessional(formData: FormData) {
       await prisma.professionalService.createMany({
         data: serviceIds.map((serviceId) => ({ professionalId, serviceId })),
       });
+    }
+
+    if (formData.has("commissionRulesJson")) {
+      const rawRulesJson = String(formData.get("commissionRulesJson") ?? "[]");
+      let parsedRules: unknown[] = [];
+      try {
+        const candidate = JSON.parse(rawRulesJson);
+        if (Array.isArray(candidate)) parsedRules = candidate;
+      } catch {
+        parsedRules = [];
+      }
+
+      const [validServices, validProducts] = await Promise.all([
+        prisma.service.findMany({
+          where: { tenantId: session.tenantId },
+          select: { id: true },
+        }),
+        prisma.product.findMany({
+          where: { tenantId: session.tenantId },
+          select: { id: true },
+        }),
+      ]);
+      const validServiceIds = new Set(validServices.map((s) => s.id));
+      const validProductIds = new Set(validProducts.map((p) => p.id));
+
+      const deduped = new Map<
+        string,
+        {
+          tenantId: string;
+          professionalId: string;
+          itemType: "SERVICE" | "PRODUCT";
+          serviceId: string | null;
+          productId: string | null;
+          commissionType: "PERCENT" | "FIXED";
+          commissionValueCents: number;
+          assistantDiscountFrom: "ESTABLISHMENT" | "PROFESSIONAL" | "SPLIT";
+          assistantValueType: "PERCENT" | "FIXED";
+          assistantValueCents: number;
+          assistantBasis: "GROSS" | "NET" | "PROFESSIONAL_COMMISSION";
+        }
+      >();
+
+      for (const entry of parsedRules) {
+        if (!entry || typeof entry !== "object") continue;
+        const row = entry as Record<string, unknown>;
+        const itemType = String(row.itemType ?? "").toUpperCase() === "PRODUCT" ? "PRODUCT" : "SERVICE";
+        const serviceId = itemType === "SERVICE" ? String(row.serviceId ?? "").trim() : "";
+        const productId = itemType === "PRODUCT" ? String(row.productId ?? "").trim() : "";
+        if (itemType === "SERVICE" && !validServiceIds.has(serviceId)) continue;
+        if (itemType === "PRODUCT" && !validProductIds.has(productId)) continue;
+
+        const commissionType = normalizeCommissionValueType(row.commissionType);
+        const commissionValueCents = clampCommissionValueCents(
+          commissionType,
+          Number(row.commissionValueCents ?? 0),
+        );
+        const assistantDiscountFrom = normalizeAssistantDiscountFrom(row.assistantDiscountFrom);
+        const assistantValueType = normalizeCommissionValueType(row.assistantValueType);
+        const assistantValueCents = clampCommissionValueCents(
+          assistantValueType,
+          Number(row.assistantValueCents ?? 0),
+        );
+        const assistantBasis = normalizeAssistantBasis(row.assistantBasis);
+
+        const key = `${itemType}:${itemType === "SERVICE" ? serviceId : productId}`;
+        deduped.set(key, {
+          tenantId: session.tenantId,
+          professionalId,
+          itemType,
+          serviceId: itemType === "SERVICE" ? serviceId : null,
+          productId: itemType === "PRODUCT" ? productId : null,
+          commissionType,
+          commissionValueCents,
+          assistantDiscountFrom,
+          assistantValueType,
+          assistantValueCents,
+          assistantBasis,
+        });
+      }
+
+      await prisma.professionalCommissionRule.deleteMany({
+        where: { tenantId: session.tenantId, professionalId },
+      });
+      if (deduped.size > 0) {
+        await prisma.professionalCommissionRule.createMany({
+          data: [...deduped.values()],
+        });
+      }
     }
 
     const userEmail = String(formData.get("userEmail") ?? "").trim().toLowerCase();

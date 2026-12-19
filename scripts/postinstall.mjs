@@ -6,7 +6,10 @@ const cwd = process.cwd();
 const clientEntry = path.resolve(cwd, "node_modules/.prisma/client/index.js");
 
 if (fs.existsSync(clientEntry)) {
-  process.exit(0);
+  const sample = fs.readFileSync(clientEntry, "utf8").slice(0, 512);
+  if (!sample.includes("did not initialize yet")) {
+    process.exit(0);
+  }
 }
 
 const suffix = process.platform === "win32" ? ".cmd" : "";

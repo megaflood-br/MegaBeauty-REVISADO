@@ -95,23 +95,25 @@ export function SidebarLayout({
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <div className="px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))]">
-          <div className="flex items-start gap-2">
+        <div className="px-4 py-4 pt-[max(1rem,env(safe-area-inset-top))]">
+          <div className="flex items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
-              <BrandMark onDark imgClassName="h-auto w-full max-h-28 max-w-none object-contain object-left" />
+              <BrandMark onDark imgClassName="h-8 w-auto max-w-[7.5rem] object-contain object-left" />
             </div>
-            {headerAction ? <div className="text-slate-300 hover:[&_a]:bg-white/10">{headerAction}</div> : null}
-            <button
-              type="button"
-              className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white md:hidden"
-              aria-label="Fechar menu"
-              onClick={() => setOpen(false)}
-            >
-              <X size={18} />
-            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              {headerAction ? <div className="text-slate-300 hover:[&_a]:bg-white/10">{headerAction}</div> : null}
+              <button
+                type="button"
+                className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white md:hidden"
+                aria-label="Fechar menu"
+                onClick={() => setOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
           </div>
-          <div className="mt-1 text-xs font-medium tracking-wider text-slate-400 uppercase">{plan}</div>
-          <div className="mt-3 truncate text-sm text-slate-300">{title}</div>
+          <div className="mt-2.5 text-xs font-medium tracking-wider text-slate-400 uppercase">{plan}</div>
+          <div className="mt-1 truncate text-sm text-slate-300">{title}</div>
         </div>
         <nav className="flex-1 space-y-1 overflow-y-auto px-3">
           {visibleItems.map((item) => {

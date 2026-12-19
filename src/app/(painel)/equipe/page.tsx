@@ -2,25 +2,40 @@ import { prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
 import { TeamBoard } from "@/components/equipe/team-board";
 import { calendarDate } from "@/lib/dates";
+import {
+  normalizeAssistantBasis,
+  normalizeAssistantDiscountFrom,
+  normalizeCommissionValueType,
+} from "@/lib/commissions";
 
 export default async function EquipePage() {
   const { session } = await requireTenant();
-  const [professionals, services] = await Promise.all([
+  const [professionals, services, products] = await Promise.all([
     prisma.professional.findMany({
       where: { tenantId: session.tenantId },
-      include: { user: true, serviceLinks: true },
+      include: {
+        user: true,
+        serviceLinks: true,
+        commissionRules: { orderBy: { createdAt: "asc" } },
+      },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     }),
     prisma.service.findMany({
-      where: { tenantId: session.tenantId, active: true },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true },
+      where: { tenantId: session.tenantId },
+      orderBy: [{ active: "desc" }, { name: "asc" }],
+      select: { id: true, name: true, active: true, commissionPct: true },
+    }),
+    prisma.product.findMany({
+      where: { tenantId: session.tenantId },
+      orderBy: [{ active: "desc" }, { name: "asc" }],
+      select: { id: true, name: true, active: true, commissionPct: true },
     }),
   ]);
 
   return (
     <TeamBoard
       services={services}
+      products={products}
       professionals={professionals.map((p) => ({
         id: p.id,
         name: p.name,
@@ -53,6 +68,18 @@ export default async function EquipePage() {
         sortOrder: p.sortOrder,
         user: p.user ? { id: p.user.id, email: p.user.email, role: p.user.role, name: p.user.name } : null,
         serviceIds: p.serviceLinks.map((link) => link.serviceId),
+        commissionRules: p.commissionRules.map((rule) => ({
+          id: rule.id,
+          itemType: rule.itemType === "PRODUCT" ? "PRODUCT" : "SERVICE",
+          serviceId: rule.serviceId,
+          productId: rule.productId,
+          commissionType: normalizeCommissionValueType(rule.commissionType),
+          commissionValueCents: rule.commissionValueCents,
+          assistantDiscountFrom: normalizeAssistantDiscountFrom(rule.assistantDiscountFrom),
+          assistantValueType: normalizeCommissionValueType(rule.assistantValueType),
+          assistantValueCents: rule.assistantValueCents,
+          assistantBasis: normalizeAssistantBasis(rule.assistantBasis),
+        })),
       }))}
     />
   );

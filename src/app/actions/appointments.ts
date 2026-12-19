@@ -242,7 +242,7 @@ export async function updateAppointmentStatus(appointmentId: string, status: str
     where: { id: appointmentId, tenantId: session.tenantId },
     include: {
       items: { include: { service: { include: { products: true } } } },
-      professional: true,
+      professional: { include: { commissionRules: true } },
       commissions: true,
       comanda: true,
     },
@@ -259,21 +259,36 @@ export async function updateAppointmentStatus(appointmentId: string, status: str
 
   if (status === "COMPLETED" && appointment.commissions.length === 0 && appointment.comanda?.status !== "CLOSED") {
     const priceCents = appointment.items.reduce((sum, item) => sum + item.priceCents, 0);
-    const { percent, amountCents } = calculateCommission({
-      priceCents,
-      professionalPct: appointment.professional.commissionPct,
-      servicePct: appointment.items[0]?.service.commissionPct,
-    });
+    if (appointment.professional.receivesCommission) {
+      let totalCommissionCents = 0;
+      for (const item of appointment.items) {
+        const matchedRule =
+          appointment.professional.commissionRules.find(
+            (r) => r.itemType === "SERVICE" && r.serviceId === item.serviceId,
+          ) ?? null;
+        const calc = calculateCommission({
+          priceCents: item.priceCents,
+          professionalPct: appointment.professional.commissionPct,
+          servicePct: item.service.commissionPct,
+          rule: matchedRule,
+        });
+        totalCommissionCents += calc.amountCents;
+      }
+      const effectivePercent =
+        priceCents > 0
+          ? Math.min(100, Math.round((totalCommissionCents / priceCents) * 100))
+          : appointment.professional.commissionPct;
 
-    await prisma.commission.create({
-      data: {
-        tenantId: session.tenantId,
-        professionalId: appointment.professionalId,
-        appointmentId: appointment.id,
-        amountCents,
-        percent,
-      },
-    });
+      await prisma.commission.create({
+        data: {
+          tenantId: session.tenantId,
+          professionalId: appointment.professionalId,
+          appointmentId: appointment.id,
+          amountCents: totalCommissionCents,
+          percent: effectivePercent,
+        },
+      });
+    }
 
     await postLedgerEntry({
       tenantId: session.tenantId,

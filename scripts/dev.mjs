@@ -39,12 +39,11 @@ if (plan.needsGenerate) {
   });
 }
 
-// Clear stale Next.js 16 dev lock and generated route types if a previous process exited abruptly.
+// Clear stale Next.js 16 dev lock if a previous process exited abruptly (keep types cache for faster boots).
 try {
   fs.rmSync(path.join(cwd, ".next", "dev", "lock"), { force: true });
-  fs.rmSync(path.join(cwd, ".next", "dev", "types"), { recursive: true, force: true });
 } catch {
-  // Non-fatal if lock or types do not exist or cannot be removed
+  // Non-fatal if lock does not exist or cannot be removed
 }
 
 // Start Next.js immediately with full CPU so the dev port binds as fast as possible.
@@ -54,6 +53,7 @@ const nextEnv = {
   ...process.env,
   NEXT_TELEMETRY_DISABLED: "1",
   CHECKPOINT_DISABLE: "1",
+  PRISMA_HIDE_UPDATE_MESSAGE: "1",
   NODE_OPTIONS: process.env.NODE_OPTIONS
     ? process.env.NODE_OPTIONS
     : "--max-old-space-size=1536",
@@ -100,6 +100,15 @@ function startBackgroundDbSetup() {
   });
 }
 
+function scheduleBackgroundDbSetup(delayMs = 1500) {
+  if (shuttingDown || dbChild || !plan.needsPush) return;
+  if (dbTimer) clearTimeout(dbTimer);
+  dbTimer = setTimeout(() => {
+    dbTimer = null;
+    startBackgroundDbSetup();
+  }, delayMs);
+}
+
 function warmRootThenRunDb(targetPort) {
   if (shuttingDown) return;
   // Give Next.js 100% CPU to compile the root route before spawning Prisma push/seed.
@@ -109,18 +118,18 @@ function warmRootThenRunDb(targetPort) {
       res.resume();
       res.on("end", () => {
         warmReq = null;
-        startBackgroundDbSetup();
+        scheduleBackgroundDbSetup(1500);
       });
     },
   );
   warmReq.on("error", () => {
     warmReq = null;
-    startBackgroundDbSetup();
+    scheduleBackgroundDbSetup(1500);
   });
   warmReq.on("timeout", () => {
     warmReq?.destroy();
     warmReq = null;
-    startBackgroundDbSetup();
+    scheduleBackgroundDbSetup(1500);
   });
 }
 

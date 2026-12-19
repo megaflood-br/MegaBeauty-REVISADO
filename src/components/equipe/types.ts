@@ -1,3 +1,36 @@
+import type {
+  AssistantBasis,
+  AssistantDiscountFrom,
+  CommissionValueType,
+} from "@/lib/commissions";
+
+export type TeamCatalogService = {
+  id: string;
+  name: string;
+  active: boolean;
+  commissionPct: number | null;
+};
+
+export type TeamCatalogProduct = {
+  id: string;
+  name: string;
+  active: boolean;
+  commissionPct: number | null;
+};
+
+export type ProfessionalCommissionRuleFormValue = {
+  id?: string;
+  itemType: "SERVICE" | "PRODUCT";
+  serviceId: string | null;
+  productId: string | null;
+  commissionType: CommissionValueType;
+  commissionValueCents: number;
+  assistantDiscountFrom: AssistantDiscountFrom;
+  assistantValueType: CommissionValueType;
+  assistantValueCents: number;
+  assistantBasis: AssistantBasis;
+};
+
 export type ProfessionalFormValue = {
   id: string;
   name: string;
@@ -30,4 +63,5 @@ export type ProfessionalFormValue = {
   sortOrder: number;
   user: { id: string; email: string; role: string; name: string } | null;
   serviceIds: string[];
+  commissionRules: ProfessionalCommissionRuleFormValue[];
 };

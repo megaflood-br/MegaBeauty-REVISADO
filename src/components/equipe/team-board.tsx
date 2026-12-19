@@ -6,14 +6,20 @@ import { Button } from "@/components/ui";
 import { ProfessionalDrawer } from "@/components/equipe/professional-drawer";
 import { cn, formatPhoneBR, initials } from "@/lib/utils";
 import { formatWorkDaysSummary } from "@/lib/work-days";
-import type { ProfessionalFormValue } from "@/components/equipe/types";
+import type {
+  ProfessionalFormValue,
+  TeamCatalogProduct,
+  TeamCatalogService,
+} from "@/components/equipe/types";
 
 export function TeamBoard({
   professionals,
   services,
+  products,
 }: {
   professionals: ProfessionalFormValue[];
-  services: { id: string; name: string }[];
+  services: TeamCatalogService[];
+  products: TeamCatalogProduct[];
 }) {
   const [tab, setTab] = useState<"ativos" | "inativos">("ativos");
   const [editing, setEditing] = useState<ProfessionalFormValue | null | undefined>(undefined);
@@ -119,6 +125,7 @@ export function TeamBoard({
           open
           professional={editing}
           services={services}
+          products={products}
           onClose={() => setEditing(undefined)}
         />
       ) : null}
