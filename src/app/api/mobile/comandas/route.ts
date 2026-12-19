@@ -7,6 +7,7 @@ import { comandaTotal } from "@/lib/comandas";
 import { calendarDate } from "@/lib/dates";
 import { loadPromoRules } from "@/lib/promo-load";
 import { applyCatalogPrice } from "@/lib/promotions";
+import { parseBRLToCents } from "@/lib/money";
 import { loadClientActivePackageBalances } from "@/lib/packages";
 import { matchAvailablePackageItem } from "@/lib/packages-shared";
 
@@ -30,6 +31,8 @@ export async function POST(request: Request) {
   const clientId = String(body.clientId ?? "").trim();
   const professionalId = String(body.professionalId ?? "").trim() || null;
   const serviceId = String(body.serviceId ?? "").trim() || null;
+  const rawServicePrice = body.servicePrice !== undefined && body.servicePrice !== null ? String(body.servicePrice).trim() : "";
+  const submittedServicePriceCents = rawServicePrice !== "" ? parseBRLToCents(rawServicePrice) : undefined;
 
   if (!clientId) {
     return NextResponse.json({ error: "Selecione uma cliente." }, { status: 400 });
@@ -70,7 +73,14 @@ export async function POST(request: Request) {
     if (service) {
       const balances = balancesMap[client.id] ?? [];
       const matched = matchAvailablePackageItem(balances, "SERVICE", service.id, 1, {});
-      const priced = applyCatalogPrice(promos, calendarDate(), "SERVICE", service.id, service.priceCents);
+      const priced = applyCatalogPrice(
+        promos,
+        calendarDate(),
+        "SERVICE",
+        service.id,
+        service.priceCents,
+        submittedServicePriceCents,
+      );
       initialItems.push({
         type: "SERVICE",
         serviceId: service.id,

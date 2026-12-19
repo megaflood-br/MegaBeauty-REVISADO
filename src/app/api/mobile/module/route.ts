@@ -114,6 +114,7 @@ export async function GET(request: Request) {
       return NextResponse.json({
         ok: true,
         module: "estoque",
+        canRemove: canAccess(access, "stock", "remove"),
         categories,
         products: products.map((p) => ({
           id: p.id,
@@ -158,6 +159,7 @@ export async function GET(request: Request) {
       return NextResponse.json({
         ok: true,
         module: "servicos",
+        canRemove: canAccess(access, "services", "remove"),
         categories,
         services: services.map((s) => ({
           id: s.id,

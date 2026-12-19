@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
+import { canAccess } from "@/lib/permissions";
 import { parseBRLToCents } from "@/lib/money";
 
 export async function upsertService(formData: FormData) {
@@ -123,4 +124,61 @@ export async function toggleServiceFavorite(id: string) {
   await prisma.service.update({ where: { id }, data: { favorite: !service.favorite } });
   revalidatePath("/servicos");
   return { ok: true };
+}
+
+export async function deleteService(id: string) {
+  const { session, access } = await requireTenant();
+  if (!canAccess(access, "services", "remove")) {
+    return { error: "Você não tem permissão para excluir serviços." };
+  }
+
+  const service = await prisma.service.findFirst({
+    where: { id, tenantId: session.tenantId },
+    select: { id: true, name: true },
+  });
+  if (!service) return { error: "Serviço não encontrado." };
+
+  const appointmentCount = await prisma.appointmentItem.count({
+    where: {
+      serviceId: service.id,
+      appointment: { tenantId: session.tenantId },
+    },
+  });
+  if (appointmentCount > 0) {
+    return {
+      error: `Este serviço possui ${appointmentCount} agendamento${appointmentCount === 1 ? "" : "s"} no histórico e não pode ser excluído. Para ocultá-lo da agenda, desative o serviço na aba Configurações.`,
+    };
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.comandaItem.updateMany({
+        where: { serviceId: service.id, comanda: { tenantId: session.tenantId } },
+        data: { serviceId: null },
+      });
+      await tx.package.updateMany({
+        where: { tenantId: session.tenantId, serviceId: service.id },
+        data: { serviceId: null },
+      });
+      await tx.marketingCampaign.updateMany({
+        where: { tenantId: session.tenantId, serviceId: service.id },
+        data: { serviceId: null },
+      });
+      await tx.salonMarketingPost.updateMany({
+        where: { tenantId: session.tenantId, serviceId: service.id },
+        data: { serviceId: null },
+      });
+      await tx.service.delete({ where: { id: service.id } });
+    });
+  } catch (err) {
+    console.error("deleteService", err);
+    return { error: "Não foi possível excluir o serviço. Tente desativá-lo ou tente novamente." };
+  }
+
+  revalidatePath("/servicos");
+  revalidatePath("/agenda");
+  revalidatePath("/comandas");
+  revalidatePath("/estoque");
+  revalidatePath("/app");
+  return { ok: true as const };
 }

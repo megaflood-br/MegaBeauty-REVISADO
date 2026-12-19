@@ -2,11 +2,12 @@
 
 import { useRef, useState, type InputHTMLAttributes } from "react";
 import { useRouter } from "next/navigation";
-import { ImageIcon, Info, X } from "lucide-react";
+import { ImageIcon, Info, Trash2, X } from "lucide-react";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui";
+import { useConfirm } from "@/components/confirm-dialog";
 import { SearchSelect } from "@/components/search-select";
 import { WebImagePicker } from "@/components/web-image-picker";
-import { saveProductCategory, upsertProduct } from "@/app/actions/inventory";
+import { deleteProduct, saveProductCategory, upsertProduct } from "@/app/actions/inventory";
 import { STOCK_UNITS } from "@/lib/constants";
 import { readProductPhoto } from "@/lib/product-photo";
 import { stockUnitLabel } from "@/lib/stock";
@@ -33,6 +34,7 @@ export function ProductDrawer({
   brands,
   services,
   enableWebImageSearch = true,
+  canRemove = true,
   onClose,
 }: {
   open: boolean;
@@ -41,13 +43,16 @@ export function ProductDrawer({
   brands: string[];
   services: { id: string; name: string }[];
   enableWebImageSearch?: boolean;
+  canRemove?: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("cadastro");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [imageUrl, setImageUrl] = useState(product?.imageUrl ?? "");
   const [userHasCustomImage, setUserHasCustomImage] = useState(Boolean(product?.imageUrl));
   const [name, setName] = useState(product?.name ?? "");
@@ -85,6 +90,31 @@ export function ProductDrawer({
       router.refresh();
     } finally {
       setPending(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!product) return;
+    const ok = await confirm({
+      title: `Excluir "${product.name}"?`,
+      description:
+        "O produto, seus lotes e movimentações de estoque serão removidos. Comandas antigas mantêm o histórico registrado.",
+      confirmLabel: "Excluir produto",
+      danger: true,
+    });
+    if (!ok) return;
+    setError(null);
+    setDeleting(true);
+    try {
+      const result = await deleteProduct(product.id);
+      if (result && "error" in result && result.error) {
+        setError(result.error);
+        return;
+      }
+      onClose();
+      router.refresh();
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -416,13 +446,29 @@ export function ProductDrawer({
               {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
             </div>
           </div>
-          <div className="flex justify-end gap-2 border-t border-line px-5 py-4">
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={pending}>
-              {pending ? "Salvando..." : "Salvar"}
-            </Button>
+          <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-4">
+            <div>
+              {product && canRemove ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={pending || deleting}
+                  onClick={() => void handleDelete()}
+                  className="text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                >
+                  <Trash2 size={15} />
+                  {deleting ? "Excluindo..." : "Excluir produto"}
+                </Button>
+              ) : null}
+            </div>
+            <div className="flex gap-2">
+              <Button type="button" variant="ghost" onClick={onClose}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={pending || deleting}>
+                {pending ? "Salvando..." : "Salvar"}
+              </Button>
+            </div>
           </div>
         </form>
       </aside>

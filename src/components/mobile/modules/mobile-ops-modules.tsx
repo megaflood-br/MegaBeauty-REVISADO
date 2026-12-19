@@ -11,13 +11,14 @@ import {
   Plus,
   Search,
   Star,
+  Trash2,
 } from "lucide-react";
 import type { MobileBootstrapPayload } from "@/lib/mobile-api-server";
 import { formatBRL } from "@/lib/money";
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, STOCK_UNITS } from "@/lib/constants";
 import { saveTransaction } from "@/app/actions/finance";
-import { moveStock, upsertProduct } from "@/app/actions/inventory";
-import { toggleService, toggleServiceFavorite, upsertService } from "@/app/actions/services";
+import { deleteProduct, moveStock, upsertProduct } from "@/app/actions/inventory";
+import { deleteService, toggleService, toggleServiceFavorite, upsertService } from "@/app/actions/services";
 import {
   cancelClientPackage,
   consumeClientPackageItemManual,
@@ -305,6 +306,7 @@ export function MobileFinanceModule({
  * 2. ESTOQUE NATIVO
  * ========================================================================== */
 export type MobileStockPayload = {
+  canRemove?: boolean;
   categories: { id: string; name: string }[];
   products: {
     id: string;
@@ -353,6 +355,7 @@ export function MobileStockModule({
   const [prodStock, setProdStock] = useState("1");
   const [prodUnit, setProdUnit] = useState("un");
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteProd, setConfirmDeleteProd] = useState(false);
 
   const products = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -410,6 +413,24 @@ export function MobileStockModule({
       setProdName("");
       setProdSale("");
       setProdCost("");
+      await onReload();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeleteProduct() {
+    if (!moveTarget) return;
+    setSaving(true);
+    try {
+      const res = await deleteProduct(moveTarget.id);
+      if (res && "error" in res && res.error) {
+        onToast(res.error);
+        return;
+      }
+      onToast("Produto excluído.");
+      setConfirmDeleteProd(false);
+      setMoveTarget(null);
       await onReload();
     } finally {
       setSaving(false);
@@ -480,6 +501,7 @@ export function MobileStockModule({
                     key={prod.id}
                     type="button"
                     onClick={() => {
+                      setConfirmDeleteProd(false);
                       setMoveType(isLow ? "IN" : "OUT");
                       setMoveTarget(prod);
                     }}
@@ -542,7 +564,10 @@ export function MobileStockModule({
 
       <MobileBottomSheet
         open={Boolean(moveTarget)}
-        onClose={() => setMoveTarget(null)}
+        onClose={() => {
+          setConfirmDeleteProd(false);
+          setMoveTarget(null);
+        }}
         title={moveTarget?.name ?? "Movimentar estoque"}
         subtitle={moveTarget ? `Atual: ${moveTarget.stock} ${moveTarget.unit}` : undefined}
       >
@@ -596,6 +621,46 @@ export function MobileStockModule({
           >
             {saving ? "Atualizando..." : "Confirmar movimentação"}
           </button>
+
+          {payload.canRemove !== false && moveTarget ? (
+            <div className="border-t border-line pt-3">
+              {confirmDeleteProd ? (
+                <div className="space-y-2 rounded-2xl border border-rose-200 bg-rose-50 p-3">
+                  <p className="text-xs font-semibold text-rose-800">
+                    Excluir &ldquo;{moveTarget.name}&rdquo; e seu histórico de estoque? Comandas antigas permanecem intactas.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => setConfirmDeleteProd(false)}
+                      className="h-10 rounded-xl border border-line bg-paper text-xs font-bold text-ink"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleDeleteProduct()}
+                      className="h-10 rounded-xl bg-rose-600 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      {saving ? "Excluindo..." : "Confirmar exclusão"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setConfirmDeleteProd(true)}
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-rose-50/70 text-xs font-bold text-rose-700"
+                >
+                  <Trash2 size={15} />
+                  Excluir cadastro do produto
+                </button>
+              )}
+            </div>
+          ) : null}
         </form>
       </MobileBottomSheet>
 
@@ -692,6 +757,7 @@ export function MobileStockModule({
  * 3. SERVIÇOS NATIVO
  * ========================================================================== */
 export type MobileServicesPayload = {
+  canRemove?: boolean;
   categories: { id: string; name: string }[];
   services: {
     id: string;
@@ -724,6 +790,7 @@ export function MobileServicesModule({
   const [durationMin, setDurationMin] = useState("45");
   const [categoryId, setCategoryId] = useState(payload.categories[0]?.id ?? "");
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteSrv, setConfirmDeleteSrv] = useState(false);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -734,6 +801,7 @@ export function MobileServicesModule({
   }, [payload.services, query]);
 
   function openNew() {
+    setConfirmDeleteSrv(false);
     setEditingId("");
     setName("");
     setPrice("");
@@ -743,6 +811,7 @@ export function MobileServicesModule({
   }
 
   function openEdit(srv: MobileServicesPayload["services"][number]) {
+    setConfirmDeleteSrv(false);
     setEditingId(srv.id);
     setName(srv.name);
     setPrice((srv.priceCents / 100).toFixed(2).replace(".", ","));
@@ -767,6 +836,24 @@ export function MobileServicesModule({
         return;
       }
       onToast(editingId ? "Serviço atualizado!" : "Serviço cadastrado!");
+      setEditOpen(false);
+      await onReload();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeleteService() {
+    if (!editingId) return;
+    setSaving(true);
+    try {
+      const res = await deleteService(editingId);
+      if (res && "error" in res && res.error) {
+        onToast(res.error);
+        return;
+      }
+      onToast("Serviço excluído.");
+      setConfirmDeleteSrv(false);
       setEditOpen(false);
       await onReload();
     } finally {
@@ -914,6 +1001,46 @@ export function MobileServicesModule({
           >
             {saving ? "Salvando..." : "Salvar serviço"}
           </button>
+
+          {editingId && payload.canRemove !== false ? (
+            <div className="border-t border-line pt-3">
+              {confirmDeleteSrv ? (
+                <div className="space-y-2 rounded-2xl border border-rose-200 bg-rose-50 p-3">
+                  <p className="text-xs font-semibold text-rose-800">
+                    Excluir &ldquo;{name}&rdquo; do catálogo? Comandas antigas mantêm o histórico registrado.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => setConfirmDeleteSrv(false)}
+                      className="h-10 rounded-xl border border-line bg-paper text-xs font-bold text-ink"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleDeleteService()}
+                      className="h-10 rounded-xl bg-rose-600 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      {saving ? "Excluindo..." : "Confirmar exclusão"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setConfirmDeleteSrv(true)}
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-rose-50/70 text-xs font-bold text-rose-700"
+                >
+                  <Trash2 size={15} />
+                  Excluir cadastro do serviço
+                </button>
+              )}
+            </div>
+          ) : null}
         </form>
       </MobileBottomSheet>
     </div>

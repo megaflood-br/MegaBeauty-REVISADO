@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
+import { canAccess } from "@/lib/permissions";
 import { nextStock } from "@/lib/stock";
 import { parseBRLToCents } from "@/lib/money";
 import { zonedDateTime } from "@/lib/dates";
@@ -320,4 +321,39 @@ export async function deleteProductCategory(formData: FormData) {
   await prisma.productCategory.delete({ where: { id } });
   revalidatePath("/estoque");
   return { ok: true };
+}
+
+export async function deleteProduct(id: string) {
+  const { session, access } = await requireTenant();
+  if (!canAccess(access, "stock", "remove")) {
+    return { error: "Você não tem permissão para excluir produtos." };
+  }
+
+  const product = await prisma.product.findFirst({
+    where: { id, tenantId: session.tenantId },
+    select: { id: true, name: true },
+  });
+  if (!product) return { error: "Produto não encontrado." };
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.comandaItem.updateMany({
+        where: { productId: product.id, comanda: { tenantId: session.tenantId } },
+        data: { productId: null },
+      });
+      await tx.stockMovement.deleteMany({
+        where: { tenantId: session.tenantId, productId: product.id },
+      });
+      await tx.product.delete({ where: { id: product.id } });
+    });
+  } catch (err) {
+    console.error("deleteProduct", err);
+    return { error: "Não foi possível excluir o produto. Tente desativá-lo ou tente novamente." };
+  }
+
+  revalidatePath("/estoque");
+  revalidatePath("/servicos");
+  revalidatePath("/comandas");
+  revalidatePath("/app");
+  return { ok: true as const };
 }

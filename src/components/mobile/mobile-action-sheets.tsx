@@ -295,7 +295,16 @@ function NewComandaSheet({
     data.user.professionalId || data.professionals[0]?.id || "",
   );
   const [serviceId, setServiceId] = useState(data.services[0]?.id ?? "");
+  const [servicePriceInput, setServicePriceInput] = useState(() =>
+    data.services[0] ? (data.services[0].priceCents / 100).toFixed(2).replace(".", ",") : "",
+  );
   const [saving, setSaving] = useState(false);
+
+  function handleSelectService(nextId: string) {
+    setServiceId(nextId);
+    const srv = data.services.find((s) => s.id === nextId);
+    setServicePriceInput(srv ? (srv.priceCents / 100).toFixed(2).replace(".", ",") : "");
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -312,6 +321,7 @@ function NewComandaSheet({
           clientId,
           professionalId: professionalId || null,
           serviceId: serviceId || null,
+          servicePrice: serviceId && servicePriceInput.trim() !== "" ? servicePriceInput.trim() : null,
         }),
       });
       const json = (await res.json()) as {
@@ -374,7 +384,7 @@ function NewComandaSheet({
           </label>
           <select
             value={serviceId}
-            onChange={(e) => setServiceId(e.target.value)}
+            onChange={(e) => handleSelectService(e.target.value)}
             className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
           >
             <option value="">Abrir sem item inicial</option>
@@ -385,6 +395,23 @@ function NewComandaSheet({
             ))}
           </select>
         </div>
+
+        {serviceId ? (
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-ink-soft">
+              Valor do serviço (R$)
+            </label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={servicePriceInput}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setServicePriceInput(e.target.value)}
+              placeholder="0,00"
+              className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm font-semibold tabular-nums text-ink"
+            />
+          </div>
+        ) : null}
 
         <button
           type="submit"

@@ -586,11 +586,11 @@ export function ComandaDrawer({
                             <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-ink-soft">
                               R$
                             </span>
-                            <Input
+                            <CurrencyCentsInput
                               className={`pl-8 ${isPackageLinked ? "bg-slate-50 text-ink-soft" : ""}`}
                               readOnly={isPackageLinked}
-                              value={centsToInput(item.priceCents)}
-                              onChange={(e) => updateItem(item.key, { priceCents: parseBRLToCents(e.target.value) })}
+                              valueCents={item.priceCents}
+                              onChangeCents={(nextCents) => updateItem(item.key, { priceCents: nextCents })}
                             />
                           </div>
                           <div className="grid grid-cols-[1fr_64px] gap-1">
@@ -695,6 +695,45 @@ export function ComandaDrawer({
         onInvoice={confirmInvoice}
       />
     </div>
+  );
+}
+
+function CurrencyCentsInput({
+  valueCents,
+  onChangeCents,
+  readOnly = false,
+  className,
+}: {
+  valueCents: number;
+  onChangeCents: (cents: number) => void;
+  readOnly?: boolean;
+  className?: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState("");
+
+  return (
+    <Input
+      inputMode="decimal"
+      className={className}
+      readOnly={readOnly}
+      value={focused ? draft : centsToInput(valueCents)}
+      onFocus={(e) => {
+        if (readOnly) return;
+        setDraft(centsToInput(valueCents));
+        setFocused(true);
+        e.currentTarget.select();
+      }}
+      onChange={(e) => {
+        if (readOnly) return;
+        const next = e.target.value.replace(/[^0-9.,]/g, "");
+        setDraft(next);
+        onChangeCents(parseBRLToCents(next));
+      }}
+      onBlur={() => {
+        setFocused(false);
+      }}
+    />
   );
 }
 

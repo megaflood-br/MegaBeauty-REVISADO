@@ -2,10 +2,11 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { CirclePlay, Plus, Star, Tag } from "lucide-react";
+import { CirclePlay, Plus, Star, Tag, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui";
+import { useConfirm } from "@/components/confirm-dialog";
 import { ServiceDrawer } from "@/components/servicos/service-drawer";
-import { toggleServiceFavorite } from "@/app/actions/services";
+import { deleteService, toggleServiceFavorite } from "@/app/actions/services";
 import { formatBRL } from "@/lib/money";
 import { minutesToLabel } from "@/lib/dates";
 import { cn, initials } from "@/lib/utils";
@@ -16,13 +17,16 @@ export function ServiceBoard({
   categories,
   products,
   enableWebImageSearch = true,
+  canRemove = true,
 }: {
   services: ServiceFormValue[];
   categories: { id: string; name: string }[];
   products: { id: string; name: string }[];
   enableWebImageSearch?: boolean;
+  canRemove?: boolean;
 }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [showActive, setShowActive] = useState(true);
   const [showInactive, setShowInactive] = useState(true);
   const [starred, setStarred] = useState(true);
@@ -30,6 +34,31 @@ export function ServiceBoard({
   const [categoryIds, setCategoryIds] = useState<string[]>(categories.map((c) => c.id));
   const [includeUncategorized, setIncludeUncategorized] = useState(true);
   const [editing, setEditing] = useState<ServiceFormValue | null | undefined>(undefined);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  async function handleDelete(service: ServiceFormValue) {
+    const ok = await confirm({
+      title: `Excluir "${service.name}"?`,
+      description:
+        "O serviço será removido do catálogo. Comandas antigas mantêm o histórico registrado.",
+      confirmLabel: "Excluir serviço",
+      danger: true,
+    });
+    if (!ok) return;
+    setActionError(null);
+    setDeletingId(service.id);
+    try {
+      const result = await deleteService(service.id);
+      if (result && "error" in result && result.error) {
+        setActionError(result.error);
+        return;
+      }
+      router.refresh();
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   const visible = useMemo(
     () =>
@@ -57,6 +86,12 @@ export function ServiceBoard({
           Novo serviço
         </Button>
       </div>
+
+      {actionError ? (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {actionError}
+        </div>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
         <aside className="rounded-2xl border border-line bg-white p-4">
@@ -93,7 +128,7 @@ export function ServiceBoard({
               </div>
               <ul>
                 {visible.map((s) => (
-                  <li key={s.id} className="flex items-center gap-2 border-b border-line last:border-0">
+                  <li key={s.id} className="flex items-center gap-1 border-b border-line last:border-0">
                     <button
                       type="button"
                       onClick={() => setEditing(s)}
@@ -124,17 +159,30 @@ export function ServiceBoard({
                         {formatBRL(s.priceCents)}
                       </div>
                     </button>
-                    <button
-                      type="button"
-                      className="mr-3 rounded-lg p-2 text-slate-400 hover:bg-sand"
-                      aria-label={s.favorite ? "Remover favorito" : "Favoritar"}
-                      onClick={async () => {
-                        await toggleServiceFavorite(s.id);
-                        router.refresh();
-                      }}
-                    >
-                      <Star size={16} className={cn(s.favorite ? "fill-amber-400 text-amber-400" : "")} />
-                    </button>
+                    <div className="mr-3 flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        className="rounded-lg p-2 text-slate-400 hover:bg-sand"
+                        aria-label={s.favorite ? "Remover favorito" : "Favoritar"}
+                        onClick={async () => {
+                          await toggleServiceFavorite(s.id);
+                          router.refresh();
+                        }}
+                      >
+                        <Star size={16} className={cn(s.favorite ? "fill-amber-400 text-amber-400" : "")} />
+                      </button>
+                      {canRemove ? (
+                        <button
+                          type="button"
+                          disabled={deletingId === s.id}
+                          className="rounded-lg p-2 text-ink-soft hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                          aria-label={`Excluir serviço ${s.name}`}
+                          onClick={() => void handleDelete(s)}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      ) : null}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -151,6 +199,7 @@ export function ServiceBoard({
           categories={categories}
           products={products}
           enableWebImageSearch={enableWebImageSearch}
+          canRemove={canRemove}
           onClose={() => setEditing(undefined)}
         />
       ) : null}

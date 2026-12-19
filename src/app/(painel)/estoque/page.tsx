@@ -1,11 +1,12 @@
 import { prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
+import { canAccess } from "@/lib/permissions";
 import { StockBoard } from "@/components/estoque/stock-board";
 import { loadSalonNotices } from "@/lib/salon-notices";
 import { loadPlatformModules } from "@/lib/platform-modules-server";
 
 export default async function EstoquePage() {
-  const { session, tenant } = await requireTenant();
+  const { session, tenant, access } = await requireTenant();
   const [modules, products, categories, services, lots, requests, professionals, notices] = await Promise.all([
     loadPlatformModules(),
     prisma.product.findMany({
@@ -46,6 +47,7 @@ export default async function EstoquePage() {
   return (
     <StockBoard
       enableWebImageSearch={modules.webImageSearch}
+      canRemove={canAccess(access, "stock", "remove")}
       restock={notices.restock}
       categories={categories.map((c) => ({ id: c.id, name: c.name, productCount: c._count.products }))}
       brands={brands}

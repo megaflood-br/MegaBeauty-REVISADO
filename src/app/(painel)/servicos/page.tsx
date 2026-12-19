@@ -1,10 +1,11 @@
 import { prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
+import { canAccess } from "@/lib/permissions";
 import { ServiceBoard } from "@/components/servicos/service-board";
 import { loadPlatformModules } from "@/lib/platform-modules-server";
 
 export default async function ServicosPage() {
-  const { session } = await requireTenant();
+  const { session, access } = await requireTenant();
   const [modules, services, categories, products] = await Promise.all([
     loadPlatformModules(),
     prisma.service.findMany({
@@ -23,6 +24,7 @@ export default async function ServicosPage() {
   return (
     <ServiceBoard
       enableWebImageSearch={modules.webImageSearch}
+      canRemove={canAccess(access, "services", "remove")}
       categories={categories.map((c) => ({ id: c.id, name: c.name }))}
       products={products}
       services={services.map((s) => ({

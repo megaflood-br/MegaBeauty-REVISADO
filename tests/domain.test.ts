@@ -1331,6 +1331,8 @@ describe("promoções", () => {
     expect(applyCatalogPrice([promo], "2026-10-24", "SERVICE", "corte", 8000, 8000).priceCents).toBe(6400);
     expect(applyCatalogPrice([promo], "2026-10-24", "SERVICE", "corte", 8000, 6400).promoName).toBe("Fim de semana do corte");
     expect(applyCatalogPrice([promo], "2026-10-24", "SERVICE", "corte", 8000, 7000).priceCents).toBe(7000);
+    expect(applyCatalogPrice([promo], "2026-10-24", "SERVICE", "corte", 8000, 0).priceCents).toBe(0);
+    expect(applyCatalogPrice([], "2026-10-24", "SERVICE", "corte", 8000, 12500).priceCents).toBe(12500);
     expect(weekdayHeat([10, 4, 2, 8, 9, 12, 3]).find((day) => day.id === 2)?.weak).toBe(true);
   });
 });

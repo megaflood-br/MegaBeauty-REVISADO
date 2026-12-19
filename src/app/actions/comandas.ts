@@ -45,6 +45,7 @@ async function nextNumber(tenantId: string) {
 
 function revalidateComandas() {
   revalidatePath("/comandas");
+  revalidatePath("/app");
   revalidatePath("/pacotes");
   revalidatePath("/agenda");
   revalidatePath("/dashboard");
@@ -172,7 +173,9 @@ export async function upsertComanda(formData: FormData) {
     if (!key) continue;
     const [kind, entityId] = key.split(":");
     const quantity = Number(String(qtys[i] ?? "1").replace(",", ".")) || 1;
-    const priceCents = parseBRLToCents(prices[i] ?? "0");
+    const rawPrice = (prices[i] ?? "").trim();
+    const hasSubmittedPrice = rawPrice !== "";
+    const priceCents = hasSubmittedPrice ? parseBRLToCents(rawPrice) : 0;
     const discountInput = discounts[i] ?? "0";
     const discountType = discountTypes[i] === "percent" ? "percent" : "money";
     const requestedPkgItemId = (itemPackageIds[i] ?? "").trim() || null;
@@ -221,7 +224,7 @@ export async function upsertComanda(formData: FormData) {
           "SERVICE",
           service.id,
           service.priceCents,
-          priceCents || undefined,
+          hasSubmittedPrice ? priceCents : undefined,
         );
         parsedItems.push({
           type: "SERVICE",
@@ -259,7 +262,7 @@ export async function upsertComanda(formData: FormData) {
           "PRODUCT",
           product.id,
           product.saleCents,
-          priceCents || undefined,
+          hasSubmittedPrice ? priceCents : undefined,
         );
         parsedItems.push({
           type: "PRODUCT",
@@ -373,7 +376,9 @@ export async function addComandaItem(formData: FormData) {
   const serviceId = String(formData.get("serviceId") ?? "") || null;
   const productId = String(formData.get("productId") ?? "") || null;
   const professionalId = String(formData.get("professionalId") ?? "") || null;
-  const quantity = Number(formData.get("quantity") ?? 1) || 1;
+  const quantity = Math.max(0.1, Number(String(formData.get("quantity") ?? "1").replace(",", ".")) || 1);
+  const rawPrice = String(formData.get("price") ?? "").trim();
+  const submittedPriceCents = rawPrice !== "" ? parseBRLToCents(rawPrice) : undefined;
 
   const comanda = await prisma.comanda.findFirst({
     where: { id: comandaId, tenantId: session.tenantId, status: "OPEN" },
@@ -401,7 +406,7 @@ export async function addComandaItem(formData: FormData) {
     });
     if (!service) return { error: "Selecione um serviço." };
     const matched = matchAvailablePackageItem(clientBalances, "SERVICE", service.id, quantity, allocatedByPkgItem);
-    const priced = applyCatalogPrice(promos, onDate, "SERVICE", service.id, service.priceCents);
+    const priced = applyCatalogPrice(promos, onDate, "SERVICE", service.id, service.priceCents, submittedPriceCents);
     await prisma.comandaItem.create({
       data: {
         comandaId,
@@ -421,7 +426,7 @@ export async function addComandaItem(formData: FormData) {
     });
     if (!product) return { error: "Selecione um produto." };
     const matched = matchAvailablePackageItem(clientBalances, "PRODUCT", product.id, quantity, allocatedByPkgItem);
-    const priced = applyCatalogPrice(promos, onDate, "PRODUCT", product.id, product.saleCents);
+    const priced = applyCatalogPrice(promos, onDate, "PRODUCT", product.id, product.saleCents, submittedPriceCents);
     await prisma.comandaItem.create({
       data: {
         comandaId,
@@ -437,7 +442,43 @@ export async function addComandaItem(formData: FormData) {
 
   revalidatePath(`/comandas/${comandaId}`);
   revalidatePath("/comandas");
+  revalidatePath("/app");
   return { ok: true };
+}
+
+export async function updateComandaItemPrice(itemId: string, price: string) {
+  const { session, access } = await requireTenant();
+  if (!canAccess(access, "comandas", "edit")) return { error: "Sem permissão para alterar comanda." };
+  const cleanId = String(itemId ?? "").trim();
+  const rawPrice = String(price ?? "").trim();
+  if (!cleanId) return { error: "Item inválido." };
+  if (!rawPrice) return { error: "Informe um valor válido." };
+
+  const item = await prisma.comandaItem.findFirst({
+    where: { id: cleanId, comanda: { tenantId: session.tenantId, status: "OPEN" } },
+  });
+  if (!item) return { error: "Item não encontrado ou comanda já fechada." };
+  if (item.clientPackageItemId) {
+    return { error: "Itens vinculados a pacote ficam em R$ 0,00." };
+  }
+
+  const nextPriceCents = parseBRLToCents(rawPrice);
+  const nextGross = Math.round(item.quantity * nextPriceCents);
+  const nextDiscountCents = Math.min(item.discountCents, Math.max(0, nextGross));
+
+  await prisma.comandaItem.update({
+    where: { id: item.id },
+    data: {
+      priceCents: nextPriceCents,
+      discountCents: nextDiscountCents,
+    },
+  });
+
+  revalidatePath(`/comandas/${item.comandaId}`);
+  revalidatePath("/comandas");
+  revalidatePath("/app");
+  revalidatePath("/dashboard");
+  return { ok: true as const, priceCents: nextPriceCents };
 }
 
 export async function removeComandaItem(itemId: string) {
@@ -450,6 +491,7 @@ export async function removeComandaItem(itemId: string) {
   await prisma.comandaItem.delete({ where: { id: item.id } });
   revalidatePath(`/comandas/${item.comandaId}`);
   revalidatePath("/comandas");
+  revalidatePath("/app");
   return { ok: true };
 }
 

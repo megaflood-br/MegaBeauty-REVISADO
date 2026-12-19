@@ -3,8 +3,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
 import { Badge, Button, Card, Field, Input, Select } from "@/components/ui";
-import { SearchSelect } from "@/components/search-select";
-import { addComandaItem, closeComanda, removeComandaItemForm } from "@/app/actions/comandas";
+import { closeComanda, removeComandaItemForm } from "@/app/actions/comandas";
 import { ConfirmDeleteButton } from "@/components/confirm-delete-button";
 import { emitComandaInvoice } from "@/app/actions/fiscal";
 import { displayPhoneBR, formAction } from "@/lib/utils";
@@ -19,6 +18,7 @@ import { financeMethodLabel } from "@/lib/finance";
 import { canAccess, canReopenComandas, shouldHidePhones } from "@/lib/permissions";
 import { loadClientActivePackageBalances } from "@/lib/packages";
 import { ReopenComandaButton } from "@/components/comandas/reopen-comanda-button";
+import { ComandaAddItemCards, ComandaItemPriceCell } from "@/components/comandas/comanda-detail-controls";
 import { Package, Trash2 } from "lucide-react";
 
 export default async function ComandaPage({ params }: { params: Promise<{ id: string }> }) {
@@ -129,7 +129,15 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
                 <td>{item.type === "SERVICE" ? "Serviço" : "Produto"}</td>
                 <td>{item.professional?.name ?? "—"}</td>
                 <td>{item.quantity}</td>
-                <td>{formatBRL(itemLineTotal(item))}</td>
+                <td>
+                  <ComandaItemPriceCell
+                    itemId={item.id}
+                    priceCents={item.priceCents}
+                    lineTotalCents={itemLineTotal(item)}
+                    quantity={item.quantity}
+                    editable={open && canEdit && !item.clientPackageItem}
+                  />
+                </td>
                 <td>
                   {open && canEdit ? (
                     <ConfirmDeleteButton
@@ -154,59 +162,25 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
       </Card>
 
       {open && canEdit ? (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Card>
-            <h2 className="font-display text-xl">Adicionar serviço</h2>
-            <form action={formAction(addComandaItem)} className="mt-3 grid gap-3">
-              <input type="hidden" name="comandaId" value={comanda.id} />
-              <input type="hidden" name="type" value="SERVICE" />
-              <Field label="Serviço">
-                <SearchSelect
-                  name="serviceId"
-                  required
-                  placeholder="Buscar serviço..."
-                  options={pricedServices.map((s) => ({
-                    value: s.id,
-                    label: s.name,
-                    hint: s.promoPriceCents != null ? `${formatBRL(s.promoPriceCents)} na ${s.promoName}` : formatBRL(s.priceCents),
-                  }))}
-                />
-              </Field>
-              <Field label="Profissional">
-                <SearchSelect
-                  name="professionalId"
-                  placeholder="Buscar profissional..."
-                  defaultValue={comanda.professionalId ?? ""}
-                  options={professionals.map((p) => ({ value: p.id, label: p.name }))}
-                />
-              </Field>
-              <Button>Incluir serviço</Button>
-            </form>
-          </Card>
-          <Card>
-            <h2 className="font-display text-xl">Adicionar produto</h2>
-            <form action={formAction(addComandaItem)} className="mt-3 grid gap-3">
-              <input type="hidden" name="comandaId" value={comanda.id} />
-              <input type="hidden" name="type" value="PRODUCT" />
-              <Field label="Produto">
-                <SearchSelect
-                  name="productId"
-                  required
-                  placeholder="Buscar produto..."
-                  options={pricedProducts.map((p) => ({
-                    value: p.id,
-                    label: p.name,
-                    hint: p.promoPriceCents != null ? `${formatBRL(p.promoPriceCents)} na ${p.promoName}` : formatBRL(p.priceCents),
-                  }))}
-                />
-              </Field>
-              <Field label="Quantidade">
-                <Input name="quantity" type="number" min={1} defaultValue={1} />
-              </Field>
-              <Button>Incluir produto</Button>
-            </form>
-          </Card>
-        </div>
+        <ComandaAddItemCards
+          comandaId={comanda.id}
+          defaultProfessionalId={comanda.professionalId ?? ""}
+          services={pricedServices.map((s) => ({
+            id: s.id,
+            name: s.name,
+            priceCents: s.priceCents,
+            promoPriceCents: s.promoPriceCents,
+            promoName: s.promoName,
+          }))}
+          products={pricedProducts.map((p) => ({
+            id: p.id,
+            name: p.name,
+            priceCents: p.priceCents,
+            promoPriceCents: p.promoPriceCents,
+            promoName: p.promoName,
+          }))}
+          professionals={professionals.map((p) => ({ id: p.id, name: p.name }))}
+        />
       ) : null}
 
       <Card>

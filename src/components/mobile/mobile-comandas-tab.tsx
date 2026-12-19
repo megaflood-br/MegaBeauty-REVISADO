@@ -2,19 +2,31 @@
 
 import { useMemo, useState } from "react";
 import {
+  Check,
   CheckCircle2,
   CreditCard,
   Package,
+  Pencil,
   Plus,
   Receipt,
   Scissors,
   Trash2,
+  X,
 } from "lucide-react";
 import type { MobileBootstrapPayload, MobileComandaItem } from "@/lib/mobile-api-server";
 import { formatBRL, parseBRLToCents } from "@/lib/money";
 import { PAYMENT_LABEL, type PaymentMethod } from "@/lib/constants";
-import { addComandaItem, closeComanda, removeComandaItem } from "@/app/actions/comandas";
+import {
+  addComandaItem,
+  closeComanda,
+  removeComandaItem,
+  updateComandaItemPrice,
+} from "@/app/actions/comandas";
 import { MobileBottomSheet } from "@/components/mobile/mobile-sheet";
+
+function centsToInput(cents: number) {
+  return (Math.max(0, cents) / 100).toFixed(2).replace(".", ",");
+}
 
 type ComandaFilter = "OPEN" | "CLOSED" | "ALL";
 
@@ -202,6 +214,11 @@ function ComandaCheckoutSheet({
   const [selectedProfId, setSelectedProfId] = useState(
     comanda.professionalId || data.professionals[0]?.id || "",
   );
+  const [addPriceInput, setAddPriceInput] = useState(() =>
+    data.services[0] ? centsToInput(data.services[0].priceCents) : "",
+  );
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editingPriceDraft, setEditingPriceDraft] = useState("");
   const [discountInput, setDiscountInput] = useState(
     comanda.discountCents > 0 ? (comanda.discountCents / 100).toFixed(2).replace(".", ",") : "",
   );
@@ -212,6 +229,31 @@ function ComandaCheckoutSheet({
     return "code:PIX";
   });
   const [busy, setBusy] = useState<string | null>(null);
+
+  function syncAddPrice(kind: "SERVICE" | "PRODUCT", serviceId: string, productId: string) {
+    if (kind === "SERVICE") {
+      const srv = data.services.find((s) => s.id === serviceId);
+      setAddPriceInput(srv ? centsToInput(srv.priceCents) : "");
+    } else {
+      const prod = data.products.find((p) => p.id === productId);
+      setAddPriceInput(prod ? centsToInput(prod.saleCents) : "");
+    }
+  }
+
+  function handleSelectAddKind(nextKind: "SERVICE" | "PRODUCT") {
+    setAddKind(nextKind);
+    syncAddPrice(nextKind, selectedServiceId, selectedProductId);
+  }
+
+  function handleSelectService(nextId: string) {
+    setSelectedServiceId(nextId);
+    syncAddPrice("SERVICE", nextId, selectedProductId);
+  }
+
+  function handleSelectProduct(nextId: string) {
+    setSelectedProductId(nextId);
+    syncAddPrice("PRODUCT", selectedServiceId, nextId);
+  }
 
   const previewDiscountCents = parseBRLToCents(discountInput || "0");
   const itemsTotal = comanda.items.reduce(
@@ -253,12 +295,31 @@ function ComandaCheckoutSheet({
       } else {
         fd.set("productId", selectedProductId);
       }
+      if (addPriceInput.trim() !== "") {
+        fd.set("price", addPriceInput.trim());
+      }
       const res = await addComandaItem(fd);
       if (res && "error" in res && res.error) {
         onToast(res.error);
         return;
       }
       onToast("Item adicionado à comanda.");
+      await onRefresh();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleSaveItemPrice(itemId: string) {
+    setBusy(`EDIT:${itemId}`);
+    try {
+      const res = await updateComandaItemPrice(itemId, editingPriceDraft);
+      if (res && "error" in res && res.error) {
+        onToast(res.error);
+        return;
+      }
+      setEditingItemId(null);
+      onToast("Preço atualizado.");
       await onRefresh();
     } finally {
       setBusy(null);
@@ -311,48 +372,123 @@ function ComandaCheckoutSheet({
       <div className="space-y-4">
         {/* Items list */}
         <div className="space-y-2">
-          <div className="text-xs font-bold uppercase tracking-wide text-ink-soft">
-            Itens ({comanda.items.length})
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-bold uppercase tracking-wide text-ink-soft">
+              Itens ({comanda.items.length})
+            </div>
+            {isOpen && data.permissions.comandasEdit && comanda.items.length > 0 ? (
+              <span className="text-[11px] text-ink-soft">Toque no valor para editar</span>
+            ) : null}
           </div>
           {comanda.items.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-line p-4 text-center text-xs text-ink-soft">
               Nenhum serviço ou produto lançado nesta comanda.
             </div>
           ) : (
-            comanda.items.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-sand/45 px-3.5 py-2.5"
-              >
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-semibold text-ink">
-                    {item.quantity > 1 ? `${item.quantity}x ` : ""}
-                    {item.description}
+            comanda.items.map((item) => {
+              const isEditingThis = editingItemId === item.id;
+              const lineTotalCents = Math.max(
+                0,
+                Math.round(item.quantity * item.priceCents) - item.discountCents,
+              );
+              return (
+                <div
+                  key={item.id}
+                  className="flex flex-col gap-2 rounded-2xl border border-line bg-sand/45 px-3.5 py-2.5"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-ink">
+                        {item.quantity > 1 ? `${item.quantity}x ` : ""}
+                        {item.description}
+                      </div>
+                      <div className="text-[11px] text-ink-soft">
+                        {item.type === "PRODUCT" ? "Produto" : item.professionalName || "Serviço"}
+                        {item.quantity > 1 ? ` · Unit. ${formatBRL(item.priceCents)}` : ""}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {isOpen && data.permissions.comandasEdit ? (
+                        <button
+                          type="button"
+                          disabled={busy !== null}
+                          onClick={() => {
+                            setEditingItemId(item.id);
+                            setEditingPriceDraft(centsToInput(item.priceCents));
+                          }}
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-line bg-paper px-2.5 py-1 text-sm font-bold tabular-nums text-ink transition active:scale-95"
+                          title="Editar valor"
+                        >
+                          <span>{formatBRL(lineTotalCents)}</span>
+                          <Pencil size={12} className="text-wine" />
+                        </button>
+                      ) : (
+                        <span className="text-sm font-bold tabular-nums text-ink">
+                          {formatBRL(lineTotalCents)}
+                        </span>
+                      )}
+                      {isOpen && data.permissions.comandasEdit ? (
+                        <button
+                          type="button"
+                          disabled={busy !== null}
+                          onClick={() => void handleRemoveItem(item.id)}
+                          aria-label="Remover item"
+                          className="flex h-9 w-9 items-center justify-center rounded-xl text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-ink-soft">
-                    {item.type === "PRODUCT" ? "Produto" : item.professionalName || "Serviço"}
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className="text-sm font-bold tabular-nums text-ink">
-                    {formatBRL(
-                      Math.max(0, Math.round(item.quantity * item.priceCents) - item.discountCents),
-                    )}
-                  </span>
-                  {isOpen && data.permissions.comandasEdit ? (
-                    <button
-                      type="button"
-                      disabled={busy !== null}
-                      onClick={() => void handleRemoveItem(item.id)}
-                      aria-label="Remover item"
-                      className="flex h-9 w-9 items-center justify-center rounded-xl text-rose-600 hover:bg-rose-50"
-                    >
-                      <Trash2 size={15} />
-                    </button>
+
+                  {isEditingThis ? (
+                    <div className="flex items-center gap-2 border-t border-line/70 pt-2">
+                      <div className="relative flex-1">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-ink-soft">
+                          R$
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          autoFocus
+                          value={editingPriceDraft}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onChange={(e) => setEditingPriceDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void handleSaveItemPrice(item.id);
+                            } else if (e.key === "Escape") {
+                              setEditingItemId(null);
+                            }
+                          }}
+                          aria-label={`Novo valor unitário de ${item.description}`}
+                          className="h-10 w-full rounded-xl border border-wine/40 bg-paper pl-9 pr-3 text-right text-sm font-bold tabular-nums text-ink"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => void handleSaveItemPrice(item.id)}
+                        aria-label="Salvar novo preço"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-wine text-white active:scale-95 disabled:opacity-50"
+                      >
+                        <Check size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => setEditingItemId(null)}
+                        aria-label="Cancelar edição de preço"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-paper text-ink-soft active:scale-95"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
                   ) : null}
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
 
@@ -362,7 +498,7 @@ function ComandaCheckoutSheet({
             <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-sand p-1">
               <button
                 type="button"
-                onClick={() => setAddKind("SERVICE")}
+                onClick={() => handleSelectAddKind("SERVICE")}
                 className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg text-xs font-bold ${
                   addKind === "SERVICE" ? "bg-paper text-ink shadow-xs" : "text-ink-soft"
                 }`}
@@ -372,7 +508,7 @@ function ComandaCheckoutSheet({
               </button>
               <button
                 type="button"
-                onClick={() => setAddKind("PRODUCT")}
+                onClick={() => handleSelectAddKind("PRODUCT")}
                 className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg text-xs font-bold ${
                   addKind === "PRODUCT" ? "bg-paper text-ink shadow-xs" : "text-ink-soft"
                 }`}
@@ -386,7 +522,7 @@ function ComandaCheckoutSheet({
               <div className="space-y-2">
                 <select
                   value={selectedServiceId}
-                  onChange={(e) => setSelectedServiceId(e.target.value)}
+                  onChange={(e) => handleSelectService(e.target.value)}
                   className="h-12 w-full rounded-xl border border-line bg-paper px-3 text-sm text-ink"
                 >
                   {data.services.map((srv) => (
@@ -412,7 +548,7 @@ function ComandaCheckoutSheet({
             ) : (
               <select
                 value={selectedProductId}
-                onChange={(e) => setSelectedProductId(e.target.value)}
+                onChange={(e) => handleSelectProduct(e.target.value)}
                 className="h-12 w-full rounded-xl border border-line bg-paper px-3 text-sm text-ink"
               >
                 {data.products.map((prod) => (
@@ -422,6 +558,22 @@ function ComandaCheckoutSheet({
                 ))}
               </select>
             )}
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-sand/40 px-3 py-2">
+              <label className="text-xs font-semibold text-ink-soft" htmlFor="mobile-add-price">
+                Valor na hora (R$)
+              </label>
+              <input
+                id="mobile-add-price"
+                type="text"
+                inputMode="decimal"
+                placeholder="0,00"
+                value={addPriceInput}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => setAddPriceInput(e.target.value)}
+                className="h-9 w-28 rounded-lg border border-line bg-paper px-2.5 text-right text-sm font-bold tabular-nums text-ink"
+              />
+            </div>
 
             <button
               type="button"

@@ -2,11 +2,12 @@
 
 import { useRef, useState, type InputHTMLAttributes } from "react";
 import { useRouter } from "next/navigation";
-import { ImageIcon, Info, X } from "lucide-react";
+import { ImageIcon, Info, Trash2, X } from "lucide-react";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui";
+import { useConfirm } from "@/components/confirm-dialog";
 import { SearchSelect } from "@/components/search-select";
 import { WebImagePicker } from "@/components/web-image-picker";
-import { upsertService } from "@/app/actions/services";
+import { deleteService, upsertService } from "@/app/actions/services";
 import { DURATION_OPTIONS } from "@/lib/constants";
 import { minutesToLabel } from "@/lib/dates";
 import { readProductPhoto } from "@/lib/product-photo";
@@ -35,6 +36,7 @@ export function ServiceDrawer({
   categories,
   products,
   enableWebImageSearch = true,
+  canRemove = true,
   onClose,
 }: {
   open: boolean;
@@ -42,13 +44,16 @@ export function ServiceDrawer({
   categories: { id: string; name: string }[];
   products: { id: string; name: string }[];
   enableWebImageSearch?: boolean;
+  canRemove?: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("cadastro");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [imageUrl, setImageUrl] = useState(service?.imageUrl ?? "");
   const [userHasCustomImage, setUserHasCustomImage] = useState(Boolean(service?.imageUrl));
   const [color, setColor] = useState(service?.color ?? "#6366F1");
@@ -84,6 +89,31 @@ export function ServiceDrawer({
       router.refresh();
     } finally {
       setPending(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!service) return;
+    const ok = await confirm({
+      title: `Excluir "${service.name}"?`,
+      description:
+        "O serviço será removido do catálogo. Comandas antigas mantêm o histórico registrado.",
+      confirmLabel: "Excluir serviço",
+      danger: true,
+    });
+    if (!ok) return;
+    setError(null);
+    setDeleting(true);
+    try {
+      const result = await deleteService(service.id);
+      if (result && "error" in result && result.error) {
+        setError(result.error);
+        return;
+      }
+      onClose();
+      router.refresh();
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -348,13 +378,29 @@ export function ServiceDrawer({
               {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
             </div>
           </div>
-          <div className="flex justify-end gap-2 border-t border-line px-5 py-4">
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={pending}>
-              {pending ? "Salvando..." : "Salvar"}
-            </Button>
+          <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-4">
+            <div>
+              {service && canRemove ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={pending || deleting}
+                  onClick={() => void handleDelete()}
+                  className="text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                >
+                  <Trash2 size={15} />
+                  {deleting ? "Excluindo..." : "Excluir serviço"}
+                </Button>
+              ) : null}
+            </div>
+            <div className="flex gap-2">
+              <Button type="button" variant="ghost" onClick={onClose}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={pending || deleting}>
+                {pending ? "Salvando..." : "Salvar"}
+              </Button>
+            </div>
           </div>
         </form>
       </aside>

@@ -101,8 +101,8 @@ export function applyCatalogPrice(
   submittedCents?: number,
 ) {
   const match = bestPromotion(promos, dateStr, type, itemId, listCents);
-  if (submittedCents && submittedCents !== listCents && submittedCents !== match?.priceCents) {
-    return { priceCents: submittedCents, promotionId: null };
+  if (submittedCents !== undefined && submittedCents !== listCents && submittedCents !== match?.priceCents) {
+    return { priceCents: Math.max(0, submittedCents), promotionId: null };
   }
   if (!match) return { priceCents: listCents, promotionId: null };
   return { priceCents: match.priceCents, promotionId: match.promo.id, promoName: match.promo.name };

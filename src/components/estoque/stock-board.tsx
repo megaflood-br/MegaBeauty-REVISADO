@@ -7,7 +7,14 @@ import { Button, Field, Input, Select } from "@/components/ui";
 import { SearchSelect } from "@/components/search-select";
 import { ProductDrawer } from "@/components/estoque/product-drawer";
 import { ProductCategoryDrawer } from "@/components/estoque/category-drawer";
-import { createProductLot, createProductRequest, deleteProductCategory, moveStock, reviewProductRequest } from "@/app/actions/inventory";
+import {
+  createProductLot,
+  createProductRequest,
+  deleteProduct,
+  deleteProductCategory,
+  moveStock,
+  reviewProductRequest,
+} from "@/app/actions/inventory";
 import { useConfirm } from "@/components/confirm-dialog";
 import { REQUEST_STATUS_LABEL } from "@/lib/constants";
 import { formatBRL } from "@/lib/money";
@@ -30,6 +37,7 @@ export function StockBoard({
   professionals,
   restock = [],
   enableWebImageSearch = true,
+  canRemove = true,
 }: {
   products: ProductFormValue[];
   categories: ProductCategoryRow[];
@@ -40,6 +48,7 @@ export function StockBoard({
   professionals: { id: string; name: string }[];
   restock?: LowStockAlertItem[];
   enableWebImageSearch?: boolean;
+  canRemove?: boolean;
 }) {
   const router = useRouter();
   const confirm = useConfirm();
@@ -47,8 +56,33 @@ export function StockBoard({
   const [editing, setEditing] = useState<ProductFormValue | null | undefined>(undefined);
   const [categoryEdit, setCategoryEdit] = useState<ProductCategoryRow | null | undefined>(undefined);
   const [extra, setExtra] = useState<ExtraDrawer>(null);
+  const [productError, setProductError] = useState<string | null>(null);
+  const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const pendingCount = requests.filter((r) => r.status === "PENDING").length;
+
+  async function handleDeleteProduct(product: ProductFormValue) {
+    const ok = await confirm({
+      title: `Excluir "${product.name}"?`,
+      description:
+        "O produto, seus lotes e movimentações de estoque serão removidos. Comandas antigas mantêm o histórico registrado.",
+      confirmLabel: "Excluir produto",
+      danger: true,
+    });
+    if (!ok) return;
+    setProductError(null);
+    setDeletingProductId(product.id);
+    try {
+      const result = await deleteProduct(product.id);
+      if (result && "error" in result && result.error) {
+        setProductError(result.error);
+        return;
+      }
+      router.refresh();
+    } finally {
+      setDeletingProductId(null);
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -110,7 +144,14 @@ export function StockBoard({
       </div>
 
       {tab === "produtos" ? (
-        <ProductTable products={products} onEdit={setEditing} />
+        <ProductTable
+          products={products}
+          error={productError}
+          canRemove={canRemove}
+          deletingId={deletingProductId}
+          onEdit={setEditing}
+          onDelete={handleDeleteProduct}
+        />
       ) : null}
       {tab === "categorias" ? (
         <CategoriesTable
@@ -161,6 +202,7 @@ export function StockBoard({
           brands={brands}
           services={services}
           enableWebImageSearch={enableWebImageSearch}
+          canRemove={canRemove}
           onClose={() => setEditing(undefined)}
         />
       ) : null}
@@ -254,30 +296,42 @@ export function StockBoard({
 
 function ProductTable({
   products,
+  error,
+  canRemove,
+  deletingId,
   onEdit,
+  onDelete,
 }: {
   products: ProductFormValue[];
+  error: string | null;
+  canRemove: boolean;
+  deletingId: string | null;
   onEdit: (product: ProductFormValue) => void;
+  onDelete: (product: ProductFormValue) => void;
 }) {
   const rows = useMemo(() => products, [products]);
   return (
     <div className="overflow-x-auto rounded-2xl border border-line bg-white">
+      {error ? <p className="border-b border-line bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p> : null}
       {rows.length === 0 ? (
         <p className="px-4 py-12 text-center text-sm text-ink-soft">Nenhum produto cadastrado.</p>
       ) : (
         <div className="min-w-[640px]">
-          <div className="grid grid-cols-[1fr_160px_120px] items-center gap-2 border-b border-line px-4 py-2.5 text-sm font-medium text-ink-soft">
-            <span className="pl-12">Nome</span>
-            <span>Marca</span>
-            <span className="text-right">Estoque</span>
+          <div className="flex items-center border-b border-line px-4 py-2.5 text-sm font-medium text-ink-soft">
+            <div className="grid flex-1 grid-cols-[1fr_160px_120px] items-center gap-2">
+              <span className="pl-12">Nome</span>
+              <span>Marca</span>
+              <span className="text-right">Estoque</span>
+            </div>
+            {canRemove ? <span className="w-10 shrink-0" /> : null}
           </div>
           <ul>
             {rows.map((p) => (
-              <li key={p.id}>
+              <li key={p.id} className="flex items-center border-b border-line last:border-0">
                 <button
                   type="button"
                   onClick={() => onEdit(p)}
-                  className="grid w-full grid-cols-[1fr_160px_120px] items-center gap-2 px-4 py-3 text-left hover:bg-slate-50"
+                  className="grid min-w-0 flex-1 grid-cols-[1fr_160px_120px] items-center gap-2 px-4 py-3 text-left hover:bg-slate-50"
                 >
                   <span className="flex min-w-0 items-center gap-3">
                     <span
@@ -312,6 +366,19 @@ function ProductTable({
                     ) : null}
                   </span>
                 </button>
+                {canRemove ? (
+                  <div className="pr-3">
+                    <button
+                      type="button"
+                      disabled={deletingId === p.id}
+                      className="rounded-lg p-2 text-ink-soft hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                      aria-label={`Excluir produto ${p.name}`}
+                      onClick={() => onDelete(p)}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>
