@@ -48,13 +48,15 @@ const NAV_HREFS = [
 
 export default async function PainelLayout({ children }: { children: React.ReactNode }) {
   const { session, tenant, access } = await requireTenant();
-  const [catalog, notices, moduleState, headerList] = await Promise.all([
+  const [catalog, moduleState, headerList] = await Promise.all([
     listPlatformPlans(),
-    loadSalonNotices(session.tenantId, tenant.city),
     loadEffectiveSalonModulesDetailed(tenant.plan),
     headers(),
   ]);
   const modules = moduleState.effective;
+  const notices = await loadSalonNotices(session.tenantId, tenant.city, {
+    includeSuppliers: modules.suppliers,
+  });
   const currentPlanName = planLabel(tenant.plan, catalog);
   const onboarding = modules.onboardingTours
     ? await loadOnboardingState(session, tenant, access)

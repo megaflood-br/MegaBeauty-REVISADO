@@ -44,9 +44,11 @@ export function SalonCityHint({ city }: { city: string | null | undefined }) {
 export function LowStockAlert({
   items,
   always = false,
+  showSuppliers = true,
 }: {
   items: LowStockAlertItem[];
   always?: boolean;
+  showSuppliers?: boolean;
 }) {
   if (!items.length && !always) return null;
   return (
@@ -65,27 +67,31 @@ export function LowStockAlert({
                   {" "}
                   · {formatStockQty(item.stock, item.unit)} (mín. {formatStockQty(item.minStock, item.unit)})
                 </span>
-                {item.supplierName ? (
-                  <span className="block text-xs text-amber-900/80">
-                    {item.supplierName} tem no catálogo
-                    {item.supplierPriceCents != null ? ` por ${formatBRL(item.supplierPriceCents)}` : ""}
-                  </span>
-                ) : (
-                  <span className="block text-xs text-amber-900/80">Nenhum fornecedor da sua região com este item agora.</span>
-                )}
+                {showSuppliers ? (
+                  item.supplierName ? (
+                    <span className="block text-xs text-amber-900/80">
+                      {item.supplierName} tem no catálogo
+                      {item.supplierPriceCents != null ? ` por ${formatBRL(item.supplierPriceCents)}` : ""}
+                    </span>
+                  ) : (
+                    <span className="block text-xs text-amber-900/80">Nenhum fornecedor da sua região com este item agora.</span>
+                  )
+                ) : null}
               </span>
-              {item.supplierName ? (
-                <Link
-                  href={`/fornecedores?q=${encodeURIComponent(item.query)}`}
-                  className="rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-medium text-white"
-                >
-                  Pedir do fornecedor
-                </Link>
-              ) : (
-                <Link href="/fornecedores" className="text-xs font-medium text-amber-950 underline">
-                  Ver fornecedores
-                </Link>
-              )}
+              {showSuppliers ? (
+                item.supplierName ? (
+                  <Link
+                    href={`/fornecedores?q=${encodeURIComponent(item.query)}`}
+                    className="rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-medium text-white"
+                  >
+                    Pedir do fornecedor
+                  </Link>
+                ) : (
+                  <Link href="/fornecedores" className="text-xs font-medium text-amber-950 underline">
+                    Ver fornecedores
+                  </Link>
+                )
+              ) : null}
             </li>
           ))}
         </ul>

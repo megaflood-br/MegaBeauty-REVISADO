@@ -3,12 +3,12 @@ import { requireTenant } from "@/lib/tenant";
 import { canAccess } from "@/lib/permissions";
 import { StockBoard } from "@/components/estoque/stock-board";
 import { loadSalonNotices } from "@/lib/salon-notices";
-import { loadPlatformModules } from "@/lib/platform-modules-server";
+import { loadEffectiveSalonModules } from "@/lib/platform-modules-server";
 
 export default async function EstoquePage() {
   const { session, tenant, access } = await requireTenant();
-  const [modules, products, categories, services, lots, requests, professionals, notices] = await Promise.all([
-    loadPlatformModules(),
+  const [modules, products, categories, services, lots, requests, professionals] = await Promise.all([
+    loadEffectiveSalonModules(tenant.plan),
     prisma.product.findMany({
       where: { tenantId: session.tenantId },
       include: { category: true, services: { include: { service: true } } },
@@ -39,14 +39,17 @@ export default async function EstoquePage() {
       orderBy: { name: "asc" },
       select: { id: true, name: true },
     }),
-    loadSalonNotices(session.tenantId, tenant.city),
   ]);
+  const notices = await loadSalonNotices(session.tenantId, tenant.city, {
+    includeSuppliers: modules.suppliers,
+  });
 
   const brands = [...new Set(products.map((p) => p.brand).filter((name): name is string => Boolean(name)))];
 
   return (
     <StockBoard
       enableWebImageSearch={modules.webImageSearch}
+      showSuppliers={modules.suppliers}
       canRemove={canAccess(access, "stock", "remove")}
       restock={notices.restock}
       categories={categories.map((c) => ({ id: c.id, name: c.name, productCount: c._count.products }))}

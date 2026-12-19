@@ -20,13 +20,23 @@ export function dealCardsFromRegional(regional: Awaited<ReturnType<typeof loadRe
   );
 }
 
-export async function loadSalonNotices(tenantId: string, salonCity: string | null) {
+export async function loadSalonNotices(
+  tenantId: string,
+  salonCity: string | null,
+  options?: { includeSuppliers?: boolean },
+) {
+  const includeSuppliers = options?.includeSuppliers ?? true;
+  const emptyRegional: Awaited<ReturnType<typeof loadRegionalSupplierGoods>> = {
+    products: [],
+    deals: [],
+    today: "",
+  };
   const [stockProducts, regional] = await Promise.all([
     prisma.product.findMany({
       where: { tenantId, active: true },
       select: { id: true, name: true, brand: true, stock: true, minStock: true, unit: true, active: true },
     }),
-    loadRegionalSupplierGoods(salonCity),
+    includeSuppliers ? loadRegionalSupplierGoods(salonCity) : Promise.resolve(emptyRegional),
   ]);
   const restock: LowStockAlertItem[] = buildLowStockAlerts(
     stockProducts,
@@ -38,12 +48,14 @@ export async function loadSalonNotices(tenantId: string, salonCity: string | nul
       priceCents: product.priceCents,
     })),
   );
-  const deals = dealCardsFromRegional(regional);
+  const deals = includeSuppliers ? dealCardsFromRegional(regional) : [];
   return {
     city: salonCity,
     restock,
     deals,
     regional,
-    noticeCount: restock.length + deals.length + (salonCity ? 0 : 1),
+    noticeCount: includeSuppliers
+      ? restock.length + deals.length + (salonCity ? 0 : 1)
+      : restock.length,
   };
 }

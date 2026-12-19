@@ -16,6 +16,7 @@ import { DashboardBoard } from "@/components/painel/dashboard-board";
 import { LowStockAlert, SalonCityHint, SupplierDealStrip } from "@/components/avisos/salon-alerts";
 import { DashboardSetupBanner } from "@/components/onboarding/dashboard-setup-banner";
 import { loadSalonNotices } from "@/lib/salon-notices";
+import { loadEffectiveSalonModules } from "@/lib/platform-modules-server";
 
 function parseRange(fromRaw?: string, toRaw?: string) {
   const fallback = defaultDashboardRange();
@@ -56,7 +57,7 @@ export default async function DashboardPage({
     todayOpenComandas,
     last24hAppointments,
     last24hCommissions,
-    notices,
+    modules,
   ] = await Promise.all([
     prisma.transaction.findMany({
       where: { tenantId: session.tenantId, type: "INCOME", occurredAt: { gte: current.start, lt: current.end } },
@@ -140,8 +141,11 @@ export default async function DashboardPage({
         professional: { select: { id: true, name: true, specialty: true, color: true } },
       },
     }),
-    loadSalonNotices(session.tenantId, tenant.city),
+    loadEffectiveSalonModules(tenant.plan),
   ]);
+  const notices = await loadSalonNotices(session.tenantId, tenant.city, {
+    includeSuppliers: modules.suppliers,
+  });
 
   const worked = (status: string) => !["CANCELLED", "NO_SHOW", "PENDING", "AI_BOOKED"].includes(status);
   const attendances = appointments.filter((a) => worked(a.status)).flatMap((a) =>
@@ -255,9 +259,11 @@ export default async function DashboardPage({
       alerts={
         <div className="space-y-4">
           <DashboardSetupBanner />
-          <SalonCityHint city={notices.city} />
-          <LowStockAlert items={notices.restock} always />
-          <SupplierDealStrip deals={notices.deals} always salonCity={notices.city} />
+          {modules.suppliers ? <SalonCityHint city={notices.city} /> : null}
+          <LowStockAlert items={notices.restock} always showSuppliers={modules.suppliers} />
+          {modules.suppliers ? (
+            <SupplierDealStrip deals={notices.deals} always salonCity={notices.city} />
+          ) : null}
         </div>
       }
     />

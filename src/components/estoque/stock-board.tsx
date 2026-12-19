@@ -37,6 +37,7 @@ export function StockBoard({
   professionals,
   restock = [],
   enableWebImageSearch = true,
+  showSuppliers = true,
   canRemove = true,
 }: {
   products: ProductFormValue[];
@@ -48,6 +49,7 @@ export function StockBoard({
   professionals: { id: string; name: string }[];
   restock?: LowStockAlertItem[];
   enableWebImageSearch?: boolean;
+  showSuppliers?: boolean;
   canRemove?: boolean;
 }) {
   const router = useRouter();
@@ -121,7 +123,7 @@ export function StockBoard({
         </div>
       </div>
 
-      <LowStockAlert items={restock} always />
+      <LowStockAlert items={restock} always showSuppliers={showSuppliers} />
 
       <div className="flex gap-1 border-b border-line">
         <TabButton active={tab === "produtos"} onClick={() => setTab("produtos")}>
