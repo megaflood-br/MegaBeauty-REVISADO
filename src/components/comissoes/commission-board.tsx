@@ -3,18 +3,20 @@
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ChevronDown, CirclePlay, Filter, RefreshCw, Zap } from "lucide-react";
+import { ChevronDown, CirclePlay, FileText, Filter, RefreshCw, Zap } from "lucide-react";
 import { Button, Input, Select } from "@/components/ui";
 import { SearchSelect } from "@/components/search-select";
 import { payCommissions } from "@/app/actions/finance";
 import { updateCommissionRule } from "@/app/actions/team";
 import { formatBRL } from "@/lib/money";
 import { formatShortDate } from "@/lib/dates";
+import { formatStockQty } from "@/lib/stock";
 import {
   COMMISSION_DEDUCTION_MODE_OPTIONS,
   formatAdminFeePct,
 } from "@/lib/commissions";
 import { cn } from "@/lib/utils";
+import { CommissionReceiptModal } from "@/components/comissoes/commission-receipt-modal";
 import type { CommissionRow, CommissionRule } from "@/components/comissoes/types";
 import type { CatalogAccount, CatalogMethod } from "@/lib/finance-catalog-shared";
 
@@ -27,6 +29,7 @@ function moneyClass(cents: number) {
 }
 
 export function CommissionBoard({
+  salonName = "",
   rows,
   professionals,
   accounts = [],
@@ -36,6 +39,7 @@ export function CommissionBoard({
   canManage = true,
   ownOnly = false,
 }: {
+  salonName?: string;
   rows: CommissionRow[];
   professionals: CommissionRule[];
   accounts?: CatalogAccount[];
@@ -56,6 +60,11 @@ export function CommissionBoard({
   const [actionsOpen, setActionsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [receiptState, setReceiptState] = useState<{
+    open: boolean;
+    rows: CommissionRow[];
+    initialProfessionalId?: string;
+  }>({ open: false, rows: [] });
   const defaultAccount = accounts.find((a) => a.isDefault && a.active) ?? accounts.find((a) => a.active);
   const defaultMethod = methods.find((m) => m.active && m.code === "PIX") ?? methods.find((m) => m.active);
   const [accountId, setAccountId] = useState(defaultAccount?.id ?? "");
@@ -79,13 +88,30 @@ export function CommissionBoard({
   const selectedSet = new Set(selected);
   const selectedRows = pendingVisible.filter((row) => selectedSet.has(row.id));
   const payRows = selectedRows.length ? selectedRows : pendingVisible;
+  const receiptDefaultRows =
+    currentTab === "resumidas"
+      ? filtered
+      : currentTab === "pagas"
+        ? paid
+        : selectedRows.length
+          ? selectedRows
+          : detailed;
   const commissionsTotal = payRows.reduce((sum, row) => sum + row.availableCents, 0);
   const net = commissionsTotal;
 
   const summary = useMemo(() => {
-    const map = new Map<string, { name: string; count: number; pending: number; paid: number }>();
+    const map = new Map<
+      string,
+      { id: string; name: string; count: number; pending: number; paid: number }
+    >();
     for (const row of filtered) {
-      const current = map.get(row.professionalId) ?? { name: row.professionalName, count: 0, pending: 0, paid: 0 };
+      const current = map.get(row.professionalId) ?? {
+        id: row.professionalId,
+        name: row.professionalName,
+        count: 0,
+        pending: 0,
+        paid: 0,
+      };
       current.count += 1;
       if (row.status === "PAID") current.paid += row.availableCents;
       else current.pending += row.availableCents;
@@ -93,6 +119,19 @@ export function CommissionBoard({
     }
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [filtered]);
+
+  function openReceipt(targetRows: CommissionRow[], initialProfId?: string) {
+    if (!targetRows.length) {
+      setError("Nenhuma comissão disponível neste filtro para emitir o recibo.");
+      return;
+    }
+    setError(null);
+    setReceiptState({
+      open: true,
+      rows: targetRows,
+      initialProfessionalId: initialProfId || professionalId || undefined,
+    });
+  }
 
   function toggleAll(on: boolean) {
     setSelected(on ? pendingVisible.map((row) => row.id) : []);
@@ -150,6 +189,15 @@ export function CommissionBoard({
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!receiptDefaultRows.length}
+            onClick={() => openReceipt(receiptDefaultRows)}
+          >
+            <FileText size={16} />
+            Emitir recibo
+          </Button>
           <Button type="button" variant="outline" className="border-orange-200 text-orange-700 hover:bg-orange-50" onClick={() => document.getElementById("comissao-filtros")?.scrollIntoView({ behavior: "smooth" })}>
             <Filter size={16} />
             Filtrar
@@ -162,12 +210,19 @@ export function CommissionBoard({
                 <ChevronDown size={14} />
               </Button>
               {actionsOpen ? (
-                <div className="absolute right-0 z-20 mt-1 min-w-48 rounded-lg border border-line bg-white py-1 shadow-lg">
+                <div className="absolute right-0 z-20 mt-1 min-w-56 rounded-lg border border-line bg-white py-1 shadow-lg">
                   <button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-sand" onClick={() => { setActionsOpen(false); pay(selectedRows.map((r) => r.id)); }}>
                     Pagar selecionadas
                   </button>
                   <button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-sand" onClick={() => { setActionsOpen(false); pay(pendingVisible.map((r) => r.id)); }}>
                     Pagar todas visíveis
+                  </button>
+                  <div className="my-1 border-t border-line" />
+                  <button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-sand" onClick={() => { setActionsOpen(false); openReceipt(selectedRows.length ? selectedRows : tableRows); }}>
+                    Emitir recibo das selecionadas
+                  </button>
+                  <button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-sand" onClick={() => { setActionsOpen(false); openReceipt(currentTab === "resumidas" ? filtered : tableRows); }}>
+                    Emitir recibo das visíveis
                   </button>
                 </div>
               ) : null}
@@ -217,7 +272,15 @@ export function CommissionBoard({
           {canManage && currentTab === "config" ? (
             <SettingsTable professionals={professionals} />
           ) : canManage && currentTab === "resumidas" ? (
-            <SummaryTable rows={summary} />
+            <SummaryTable
+              rows={summary}
+              onEmitReceipt={(profId) =>
+                openReceipt(
+                  filtered.filter((row) => row.professionalId === profId),
+                  profId,
+                )
+              }
+            />
           ) : tableRows.length === 0 ? (
             <p className="px-4 py-12 text-center text-sm text-ink-soft">Nenhuma comissão neste filtro.</p>
           ) : (
@@ -246,68 +309,110 @@ export function CommissionBoard({
                   </tr>
                 </thead>
                 <tbody>
-                  {tableRows.map((row) => (
-                    <tr key={row.id} className="border-t border-line">
-                      {canManage ? (
-                        <td className="px-3 py-2.5">
-                          {row.status === "PENDING" ? (
-                            <input
-                              type="checkbox"
-                              checked={selectedSet.has(row.id)}
-                              onChange={(e) =>
-                                setSelected((list) => (e.target.checked ? [...list, row.id] : list.filter((id) => id !== row.id)))
-                              }
-                              className="accent-blue-600"
-                            />
-                          ) : null}
+                  {tableRows.map((row) => {
+                    const deductedProducts = (row.consumedItems ?? []).filter(
+                      (item) => item.deductedCents > 0,
+                    );
+                    return (
+                      <tr key={row.id} className="border-t border-line align-top">
+                        {canManage ? (
+                          <td className="px-3 py-2.5">
+                            {row.status === "PENDING" ? (
+                              <input
+                                type="checkbox"
+                                checked={selectedSet.has(row.id)}
+                                onChange={(e) =>
+                                  setSelected((list) =>
+                                    e.target.checked
+                                      ? [...list, row.id]
+                                      : list.filter((id) => id !== row.id),
+                                  )
+                                }
+                                className="accent-blue-600"
+                              />
+                            ) : null}
+                          </td>
+                        ) : null}
+                        <td className="whitespace-nowrap py-2.5">
+                          {formatShortDate(new Date(`${row.date}T12:00:00`))}
                         </td>
-                      ) : null}
-                      <td className="whitespace-nowrap py-2.5">{formatShortDate(new Date(`${row.date}T12:00:00`))}</td>
-                      <td className="py-2.5 pr-3">
-                        <div>
-                          {row.clientId ? (
-                            <Link href={`/clientes/${row.clientId}`} className="font-medium text-blue-700">
-                              {row.clientName}
-                            </Link>
+                        <td className="py-2.5 pr-3">
+                          <div>
+                            {row.clientId ? (
+                              <Link href={`/clientes/${row.clientId}`} className="font-medium text-blue-700">
+                                {row.clientName}
+                              </Link>
+                            ) : (
+                              <span className="font-medium">{row.clientName}</span>
+                            )}
+                            {row.refHref && row.refLabel ? (
+                              <Link href={row.refHref} className="ml-1 text-blue-700">
+                                {row.refLabel}
+                              </Link>
+                            ) : null}
+                          </div>
+                          <div className="text-xs text-ink-soft">
+                            {row.serviceName} ({row.quantity}x)
+                          </div>
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          {row.extraCostCents ? formatBRL(row.extraCostCents) : "—"}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          {row.feeCents ? (
+                            <div>
+                              <div className="whitespace-nowrap">
+                                {formatBRL(row.feeCents)}
+                                {row.feePct != null ? ` / % ${row.feePct.toFixed(2).replace(".", ",")}` : ""}
+                              </div>
+                              {(row.cardFeeCents ?? 0) > 0 || (row.adminFeeCents ?? 0) > 0 ? (
+                                <div className="mt-0.5 space-y-0.5 text-[11px] text-ink-soft">
+                                  {(row.cardFeeCents ?? 0) > 0 ? (
+                                    <div>Cartão/banco: −{formatBRL(row.cardFeeCents ?? 0)}</div>
+                                  ) : null}
+                                  {(row.adminFeeCents ?? 0) > 0 ? (
+                                    <div>Taxa adm.: −{formatBRL(row.adminFeeCents ?? 0)}</div>
+                                  ) : null}
+                                </div>
+                              ) : null}
+                            </div>
                           ) : (
-                            <span className="font-medium">{row.clientName}</span>
+                            "—"
                           )}
-                          {row.refHref && row.refLabel ? (
-                            <Link href={row.refHref} className="ml-1 text-blue-700">
-                              {row.refLabel}
-                            </Link>
-                          ) : null}
-                        </div>
-                        <div className="text-xs text-ink-soft">
-                          {row.serviceName} ({row.quantity}x)
-                        </div>
-                      </td>
-                      <td>{row.extraCostCents ? formatBRL(row.extraCostCents) : "—"}</td>
-                      <td>
-                        {row.feeCents ? (
-                          <span
-                            title={
-                              [
-                                row.cardFeeCents ? `Taxa bancária/cartão: ${formatBRL(row.cardFeeCents)}` : null,
-                                row.adminFeeCents ? `Taxa adm./imposto: ${formatBRL(row.adminFeeCents)}` : null,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ") || undefined
-                            }
-                          >
-                            {formatBRL(row.feeCents)}
-                            {row.feePct != null ? ` / % ${row.feePct.toFixed(2).replace(".", ",")}` : ""}
-                          </span>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td>% {row.percent.toFixed(2).replace(".", ",")} {row.typeLabel}</td>
-                      <td>{row.assistantDiscountCents ? formatBRL(row.assistantDiscountCents) : "—"}</td>
-                      <td>{row.consumedCents ? formatBRL(row.consumedCents) : "—"}</td>
-                      <td className={cn("px-3 text-right", moneyClass(row.availableCents))}>{formatBRL(row.availableCents)}</td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="whitespace-nowrap py-2.5 pr-3">
+                          % {row.percent.toFixed(2).replace(".", ",")} {row.typeLabel}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          {row.assistantDiscountCents ? formatBRL(row.assistantDiscountCents) : "—"}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          {row.consumedCents ? (
+                            <div>
+                              <div className="font-medium text-ink">{formatBRL(row.consumedCents)}</div>
+                              {deductedProducts.length > 0 ? (
+                                <ul className="mt-0.5 space-y-0.5 text-[11px] text-ink-soft">
+                                  {deductedProducts.map((prod, idx) => (
+                                    <li key={`${row.id}-prod-${prod.productId ?? idx}`}>
+                                      {prod.productName} ({formatStockQty(prod.quantity, prod.unit)}):{" "}
+                                      <span className="font-medium text-rose-600">
+                                        −{formatBRL(prod.deductedCents)}
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : null}
+                            </div>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className={cn("whitespace-nowrap px-3 py-2.5 text-right", moneyClass(row.availableCents))}>
+                          {formatBRL(row.availableCents)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -360,16 +465,47 @@ export function CommissionBoard({
                     options={methods.filter((m) => m.active).map((m) => ({ value: m.id, label: m.name }))}
                   />
                 ) : null}
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!receiptDefaultRows.length}
+                  onClick={() => openReceipt(receiptDefaultRows)}
+                >
+                  <FileText size={16} />
+                  Recibo / Relatório
+                </Button>
                 <Button type="button" variant="success" disabled={pending || !payRows.length} onClick={() => pay(payRows.map((row) => row.id))}>
                   {pending ? "Pagando..." : "Pagar comissões"}
                 </Button>
               </div>
             ) : (
-              <p className="text-sm text-ink-soft">Consulta apenas. Pagamento e configurações ficam com o administrador.</p>
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="text-sm text-ink-soft">Consulta apenas. Pagamento e configurações ficam com o administrador.</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!receiptDefaultRows.length}
+                  onClick={() => openReceipt(receiptDefaultRows)}
+                >
+                  <FileText size={16} />
+                  Emitir recibo
+                </Button>
+              </div>
             )}
           </div>
         </div>
       ) : null}
+
+      <CommissionReceiptModal
+        open={receiptState.open}
+        salonName={salonName}
+        from={from}
+        to={to}
+        rows={receiptState.rows}
+        professionals={professionals}
+        initialProfessionalId={receiptState.initialProfessionalId}
+        onClose={() => setReceiptState((prev) => ({ ...prev, open: false }))}
+      />
     </div>
   );
 }
@@ -389,7 +525,13 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   );
 }
 
-function SummaryTable({ rows }: { rows: { name: string; count: number; pending: number; paid: number }[] }) {
+function SummaryTable({
+  rows,
+  onEmitReceipt,
+}: {
+  rows: { id: string; name: string; count: number; pending: number; paid: number }[];
+  onEmitReceipt: (professionalId: string) => void;
+}) {
   if (!rows.length) return <p className="px-4 py-12 text-center text-sm text-ink-soft">Nenhuma comissão neste filtro.</p>;
   return (
     <table className="w-full text-sm">
@@ -399,17 +541,29 @@ function SummaryTable({ rows }: { rows: { name: string; count: number; pending: 
           <th className="font-medium">Itens</th>
           <th className="font-medium">Pendente</th>
           <th className="font-medium">Pago</th>
-          <th className="px-4 text-right font-medium">Líquido</th>
+          <th className="text-right font-medium">Líquido</th>
+          <th className="px-4 text-right font-medium">Recibo</th>
         </tr>
       </thead>
       <tbody>
         {rows.map((row) => (
-          <tr key={row.name} className="border-t border-line">
+          <tr key={row.id} className="border-t border-line">
             <td className="px-4 py-2.5 font-medium">{row.name}</td>
             <td>{row.count}</td>
             <td className={moneyClass(row.pending)}>{formatBRL(row.pending)}</td>
             <td>{formatBRL(row.paid)}</td>
-            <td className={cn("px-4 text-right", moneyClass(row.pending + row.paid))}>{formatBRL(row.pending + row.paid)}</td>
+            <td className={cn("text-right", moneyClass(row.pending + row.paid))}>{formatBRL(row.pending + row.paid)}</td>
+            <td className="px-4 py-2 text-right">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-8 px-2.5 text-xs"
+                onClick={() => onEmitReceipt(row.id)}
+              >
+                <FileText size={14} />
+                Recibo
+              </Button>
+            </td>
           </tr>
         ))}
       </tbody>

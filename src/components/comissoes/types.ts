@@ -1,4 +1,7 @@
-import type { ProfessionalCommissionSettings } from "@/lib/commissions";
+import type {
+  ConsumedProductBreakdownItem,
+  ProfessionalCommissionSettings,
+} from "@/lib/commissions";
 
 export type CommissionRow = {
   id: string;
@@ -20,6 +23,7 @@ export type CommissionRow = {
   typeLabel: string;
   assistantDiscountCents: number;
   consumedCents: number;
+  consumedItems?: ConsumedProductBreakdownItem[];
   amountCents: number;
   availableCents: number;
   status: "PENDING" | "PAID";
@@ -28,6 +32,7 @@ export type CommissionRow = {
 export type CommissionRule = {
   id: string;
   name: string;
+  phone?: string | null;
   commissionPct: number;
   receivesCommission: boolean;
   commissionSettings: ProfessionalCommissionSettings;

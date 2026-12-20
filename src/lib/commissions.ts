@@ -1,6 +1,18 @@
+import { formatBRL } from "@/lib/money";
+import { formatStockQty, roundStockQty } from "@/lib/stock";
+
 export type CommissionValueType = "PERCENT" | "FIXED";
 export type AssistantDiscountFrom = "ESTABLISHMENT" | "PROFESSIONAL" | "SPLIT";
 export type AssistantBasis = "GROSS" | "NET" | "PROFESSIONAL_COMMISSION";
+
+export type ConsumedProductBreakdownItem = {
+  productId: string | null;
+  productName: string;
+  quantity: number;
+  unit: string;
+  rawCostCents: number;
+  deductedCents: number;
+};
 
 export type ProfessionalCommissionRuleLike = {
   itemType: "SERVICE" | "PRODUCT";
@@ -385,7 +397,13 @@ export type CommissionRecordInput = {
         commissionPct: number | null;
         products: {
           quantity: number;
-          product: { costCents: number; unitEquals?: number | null };
+          product: {
+            id?: string;
+            name?: string;
+            unit?: string | null;
+            costCents: number;
+            unitEquals?: number | null;
+          };
         }[];
       };
     }[];
@@ -406,7 +424,13 @@ export type CommissionRecordInput = {
         commissionPct: number | null;
         products: {
           quantity: number;
-          product: { costCents: number; unitEquals?: number | null };
+          product: {
+            id?: string;
+            name?: string;
+            unit?: string | null;
+            costCents: number;
+            unitEquals?: number | null;
+          };
         }[];
       } | null;
       product?: {
@@ -507,6 +531,38 @@ export function resolveCommissionRecordFinancials(
     settings,
   });
 
+  const consumedItems: ConsumedProductBreakdownItem[] = (service?.products ?? []).map((u) => {
+    const usedQty = roundStockQty(u.quantity * quantity);
+    const eq = u.product.unitEquals && u.product.unitEquals > 0 ? u.product.unitEquals : 1;
+    const itemRawCents = Math.max(0, Math.round((usedQty / eq) * u.product.costCents));
+    const itemDeductedCents = applyDeductionMode(
+      itemRawCents,
+      settings.discountConsumedProducts,
+      record.percent,
+    );
+    return {
+      productId: u.product.id ?? null,
+      productName: u.product.name?.trim() || "Produto",
+      quantity: usedQty,
+      unit: u.product.unit?.trim() || "un",
+      rawCostCents: itemRawCents,
+      deductedCents: itemDeductedCents,
+    };
+  });
+
+  if (consumedItems.length > 0 && settings.discountConsumedProducts !== "NONE") {
+    const summedDeducted = consumedItems.reduce((sum, item) => sum + item.deductedCents, 0);
+    const diff = deductions.consumedCents - summedDeducted;
+    if (diff !== 0) {
+      const target =
+        [...consumedItems].reverse().find((item) => item.deductedCents + diff >= 0 && item.rawCostCents > 0) ??
+        consumedItems[consumedItems.length - 1];
+      if (target && target.deductedCents + diff >= 0) {
+        target.deductedCents += diff;
+      }
+    }
+  }
+
   const serviceName =
     service?.name ??
     product?.name ??
@@ -528,7 +584,167 @@ export function resolveCommissionRecordFinancials(
     rawConsumedCents,
     rawExtraCostCents,
     rawPaymentFeeCents,
+    consumedItems,
     ...deductions,
   };
 }
+
+export function aggregateConsumedProducts(
+  items: ConsumedProductBreakdownItem[],
+): ConsumedProductBreakdownItem[] {
+  const map = new Map<string, ConsumedProductBreakdownItem>();
+  for (const item of items) {
+    if (item.quantity <= 0 && item.deductedCents <= 0 && item.rawCostCents <= 0) continue;
+    const key = item.productId
+      ? `${item.productId}::${item.unit}`
+      : `${item.productName.toLowerCase()}::${item.unit}`;
+    const existing = map.get(key);
+    if (existing) {
+      existing.quantity = roundStockQty(existing.quantity + item.quantity);
+      existing.rawCostCents += item.rawCostCents;
+      existing.deductedCents += item.deductedCents;
+    } else {
+      map.set(key, {
+        productId: item.productId,
+        productName: item.productName,
+        quantity: roundStockQty(item.quantity),
+        unit: item.unit,
+        rawCostCents: item.rawCostCents,
+        deductedCents: item.deductedCents,
+      });
+    }
+  }
+  return [...map.values()].sort(
+    (a, b) => b.deductedCents - a.deductedCents || a.productName.localeCompare(b.productName),
+  );
+}
+
+export type CommissionReceiptRowInput = {
+  date: string;
+  refLabel: string | null;
+  clientName: string;
+  serviceName: string;
+  quantity: number;
+  percent: number;
+  amountCents: number;
+  consumedCents: number;
+  consumedItems?: ConsumedProductBreakdownItem[];
+  feeCents: number;
+  cardFeeCents?: number;
+  adminFeeCents?: number;
+  extraCostCents: number;
+  assistantDiscountCents: number;
+  availableCents: number;
+  status: "PENDING" | "PAID";
+};
+
+function formatBrDate(isoDate: string): string {
+  const parts = isoDate.split("-");
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+export function formatCommissionReceiptText(params: {
+  salonName: string;
+  professionalName: string;
+  from?: string;
+  to?: string;
+  rows: CommissionReceiptRowInput[];
+}): string {
+  const allPaid = params.rows.length > 0 && params.rows.every((r) => r.status === "PAID");
+  const allPending = params.rows.length > 0 && params.rows.every((r) => r.status === "PENDING");
+  const title = allPaid
+    ? "RECIBO DE PAGAMENTO DE COMISSÕES"
+    : allPending
+      ? "DEMONSTRATIVO DE COMISSÕES A PAGAR"
+      : "DEMONSTRATIVO / RECIBO DE COMISSÕES";
+
+  const lines: string[] = [
+    `*${title}*`,
+    params.salonName ? `Salão: ${params.salonName}` : "",
+    `Colaboradora: ${params.professionalName}`,
+    params.from && params.to
+      ? `Período: ${formatBrDate(params.from)} a ${formatBrDate(params.to)}`
+      : "",
+    "",
+    "*Detalhamento dos serviços:*",
+  ].filter((line, idx) => idx === 4 || line !== "");
+
+  for (const row of params.rows) {
+    const ref = row.refLabel ? ` (${row.refLabel})` : "";
+    lines.push(
+      `• ${formatBrDate(row.date)} - ${row.clientName}${ref} · ${row.serviceName} (${row.quantity}x)`,
+    );
+    lines.push(
+      `  Comissão (${row.percent.toFixed(2).replace(".", ",")}%): ${formatBRL(row.amountCents)}`,
+    );
+
+    const deductedProducts = (row.consumedItems ?? []).filter((item) => item.deductedCents > 0);
+    if (deductedProducts.length > 0) {
+      for (const prod of deductedProducts) {
+        lines.push(
+          `  (-) Produto: ${prod.productName} (${formatStockQty(prod.quantity, prod.unit)}): -${formatBRL(prod.deductedCents)}`,
+        );
+      }
+    } else if (row.consumedCents > 0) {
+      lines.push(`  (-) Produtos consumidos: -${formatBRL(row.consumedCents)}`);
+    }
+
+    if ((row.cardFeeCents ?? 0) > 0) {
+      lines.push(`  (-) Taxa bancária/cartão: -${formatBRL(row.cardFeeCents ?? 0)}`);
+    }
+    if ((row.adminFeeCents ?? 0) > 0) {
+      lines.push(`  (-) Taxa adm./imposto: -${formatBRL(row.adminFeeCents ?? 0)}`);
+    }
+    if (!row.cardFeeCents && !row.adminFeeCents && row.feeCents > 0) {
+      lines.push(`  (-) Taxas: -${formatBRL(row.feeCents)}`);
+    }
+    if (row.extraCostCents > 0) {
+      lines.push(`  (-) Custo adicional: -${formatBRL(row.extraCostCents)}`);
+    }
+    if (row.assistantDiscountCents > 0) {
+      lines.push(`  (-) Desconto auxiliares: -${formatBRL(row.assistantDiscountCents)}`);
+    }
+    lines.push(`  = Líquido: ${formatBRL(row.availableCents)}`);
+  }
+
+  const aggregatedProducts = aggregateConsumedProducts(
+    params.rows.flatMap((r) => (r.consumedItems ?? []).filter((i) => i.deductedCents > 0)),
+  );
+  if (aggregatedProducts.length > 0) {
+    lines.push("");
+    lines.push("*Resumo de produtos descontados:*");
+    for (const prod of aggregatedProducts) {
+      lines.push(
+        `- ${prod.productName} (${formatStockQty(prod.quantity, prod.unit)}): -${formatBRL(prod.deductedCents)}`,
+      );
+    }
+  }
+
+  const grossTotal = params.rows.reduce((sum, r) => sum + r.amountCents, 0);
+  const consumedTotal = params.rows.reduce((sum, r) => sum + r.consumedCents, 0);
+  const cardFeeTotal = params.rows.reduce((sum, r) => sum + (r.cardFeeCents ?? 0), 0);
+  const adminFeeTotal = params.rows.reduce((sum, r) => sum + (r.adminFeeCents ?? 0), 0);
+  const unsplitFeeTotal = params.rows.reduce(
+    (sum, r) => sum + (!r.cardFeeCents && !r.adminFeeCents ? r.feeCents : 0),
+    0,
+  );
+  const extraCostTotal = params.rows.reduce((sum, r) => sum + r.extraCostCents, 0);
+  const assistantTotal = params.rows.reduce((sum, r) => sum + r.assistantDiscountCents, 0);
+  const netTotal = params.rows.reduce((sum, r) => sum + r.availableCents, 0);
+
+  lines.push("");
+  lines.push("*Resumo financeiro:*");
+  lines.push(`Comissão bruta: ${formatBRL(grossTotal)}`);
+  if (consumedTotal > 0) lines.push(`(-) Produtos consumidos: -${formatBRL(consumedTotal)}`);
+  if (cardFeeTotal > 0) lines.push(`(-) Taxas bancárias/cartão: -${formatBRL(cardFeeTotal)}`);
+  if (adminFeeTotal > 0) lines.push(`(-) Taxa adm./imposto: -${formatBRL(adminFeeTotal)}`);
+  if (unsplitFeeTotal > 0) lines.push(`(-) Taxas: -${formatBRL(unsplitFeeTotal)}`);
+  if (extraCostTotal > 0) lines.push(`(-) Custo adicional: -${formatBRL(extraCostTotal)}`);
+  if (assistantTotal > 0) lines.push(`(-) Desconto auxiliares: -${formatBRL(assistantTotal)}`);
+  lines.push(`*Total líquido ${allPaid ? "pago" : "a receber"}: ${formatBRL(netTotal)}*`);
+
+  return lines.join("\n");
+}
+
 

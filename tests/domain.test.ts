@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  aggregateConsumedProducts,
   calculateAssistantCommission,
   calculateCommission,
   computeCommissionDeductions,
   consumedProductCents,
   availableCommission,
   formatAdminFeePct,
+  formatCommissionReceiptText,
   parseAdminFeePctToBps,
   parseProfessionalCommissionSettings,
   proratePaymentFeeCents,
@@ -4123,6 +4125,112 @@ describe("descontos configuráveis na comissão dos colaboradores", () => {
     expect(fin.adminFeeCents).toBe(100);
     expect(fin.feeCents).toBe(300);
     expect(fin.availableCents).toBe(4500);
+  });
+
+  it("discrimina cada produto consumido com reconciliação de centavos e gera recibo da colaboradora", () => {
+    const fin = resolveCommissionRecordFinancials({
+      id: "comm-2",
+      professionalId: "prof-1",
+      amountCents: 2000,
+      percent: 50,
+      professional: {
+        commissionSettingsJson: serializeProfessionalCommissionSettings({
+          discountConsumedProducts: "PROPORTIONAL",
+          discountCardFee: "PROPORTIONAL",
+          discountExtraCost: "NONE",
+          adminFeeBps: 0,
+        }),
+      },
+      comanda: {
+        items: [
+          {
+            id: "item-1",
+            type: "SERVICE",
+            description: "Manicure",
+            quantity: 1,
+            priceCents: 4000,
+            discountCents: 0,
+            professionalId: "prof-1",
+            service: {
+              name: "Manicure",
+              extraCostCents: 0,
+              commissionPct: 50,
+              products: [
+                {
+                  quantity: 1,
+                  product: { id: "p-esm", name: "Esmaltes", unit: "app", costCents: 800, unitEquals: 8 },
+                },
+                {
+                  quantity: 10,
+                  product: { id: "p-ace", name: "Acetona", unit: "ml", costCents: 500, unitEquals: 100 },
+                },
+              ],
+            },
+          },
+        ],
+        transactions: [{ type: "INCOME", feeCents: 76, amountCents: 4000 }],
+      },
+    });
+
+    expect(fin.consumedItems).toHaveLength(2);
+    expect(fin.consumedItems[0]).toMatchObject({
+      productId: "p-esm",
+      productName: "Esmaltes",
+      quantity: 1,
+      unit: "app",
+      rawCostCents: 100,
+      deductedCents: 50,
+    });
+    expect(fin.consumedItems[1]).toMatchObject({
+      productId: "p-ace",
+      productName: "Acetona",
+      quantity: 10,
+      unit: "ml",
+      rawCostCents: 50,
+      deductedCents: 25,
+    });
+    expect(fin.consumedItems.reduce((sum, item) => sum + item.deductedCents, 0)).toBe(fin.consumedCents);
+
+    const aggregated = aggregateConsumedProducts([...fin.consumedItems, ...fin.consumedItems]);
+    expect(aggregated).toHaveLength(2);
+    expect(aggregated[0]).toMatchObject({ productName: "Esmaltes", quantity: 2, deductedCents: 100 });
+    expect(aggregated[1]).toMatchObject({ productName: "Acetona", quantity: 20, deductedCents: 50 });
+
+    const receiptText = formatCommissionReceiptText({
+      salonName: "Mondie",
+      professionalName: "Sandy",
+      from: "2026-11-20",
+      to: "2026-12-20",
+      rows: [
+        {
+          date: "2026-12-20",
+          refLabel: "#3",
+          clientName: "Carlos Oliveira",
+          serviceName: "Manicure",
+          quantity: 1,
+          percent: 50,
+          amountCents: 2000,
+          consumedCents: fin.consumedCents,
+          consumedItems: fin.consumedItems,
+          feeCents: fin.feeCents,
+          cardFeeCents: fin.cardFeeCents,
+          adminFeeCents: fin.adminFeeCents,
+          extraCostCents: fin.extraCostCents,
+          assistantDiscountCents: 0,
+          availableCents: fin.availableCents,
+          status: "PENDING",
+        },
+      ],
+    });
+
+    expect(receiptText).toContain("DEMONSTRATIVO DE COMISSÕES A PAGAR");
+    expect(receiptText).toContain("Salão: Mondie");
+    expect(receiptText).toContain("Colaboradora: Sandy");
+    expect(receiptText).toContain("Esmaltes (1 aplicação)");
+    expect(receiptText).toContain("Acetona (10 ml)");
+    expect(receiptText).toContain("Taxa bancária/cartão");
+    expect(receiptText).toContain("Resumo de produtos descontados");
+    expect(receiptText).toContain("Total líquido a receber");
   });
 });
 

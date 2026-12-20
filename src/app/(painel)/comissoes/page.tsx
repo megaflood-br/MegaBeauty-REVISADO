@@ -11,7 +11,7 @@ import { loadFinanceCatalog } from "@/lib/finance-catalog";
 import { canManageCommissions, canViewAllCommissions } from "@/lib/permissions";
 
 export default async function ComissoesPage() {
-  const { session, access } = await requireTenant();
+  const { session, tenant, access } = await requireTenant();
   await ensureProfessionalCommissionRuleTable();
   const today = calendarDate();
   const defaultFrom = shiftCalendarDate(today, -30);
@@ -57,6 +57,7 @@ export default async function ComissoesPage() {
       select: {
         id: true,
         name: true,
+        phone: true,
         commissionPct: true,
         receivesCommission: true,
         commissionSettingsJson: true,
@@ -118,6 +119,7 @@ export default async function ComissoesPage() {
       typeLabel: fin.typeLabel,
       assistantDiscountCents: fin.assistantDiscountCents,
       consumedCents: fin.consumedCents,
+      consumedItems: fin.consumedItems,
       amountCents: c.amountCents,
       availableCents: fin.availableCents,
       status: c.status === "PAID" ? "PAID" : "PENDING",
@@ -126,10 +128,12 @@ export default async function ComissoesPage() {
 
   return (
     <CommissionBoard
+      salonName={tenant.name}
       rows={rows}
       professionals={professionals.map((p) => ({
         id: p.id,
         name: p.name,
+        phone: p.phone,
         commissionPct: p.commissionPct,
         receivesCommission: p.receivesCommission,
         commissionSettings: parseProfessionalCommissionSettings(p.commissionSettingsJson),
