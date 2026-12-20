@@ -109,8 +109,21 @@ textarea {
 }
 
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
   body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
     background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   .no-print {
@@ -132,5 +145,44 @@ textarea {
     width: 100%;
     box-shadow: none !important;
     background: #fff;
+  }
+
+  body:has(.print-modal-portal) > *:not(.print-modal-portal) {
+    display: none !important;
+  }
+
+  .print-modal-portal {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
+    visibility: visible !important;
+  }
+
+  .print-modal-portal * {
+    visibility: visible !important;
+  }
+
+  .print-modal-portal .print-root {
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+  }
+
+  .print-modal-portal .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

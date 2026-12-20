@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, Copy, FileText, MessageCircle, Printer, X } from "lucide-react";
 import { Button, Select } from "@/components/ui";
 import {
@@ -145,7 +146,7 @@ export function CommissionReceiptModal({
     [salonName, activeProfessional, from, to, scopedRows],
   );
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
   const allPaid = scopedRows.length > 0 && scopedRows.every((r) => r.status === "PAID");
   const allPending = scopedRows.length > 0 && scopedRows.every((r) => r.status === "PENDING");
@@ -178,14 +179,14 @@ export function CommissionReceiptModal({
     }
   }
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs print:static print:inset-auto print:block print:bg-white print:p-0"
+      className="print-modal-portal fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label={documentTitle}
     >
-      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-2xl print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:shadow-none">
+      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-2xl print:block print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:shadow-none">
         {/* Top bar (hidden when printing) */}
         <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-line bg-slate-50 px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -253,9 +254,9 @@ export function CommissionReceiptModal({
 
         {/* Printable receipt sheet */}
         <div className="overflow-y-auto p-6 print:overflow-visible print:p-0">
-          <div className="print-root space-y-6 bg-white p-2 text-ink print:p-6">
+          <div className="print-root space-y-6 bg-white p-2 text-ink print:space-y-4 print:p-0">
             {/* Header */}
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
+            <div className="print-avoid-break flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4 print:pb-3">
               <div>
                 <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
                   {salonName || "Salão"}
@@ -274,7 +275,7 @@ export function CommissionReceiptModal({
             </div>
 
             {/* Metadata grid */}
-            <div className="grid gap-3 rounded-xl border border-line bg-slate-50/70 p-4 text-sm sm:grid-cols-3">
+            <div className="print-avoid-break grid gap-3 rounded-xl border border-line bg-slate-50/70 p-4 text-sm sm:grid-cols-3 print:grid-cols-3 print:p-3">
               <div>
                 <div className="text-[11px] font-semibold tracking-wide text-ink-soft uppercase">
                   Colaboradora
@@ -334,7 +335,7 @@ export function CommissionReceiptModal({
                           row.assistantDiscountCents > 0;
 
                         return (
-                          <tr key={row.id} className="align-top">
+                          <tr key={row.id} className="print-avoid-break align-top">
                             <td className="whitespace-nowrap px-3 py-2.5 text-ink-soft">
                               {formatBrDateStr(row.date)}
                             </td>
@@ -451,7 +452,7 @@ export function CommissionReceiptModal({
                 </div>
 
                 {/* Consolidated products + Financial summary */}
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="print-avoid-break grid gap-4 sm:grid-cols-2 print:grid-cols-2">
                   {aggregatedProducts.length > 0 ? (
                     <div className="rounded-xl border border-line p-4">
                       <h3 className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
@@ -560,12 +561,12 @@ export function CommissionReceiptModal({
                 </div>
 
                 {/* Declaration & signature block */}
-                <div className="border-t border-line pt-6 text-xs text-ink-soft">
+                <div className="print-avoid-break border-t border-line pt-6 text-xs text-ink-soft print:pt-4">
                   <p>
                     Declaro estar ciente do demonstrativo de comissões e dos descontos acima
                     discriminados referentes ao período informado.
                   </p>
-                  <div className="mt-10 grid gap-8 sm:grid-cols-2">
+                  <div className="mt-10 grid gap-8 sm:grid-cols-2 print:mt-8 print:grid-cols-2">
                     <div className="border-t border-slate-300 pt-1.5 text-center">
                       <div className="font-medium text-ink">{salonName || "Responsável"}</div>
                       <div className="text-[11px] text-ink-soft">Responsável / Estabelecimento</div>
@@ -583,6 +584,7 @@ export function CommissionReceiptModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
