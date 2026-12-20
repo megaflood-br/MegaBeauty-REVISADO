@@ -30,14 +30,16 @@ export function CatalogProductCard({
 
   return (
     <article className="flex h-full flex-col overflow-hidden rounded-xl bg-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition hover:-translate-y-0.5 hover:shadow-[0_8px_24px_rgba(0,0,0,0.12)]">
-      <div className="relative aspect-square border-b border-slate-100 bg-white p-3">
-        <ProductPhoto src={product.imageUrl} alt={product.name} className="h-full w-full" iconSize={48} />
+      <div className="relative aspect-square w-full shrink-0 overflow-hidden border-b border-slate-100 bg-white">
+        <div className="absolute inset-4 flex items-center justify-center">
+          <ProductPhoto src={product.imageUrl} alt={product.name} className="h-full w-full" iconSize={48} />
+        </div>
         {product.promo ? (
-          <span className="absolute top-2 left-2 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
+          <span className="absolute top-2 left-2 z-10 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
             {product.promo.label}
           </span>
         ) : product.category ? (
-          <span className="absolute top-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-medium text-ink-soft shadow-sm">
+          <span className="absolute top-2 left-2 z-10 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-medium text-ink-soft shadow-sm">
             {product.category}
           </span>
         ) : null}

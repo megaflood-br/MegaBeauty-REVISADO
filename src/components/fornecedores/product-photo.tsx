@@ -13,10 +13,16 @@ export function ProductPhoto({
   iconSize?: number;
 }) {
   return (
-    <div className={cn("flex items-center justify-center overflow-hidden bg-white", className)}>
+    <div className={cn("relative flex items-center justify-center overflow-hidden bg-white", className)}>
       {src ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt={alt} referrerPolicy="no-referrer" className="h-full w-full object-contain" />
+        <img
+          src={src}
+          alt={alt}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          className="h-full w-full max-h-full max-w-full object-contain object-center"
+        />
       ) : (
         <Package size={iconSize} className="text-slate-300" aria-hidden />
       )}
