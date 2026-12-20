@@ -19,11 +19,16 @@ function initials(name: string) {
 
 export function ProfessionalOfTheDay({
   data,
+  showCommissions = true,
 }: {
   data: ProfessionalOfTheDayMetrics;
+  showCommissions?: boolean;
 }) {
-  const [criterion, setCriterion] = useState<ProfessionalOfTheDayMetric>(data.defaultCriterion);
-  const leader = criterion === "attendances" ? data.byAttendances : data.byCommissions;
+  const [criterion, setCriterion] = useState<ProfessionalOfTheDayMetric>(
+    showCommissions ? data.defaultCriterion : "attendances",
+  );
+  const effectiveCriterion: ProfessionalOfTheDayMetric = showCommissions ? criterion : "attendances";
+  const leader = effectiveCriterion === "attendances" ? data.byAttendances : data.byCommissions;
 
   return (
     <section
@@ -39,40 +44,42 @@ export function ProfessionalOfTheDay({
           <span className="text-xs text-ink-soft whitespace-nowrap">24h</span>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Critério do Profissional do Dia"
-          className="inline-flex items-center rounded-lg bg-sand p-0.5"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={criterion === "attendances"}
-            onClick={() => setCriterion("attendances")}
-            className={cn(
-              "rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-wine",
-              criterion === "attendances"
-                ? "bg-paper text-ink shadow-xs"
-                : "text-ink-soft hover:text-ink",
-            )}
+        {showCommissions ? (
+          <div
+            role="tablist"
+            aria-label="Critério do Profissional do Dia"
+            className="inline-flex items-center rounded-lg bg-sand p-0.5"
           >
-            Atendimentos
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={criterion === "commissions"}
-            onClick={() => setCriterion("commissions")}
-            className={cn(
-              "rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-wine",
-              criterion === "commissions"
-                ? "bg-paper text-ink shadow-xs"
-                : "text-ink-soft hover:text-ink",
-            )}
-          >
-            Comissões
-          </button>
-        </div>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveCriterion === "attendances"}
+              onClick={() => setCriterion("attendances")}
+              className={cn(
+                "rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-wine",
+                effectiveCriterion === "attendances"
+                  ? "bg-paper text-ink shadow-xs"
+                  : "text-ink-soft hover:text-ink",
+              )}
+            >
+              Atendimentos
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveCriterion === "commissions"}
+              onClick={() => setCriterion("commissions")}
+              className={cn(
+                "rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-wine",
+                effectiveCriterion === "commissions"
+                  ? "bg-paper text-ink shadow-xs"
+                  : "text-ink-soft hover:text-ink",
+              )}
+            >
+              Comissões
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {leader ? (
@@ -91,36 +98,43 @@ export function ProfessionalOfTheDay({
                 <div className="truncate text-xs text-ink-soft">
                   {leader.specialty || "Equipe"}
                   <span aria-hidden="true"> · </span>
-                  {criterion === "attendances" ? "Líder em atendimentos" : "Líder em comissões"}
+                  {effectiveCriterion === "attendances" ? "Líder em atendimentos" : "Líder em comissões"}
                 </div>
               </div>
             </div>
             <Trophy size={18} aria-hidden="true" className="shrink-0 text-amber-500" />
           </div>
 
-          <div className="grid grid-cols-2 divide-x divide-line border-t border-line pt-3">
-            <div className="pr-3">
+          <div
+            className={cn(
+              "grid border-t border-line pt-3",
+              showCommissions ? "grid-cols-2 divide-x divide-line" : "grid-cols-1",
+            )}
+          >
+            <div className={showCommissions ? "pr-3" : ""}>
               <div className="text-xs text-ink-soft">Atendimentos</div>
               <div
                 className={cn(
                   "mt-0.5 font-display text-2xl tabular-nums",
-                  criterion === "attendances" ? "text-ink" : "text-ink-soft",
+                  effectiveCriterion === "attendances" ? "text-ink" : "text-ink-soft",
                 )}
               >
                 {leader.attendances}
               </div>
             </div>
-            <div className="pl-3">
-              <div className="text-xs text-ink-soft">Comissões</div>
-              <div
-                className={cn(
-                  "mt-0.5 font-display text-2xl tabular-nums",
-                  criterion === "commissions" ? "text-ink" : "text-ink-soft",
-                )}
-              >
-                {formatBRL(leader.commissionCents)}
+            {showCommissions ? (
+              <div className="pl-3">
+                <div className="text-xs text-ink-soft">Comissões</div>
+                <div
+                  className={cn(
+                    "mt-0.5 font-display text-2xl tabular-nums",
+                    effectiveCriterion === "commissions" ? "text-ink" : "text-ink-soft",
+                  )}
+                >
+                  {formatBRL(leader.commissionCents)}
+                </div>
               </div>
-            </div>
+            ) : null}
           </div>
 
           <div className="flex items-center justify-between gap-2 text-xs text-ink-soft">
@@ -129,13 +143,15 @@ export function ProfessionalOfTheDay({
                 ? `Entre ${data.activeProfessionalsCount} profissionais ativos`
                 : "Único profissional com movimento"}
             </span>
-            <Link
-              href="/comissoes"
-              className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-wine"
-            >
-              Comissões
-              <ArrowUpRight size={13} aria-hidden="true" />
-            </Link>
+            {showCommissions ? (
+              <Link
+                href="/comissoes"
+                className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-wine"
+              >
+                Comissões
+                <ArrowUpRight size={13} aria-hidden="true" />
+              </Link>
+            ) : null}
           </div>
         </div>
       ) : (
@@ -143,15 +159,15 @@ export function ProfessionalOfTheDay({
           <Trophy size={20} aria-hidden="true" className="text-ink-soft/60" />
           <p className="text-sm font-medium text-ink">Sem destaque nas últimas 24h</p>
           <p className="text-xs text-ink-soft">
-            {criterion === "attendances"
+            {effectiveCriterion === "attendances"
               ? "Nenhum atendimento registrado nas últimas 24 horas."
               : "Nenhuma comissão gerada nas últimas 24 horas."}
           </p>
           <Link
-            href={criterion === "attendances" ? "/agenda" : "/comandas"}
+            href={effectiveCriterion === "attendances" ? "/agenda" : "/comandas"}
             className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-wine transition-colors hover:text-wine-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-wine"
           >
-            {criterion === "attendances" ? "Abrir agenda" : "Abrir comandas"}
+            {effectiveCriterion === "attendances" ? "Abrir agenda" : "Abrir comandas"}
             <ArrowUpRight size={13} aria-hidden="true" />
           </Link>
         </div>

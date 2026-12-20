@@ -23,8 +23,10 @@ import {
   canAccess,
   canManageCommissions,
   canViewAllAgenda,
+  resolveDashboardWidgets,
   shouldHidePhones,
   type Access,
+  type DashboardWidgetVisibility,
 } from "@/lib/permissions";
 import { loadEffectiveSalonModules } from "@/lib/platform-modules-server";
 import type { PlatformModulesConfig } from "@/lib/platform-modules";
@@ -175,6 +177,7 @@ export type MobileBootstrapPayload = {
     checklists: boolean;
     support: boolean;
   };
+  dashboardWidgets: DashboardWidgetVisibility;
   stats: MobileTodayStats;
   professionals: {
     id: string;
@@ -311,6 +314,24 @@ export async function loadMobileBootstrapData(input: {
   const monthEnd = zonedDateTime(shiftCalendarDate(monthTo, 1), "00:00");
 
   const ownProfOnly = !canViewAllAgenda(access) && access.professionalId ? access.professionalId : null;
+  const dashboardWidgets = resolveDashboardWidgets(access);
+  const canSeeAgenda = canAccess(access, "agenda") || dashboardWidgets.attendances;
+  const canSeeComandas = canAccess(access, "comandas") || dashboardWidgets.openComandas;
+  const canSeeChat =
+    (canAccess(access, "atendimento") || dashboardWidgets.unreadChats) && modules.atendimento;
+  const canSeeFinance = canAccess(access, "finance") || dashboardWidgets.revenue;
+  const canSeeStock = canAccess(access, "stock") || dashboardWidgets.stockAlerts;
+  const canSeeClients =
+    canAccess(access, "clients") ||
+    canAccess(access, "agenda") ||
+    canAccess(access, "comandas") ||
+    canSeeChat;
+  const canSeeReceptionist = canAccess(access, "receptionist") && modules.virtualReceptionist;
+  const canSeePackages = canAccess(access, "comandas") && modules.packages;
+  const canSeeMarketing =
+    canAccess(access, "marketing") && modules.marketing && modules.marketingPlanner;
+  const canSeeCommissions = canAccess(access, "commissions");
+  const canSeeClosedComandas = canSeeFinance || canAccess(access, "clients") || canSeeChat;
 
   const [
     whatsappLive,
@@ -331,8 +352,12 @@ export async function loadMobileBootstrapData(input: {
     scheduledPostsCount,
     pendingCommissionsAgg,
   ] = await Promise.all([
-    readWhatsAppLive(tenantId).catch(() => ({ connected: false })),
-    loadReceptionistConfig(tenantId),
+    canSeeChat || canSeeReceptionist
+      ? readWhatsAppLive(tenantId).catch(() => ({ connected: false }))
+      : Promise.resolve({ connected: false }),
+    canSeeReceptionist
+      ? loadReceptionistConfig(tenantId)
+      : Promise.resolve({ enabled: false, name: "Recepcionista" }),
     prisma.professional.findMany({
       where: { tenantId, active: true },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
@@ -350,32 +375,36 @@ export async function loadMobileBootstrapData(input: {
       include: { category: { select: { name: true } } },
       orderBy: { name: "asc" },
     }),
-    prisma.product.findMany({
-      where: { tenantId, active: true },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, saleCents: true, stock: true, minStock: true, unit: true },
-    }),
+    canSeeStock || canAccess(access, "comandas")
+      ? prisma.product.findMany({
+          where: { tenantId, active: true },
+          orderBy: { name: "asc" },
+          select: { id: true, name: true, saleCents: true, stock: true, minStock: true, unit: true },
+        })
+      : Promise.resolve([]),
     prisma.paymentMethodConfig.findMany({
       where: { tenantId, active: true },
       orderBy: [{ favorite: "desc" }, { sortOrder: "asc" }, { name: "asc" }],
       select: { id: true, name: true, code: true },
     }),
-    prisma.appointment.findMany({
-      where: {
-        tenantId,
-        startAt: { gte: selectedDayRange.start, lt: selectedDayRange.end },
-        ...(ownProfOnly ? { professionalId: ownProfOnly } : {}),
-      },
-      include: {
-        client: { select: { id: true, name: true, phone: true } },
-        professional: { select: { id: true, name: true, nickname: true, color: true } },
-        comanda: { select: { id: true, status: true } },
-        groupedComanda: { select: { id: true, status: true } },
-        items: { include: { service: { select: { id: true, name: true } } } },
-      },
-      orderBy: { startAt: "asc" },
-    }),
-    date === today
+    canSeeAgenda
+      ? prisma.appointment.findMany({
+          where: {
+            tenantId,
+            startAt: { gte: selectedDayRange.start, lt: selectedDayRange.end },
+            ...(ownProfOnly ? { professionalId: ownProfOnly } : {}),
+          },
+          include: {
+            client: { select: { id: true, name: true, phone: true } },
+            professional: { select: { id: true, name: true, nickname: true, color: true } },
+            comanda: { select: { id: true, status: true } },
+            groupedComanda: { select: { id: true, status: true } },
+            items: { include: { service: { select: { id: true, name: true } } } },
+          },
+          orderBy: { startAt: "asc" },
+        })
+      : Promise.resolve([]),
+    !canSeeAgenda || date === today
       ? Promise.resolve(null)
       : prisma.appointment.findMany({
           where: {
@@ -385,21 +414,23 @@ export async function loadMobileBootstrapData(input: {
           },
           select: { status: true },
         }),
-    prisma.comanda.findMany({
-      where: { tenantId, status: { not: "CANCELLED" } },
-      include: {
-        client: { select: { id: true, name: true } },
-        professional: { select: { id: true, name: true, nickname: true } },
-        items: {
+    canSeeComandas
+      ? prisma.comanda.findMany({
+          where: { tenantId, status: { not: "CANCELLED" } },
           include: {
-            professional: { select: { name: true, nickname: true } },
+            client: { select: { id: true, name: true } },
+            professional: { select: { id: true, name: true, nickname: true } },
+            items: {
+              include: {
+                professional: { select: { name: true, nickname: true } },
+              },
+            },
           },
-        },
-      },
-      orderBy: [{ status: "asc" }, { createdAt: "desc" }],
-      take: 45,
-    }),
-    canAccess(access, "atendimento")
+          orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+          take: 45,
+        })
+      : Promise.resolve([]),
+    canSeeChat
       ? prisma.conversation.findMany({
           where: { tenantId },
           include: {
@@ -415,36 +446,40 @@ export async function loadMobileBootstrapData(input: {
           take: 40,
         })
       : Promise.resolve([]),
-    prisma.client.findMany({
-      where: { tenantId, active: true },
-      orderBy: { name: "asc" },
-      take: 120,
-      select: {
-        id: true,
-        name: true,
-        phone: true,
-        email: true,
-        district: true,
-        city: true,
-        tags: true,
-        notes: true,
-        imageUrl: true,
-        creditCents: true,
-        cashbackCents: true,
-      },
-    }),
-    prisma.comanda.findMany({
-      where: { tenantId, status: "CLOSED" },
-      select: {
-        clientId: true,
-        discountCents: true,
-        creditCents: true,
-        cashbackCents: true,
-        closedAt: true,
-        occurredAt: true,
-        items: { select: { quantity: true, priceCents: true, discountCents: true } },
-      },
-    }),
+    canSeeClients
+      ? prisma.client.findMany({
+          where: { tenantId, active: true },
+          orderBy: { name: "asc" },
+          take: 120,
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            email: true,
+            district: true,
+            city: true,
+            tags: true,
+            notes: true,
+            imageUrl: true,
+            creditCents: true,
+            cashbackCents: true,
+          },
+        })
+      : Promise.resolve([]),
+    canSeeClosedComandas
+      ? prisma.comanda.findMany({
+          where: { tenantId, status: "CLOSED" },
+          select: {
+            clientId: true,
+            discountCents: true,
+            creditCents: true,
+            cashbackCents: true,
+            closedAt: true,
+            occurredAt: true,
+            items: { select: { quantity: true, priceCents: true, discountCents: true } },
+          },
+        })
+      : Promise.resolve([]),
     canAccess(access, "finance")
       ? prisma.transaction.findMany({
           where: { tenantId, occurredAt: { gte: todayRange.start, lt: todayRange.end } },
@@ -457,20 +492,22 @@ export async function loadMobileBootstrapData(input: {
           select: { type: true, amountCents: true },
         })
       : Promise.resolve([]),
-    modules.packages
+    canSeePackages
       ? prisma.clientPackage.count({ where: { tenantId, status: "ACTIVE", remaining: { gt: 0 } } })
       : Promise.resolve(0),
-    modules.marketingPlanner
+    canSeeMarketing
       ? prisma.salonMarketingPost.count({ where: { tenantId, status: "SCHEDULED" } })
       : Promise.resolve(0),
-    prisma.commission.aggregate({
-      where: {
-        tenantId,
-        status: "PENDING",
-        ...(ownProfOnly ? { professionalId: ownProfOnly } : {}),
-      },
-      _sum: { amountCents: true },
-    }),
+    canSeeCommissions
+      ? prisma.commission.aggregate({
+          where: {
+            tenantId,
+            status: "PENDING",
+            ...(ownProfOnly ? { professionalId: ownProfOnly } : {}),
+          },
+          _sum: { amountCents: true },
+        })
+      : Promise.resolve({ _sum: { amountCents: 0 } }),
   ]);
 
   const spendMap = new Map<string, { closedCount: number; totalSpentCents: number }>();
@@ -584,14 +621,14 @@ export async function loadMobileBootstrapData(input: {
     };
   });
 
-  const lowStockProducts = products.filter((p) => p.stock <= p.minStock);
-  const openComandas = serializedComandas.filter((c) => c.status === "OPEN");
-  const unreadChatsCount = serializedConversations.filter((c) => c.unread > 0).length;
+  const lowStockProducts = canSeeStock ? products.filter((p) => p.stock <= p.minStock) : [];
+  const openComandas = canSeeComandas ? serializedComandas.filter((c) => c.status === "OPEN") : [];
+  const unreadChatsCount = canSeeChat ? serializedConversations.filter((c) => c.unread > 0).length : 0;
 
   const stats = computeMobileTodayStats({
-    appointments: todayAppointments ?? selectedAppointments,
+    appointments: canSeeAgenda ? (todayAppointments ?? selectedAppointments) : [],
     openComandas,
-    closedTodayComandas,
+    closedTodayComandas: dashboardWidgets.revenue ? closedTodayComandas : [],
     unreadChatsCount,
     lowStockCount: lowStockProducts.length,
   });
@@ -624,9 +661,9 @@ export async function loadMobileBootstrapData(input: {
       instagramUsername: tenant.instagramUsername,
     },
     hidePhones,
-    whatsappConnected: Boolean(whatsappLive?.connected),
+    whatsappConnected: canSeeChat || canSeeReceptionist ? Boolean(whatsappLive?.connected) : false,
     receptionist: {
-      enabled: receptionist.enabled,
+      enabled: canSeeReceptionist && receptionist.enabled,
       name: receptionist.name,
     },
     modules,
@@ -660,6 +697,7 @@ export async function loadMobileBootstrapData(input: {
       checklists: canAccess(access, "checklists") && modules.checklists,
       support: canAccess(access, "support"),
     },
+    dashboardWidgets,
     stats,
     professionals: professionals.map((p) => ({
       id: p.id,
@@ -694,7 +732,7 @@ export async function loadMobileBootstrapData(input: {
       financeTodayOutCents: sumTx(todayTransactions, "EXPENSE"),
       financeMonthInCents: sumTx(monthTransactions, "INCOME"),
       financeMonthOutCents: sumTx(monthTransactions, "EXPENSE"),
-      lowStockProducts: lowStockProducts.slice(0, 8),
+      lowStockProducts: canAccess(access, "stock") ? lowStockProducts.slice(0, 8) : [],
       activePackagesCount,
       scheduledPostsCount,
       pendingCommissionsCents: pendingCommissionsAgg._sum.amountCents ?? 0,

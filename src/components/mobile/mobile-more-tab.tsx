@@ -237,70 +237,82 @@ export function MobileMoreTab({
       ) : null}
 
       {/* Live Financial & Operational Pulse */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        {data.permissions.finance ? (
-          <section className="rounded-[24px] bg-[var(--brand-secondary,#0f172a)] p-4 text-white shadow-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-300">Financeiro</span>
-              <button
-                type="button"
-                onClick={() => onSelectModule("financeiro")}
-                className="min-h-[32px] px-1 text-xs font-semibold text-amber-200 hover:underline"
-              >
-                Abrir módulo
-              </button>
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-3">
-              <div className="rounded-2xl bg-white/10 p-3">
-                <p className="text-[11px] text-slate-300">Hoje (Entradas)</p>
-                <p className="mt-0.5 text-base font-bold tabular-nums text-emerald-300">
-                  {formatBRL(data.more.financeTodayInCents)}
-                </p>
-                <p className="mt-0.5 text-[11px] tabular-nums text-slate-300">
-                  Saídas: {formatBRL(data.more.financeTodayOutCents)}
-                </p>
+      {data.permissions.finance ||
+      data.permissions.commissions ||
+      (data.permissions.packages && data.modules.packages) ? (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {data.permissions.finance ? (
+            <section className="rounded-[24px] bg-[var(--brand-secondary,#0f172a)] p-4 text-white shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-300">Financeiro</span>
+                <button
+                  type="button"
+                  onClick={() => onSelectModule("financeiro")}
+                  className="min-h-[32px] px-1 text-xs font-semibold text-amber-200 hover:underline"
+                >
+                  Abrir módulo
+                </button>
               </div>
-              <div className="rounded-2xl bg-white/10 p-3">
-                <p className="text-[11px] text-slate-300">Saldo do mês</p>
-                <p className="mt-0.5 text-base font-bold tabular-nums text-white">
-                  {formatBRL(monthBalance)}
-                </p>
-                <p className="mt-0.5 text-[11px] tabular-nums text-slate-300">
-                  Entradas: {formatBRL(data.more.financeMonthInCents)}
-                </p>
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <div className="rounded-2xl bg-white/10 p-3">
+                  <p className="text-[11px] text-slate-300">Hoje (Entradas)</p>
+                  <p className="mt-0.5 text-base font-bold tabular-nums text-emerald-300">
+                    {formatBRL(data.more.financeTodayInCents)}
+                  </p>
+                  <p className="mt-0.5 text-[11px] tabular-nums text-slate-300">
+                    Saídas: {formatBRL(data.more.financeTodayOutCents)}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-white/10 p-3">
+                  <p className="text-[11px] text-slate-300">Saldo do mês</p>
+                  <p className="mt-0.5 text-base font-bold tabular-nums text-white">
+                    {formatBRL(monthBalance)}
+                  </p>
+                  <p className="mt-0.5 text-[11px] tabular-nums text-slate-300">
+                    Entradas: {formatBRL(data.more.financeMonthInCents)}
+                  </p>
+                </div>
               </div>
-            </div>
-          </section>
-        ) : null}
+            </section>
+          ) : null}
 
-        {/* Operational counters */}
-        <section className="grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            disabled={!data.permissions.commissions}
-            onClick={() => data.permissions.commissions && onSelectModule("comissoes")}
-            className="rounded-2xl border border-line bg-paper p-4 text-left shadow-xs transition active:scale-[0.98] disabled:opacity-70"
-          >
-            <p className="text-[11px] font-semibold text-ink-soft">Comissões pendentes</p>
-            <p className="mt-1 text-lg font-bold tabular-nums text-ink">
-              {formatBRL(data.more.pendingCommissionsCents)}
-            </p>
-          </button>
-          <button
-            type="button"
-            disabled={!data.permissions.packages || !data.modules.packages}
-            onClick={() =>
-              data.permissions.packages && data.modules.packages && onSelectModule("pacotes")
-            }
-            className="rounded-2xl border border-line bg-paper p-4 text-left shadow-xs transition active:scale-[0.98] disabled:opacity-70"
-          >
-            <p className="text-[11px] font-semibold text-ink-soft">Pacotes ativos</p>
-            <p className="mt-1 text-lg font-bold tabular-nums text-ink">
-              {data.more.activePackagesCount}
-            </p>
-          </button>
-        </section>
-      </div>
+          {/* Operational counters */}
+          {data.permissions.commissions || (data.permissions.packages && data.modules.packages) ? (
+            <section
+              className={`grid gap-3 ${
+                data.permissions.commissions && data.permissions.packages && data.modules.packages
+                  ? "grid-cols-2"
+                  : "grid-cols-1"
+              }`}
+            >
+              {data.permissions.commissions ? (
+                <button
+                  type="button"
+                  onClick={() => onSelectModule("comissoes")}
+                  className="rounded-2xl border border-line bg-paper p-4 text-left shadow-xs transition active:scale-[0.98]"
+                >
+                  <p className="text-[11px] font-semibold text-ink-soft">Comissões pendentes</p>
+                  <p className="mt-1 text-lg font-bold tabular-nums text-ink">
+                    {formatBRL(data.more.pendingCommissionsCents)}
+                  </p>
+                </button>
+              ) : null}
+              {data.permissions.packages && data.modules.packages ? (
+                <button
+                  type="button"
+                  onClick={() => onSelectModule("pacotes")}
+                  className="rounded-2xl border border-line bg-paper p-4 text-left shadow-xs transition active:scale-[0.98]"
+                >
+                  <p className="text-[11px] font-semibold text-ink-soft">Pacotes ativos</p>
+                  <p className="mt-1 text-lg font-bold tabular-nums text-ink">
+                    {data.more.activePackagesCount}
+                  </p>
+                </button>
+              ) : null}
+            </section>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Low Stock Alert Card */}
       {data.permissions.inventory && data.more.lowStockProducts.length > 0 ? (

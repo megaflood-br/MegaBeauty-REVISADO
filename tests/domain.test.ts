@@ -309,6 +309,7 @@ import {
   wouldRemoveLastPlatformAdmin,
 } from "@/lib/users";
 import {
+  DASHBOARD_WIDGET_FLAGS,
   agendaScopeLabel,
   allowedNavHrefs,
   canAccess,
@@ -322,6 +323,7 @@ import {
   moduleFromPath,
   phonesScopeLabel,
   resolveAccess,
+  resolveDashboardWidgets,
   roleDefaultGrants,
   sanitizeGrants,
   serializeAccess,
@@ -969,6 +971,114 @@ describe("permissões do salão", () => {
     ]);
     expect(roleDefaultGrants("MANAGER").admin).toBe(false);
     expect(canAccess(resolveAccess({ role: "MANAGER" }), "users", "edit")).toBe(true);
+  });
+
+  it("controla blocos do painel principal por permissão e oculta por padrão para colaboradores", () => {
+    expect(DASHBOARD_WIDGET_FLAGS).toEqual([
+      "showRevenue",
+      "showOpenComandas",
+      "showAttendances",
+      "showUnreadChats",
+      "showStockAlerts",
+    ]);
+
+    expect(resolveDashboardWidgets(resolveAccess({ role: "OWNER" }))).toEqual({
+      revenue: true,
+      openComandas: true,
+      attendances: true,
+      unreadChats: true,
+      stockAlerts: true,
+    });
+
+    expect(resolveDashboardWidgets(resolveAccess({ role: "MANAGER" }))).toEqual({
+      revenue: true,
+      openComandas: true,
+      attendances: true,
+      unreadChats: true,
+      stockAlerts: true,
+    });
+
+    expect(resolveDashboardWidgets(resolveAccess({ role: "RECEPTIONIST" }))).toEqual({
+      revenue: false,
+      openComandas: true,
+      attendances: true,
+      unreadChats: true,
+      stockAlerts: true,
+    });
+
+    expect(resolveDashboardWidgets(resolveAccess({ role: "PROFESSIONAL", professionalId: "pro-1" }))).toEqual({
+      revenue: false,
+      openComandas: false,
+      attendances: false,
+      unreadChats: false,
+      stockAlerts: false,
+    });
+
+    // Acesso personalizado antigo sem flags de blocos do painel oculta os 5 blocos
+    const legacyCustom = resolveAccess({
+      role: "PROFESSIONAL",
+      professionalId: "pro-1",
+      accessJson: serializeAccess({
+        admin: false,
+        modules: {
+          dashboard: { access: true },
+          agenda: { access: true },
+        },
+      }),
+    });
+    expect(resolveDashboardWidgets(legacyCustom)).toEqual({
+      revenue: false,
+      openComandas: false,
+      attendances: false,
+      unreadChats: false,
+      stockAlerts: false,
+    });
+
+    // Ativando blocos específicos no painel personalizado
+    const selectiveCustom = resolveAccess({
+      role: "PROFESSIONAL",
+      professionalId: "pro-1",
+      accessJson: serializeAccess({
+        admin: false,
+        modules: {
+          dashboard: { access: true, showAttendances: true, showStockAlerts: true },
+          agenda: { access: true },
+        },
+      }),
+    });
+    expect(resolveDashboardWidgets(selectiveCustom)).toEqual({
+      revenue: false,
+      openComandas: false,
+      attendances: true,
+      unreadChats: false,
+      stockAlerts: true,
+    });
+
+    // Desativando acesso ao painel desliga todos os blocos mesmo se houver flag salva
+    const dashboardOff = resolveAccess({
+      role: "PROFESSIONAL",
+      accessJson: JSON.stringify({
+        admin: false,
+        modules: {
+          dashboard: { access: false, showRevenue: true, showOpenComandas: true },
+        },
+      }),
+    });
+    expect(resolveDashboardWidgets(dashboardOff)).toEqual({
+      revenue: false,
+      openComandas: false,
+      attendances: false,
+      unreadChats: false,
+      stockAlerts: false,
+    });
+
+    // sanitizeGrants preserva widget flags apenas no módulo dashboard
+    const sanitized = sanitizeGrants({
+      dashboard: { access: true, showRevenue: true },
+      agenda: { access: true, showRevenue: true },
+    });
+    expect(sanitized.dashboard?.showRevenue).toBe(true);
+    expect(sanitized.agenda?.showRevenue).toBeUndefined();
   });
 });
 

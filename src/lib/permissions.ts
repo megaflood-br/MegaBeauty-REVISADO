@@ -3,13 +3,22 @@ import { type Role } from "@/lib/constants";
 export const PERMISSION_ACTIONS = ["access", "create", "edit", "remove"] as const;
 export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
 
+export const DASHBOARD_WIDGET_FLAGS = [
+  "showRevenue",
+  "showOpenComandas",
+  "showAttendances",
+  "showUnreadChats",
+  "showStockAlerts",
+] as const;
+export type DashboardWidgetFlag = (typeof DASHBOARD_WIDGET_FLAGS)[number];
+
 export const PERMISSION_MODULES = [
   {
     id: "dashboard",
     label: "Painel",
-    description: "Resumo do dia, indicadores e avisos.",
+    description: "Tela inicial com resumo do dia e indicadores. Ative apenas os blocos que este usuário pode ver.",
     href: "/dashboard",
-    extras: [] as const,
+    extras: DASHBOARD_WIDGET_FLAGS,
   },
   {
     id: "agenda",
@@ -161,7 +170,7 @@ export const PERMISSION_MODULES = [
 ] as const;
 
 export type PermissionModuleId = (typeof PERMISSION_MODULES)[number]["id"];
-export type PermissionExtra = "viewAll" | "hidePhones" | "blockSlots";
+export type PermissionExtra = "viewAll" | "hidePhones" | "blockSlots" | DashboardWidgetFlag;
 export type PermissionFlag = PermissionAction | PermissionExtra;
 
 export type ModuleGrants = Partial<Record<PermissionFlag, boolean>>;
@@ -194,13 +203,19 @@ export function emptyGrants(): PermissionGrants {
 export function allGrants(): PermissionGrants {
   const grants: PermissionGrants = {};
   for (const mod of PERMISSION_MODULES) {
+    const extras = mod.extras as readonly string[];
+    const extraFlags: ModuleGrants = {};
+    if (extras.includes("viewAll")) extraFlags.viewAll = true;
+    if (extras.includes("blockSlots")) extraFlags.blockSlots = true;
+    for (const widgetFlag of DASHBOARD_WIDGET_FLAGS) {
+      if (extras.includes(widgetFlag)) extraFlags[widgetFlag] = true;
+    }
     grants[mod.id] = {
       access: true,
       create: true,
       edit: true,
       remove: true,
-      ...((mod.extras as readonly string[]).includes("viewAll") ? { viewAll: true } : {}),
-      ...((mod.extras as readonly string[]).includes("blockSlots") ? { blockSlots: true } : {}),
+      ...extraFlags,
     };
   }
   return grants;
@@ -221,7 +236,13 @@ export function roleDefaultGrants(role: string): StoredAccess {
     return {
       admin: false,
       modules: {
-        dashboard: flags(true, false, false, false),
+        dashboard: flags(true, false, false, false, {
+          showRevenue: false,
+          showOpenComandas: true,
+          showAttendances: true,
+          showUnreadChats: true,
+          showStockAlerts: true,
+        }),
         agenda: flags(true, true, true, true, { viewAll: true, blockSlots: true }),
         atendimento: flags(true, true, true, false),
         receptionist: flags(true, false, true, false),
@@ -239,7 +260,13 @@ export function roleDefaultGrants(role: string): StoredAccess {
   return {
     admin: false,
     modules: {
-      dashboard: flags(true, false, false, false),
+      dashboard: flags(true, false, false, false, {
+        showRevenue: false,
+        showOpenComandas: false,
+        showAttendances: false,
+        showUnreadChats: false,
+        showStockAlerts: false,
+      }),
       agenda: flags(true, false, false, false, { viewAll: false, blockSlots: false }),
       atendimento: flags(true, true, false, false),
       comandas: flags(true, false, false, false),
@@ -280,6 +307,9 @@ export function sanitizeGrants(input?: PermissionGrants | null): PermissionGrant
     if (hasExtra(mod, "viewAll") && row.viewAll === true) next.viewAll = true;
     if (hasExtra(mod, "hidePhones") && row.hidePhones === true) next.hidePhones = true;
     if (hasExtra(mod, "blockSlots") && row.blockSlots === true) next.blockSlots = true;
+    for (const widgetFlag of DASHBOARD_WIDGET_FLAGS) {
+      if (hasExtra(mod, widgetFlag) && row[widgetFlag] === true) next[widgetFlag] = true;
+    }
     if (Object.keys(next).length) grants[mod.id] = next;
   }
   return grants;
@@ -339,8 +369,31 @@ export function canAccess(access: Pick<Access, "isAdmin" | "grants">, module: Pe
   if (action === "viewAll") return row.viewAll === true;
   if (action === "hidePhones") return row.hidePhones === true;
   if (action === "blockSlots") return row.access === true && row.blockSlots === true;
+  if ((DASHBOARD_WIDGET_FLAGS as readonly string[]).includes(action)) {
+    return row.access === true && row[action] === true;
+  }
   if (action !== "access" && row.access !== true) return false;
   return row[action] === true;
+}
+
+export type DashboardWidgetVisibility = {
+  revenue: boolean;
+  openComandas: boolean;
+  attendances: boolean;
+  unreadChats: boolean;
+  stockAlerts: boolean;
+};
+
+export function resolveDashboardWidgets(
+  access: Pick<Access, "isAdmin" | "grants">,
+): DashboardWidgetVisibility {
+  return {
+    revenue: canAccess(access, "dashboard", "showRevenue"),
+    openComandas: canAccess(access, "dashboard", "showOpenComandas"),
+    attendances: canAccess(access, "dashboard", "showAttendances"),
+    unreadChats: canAccess(access, "dashboard", "showUnreadChats"),
+    stockAlerts: canAccess(access, "dashboard", "showStockAlerts"),
+  };
 }
 
 export function shouldHidePhones(access: Pick<Access, "isAdmin" | "grants">) {

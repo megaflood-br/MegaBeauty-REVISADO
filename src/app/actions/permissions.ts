@@ -11,6 +11,8 @@ import {
 } from "@/lib/permissions";
 
 function revalidateAccess() {
+  revalidatePath("/dashboard");
+  revalidatePath("/app");
   revalidatePath("/permissoes");
   revalidatePath("/usuarios");
   revalidatePath("/agenda");

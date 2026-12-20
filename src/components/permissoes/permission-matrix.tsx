@@ -2,6 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import {
+  DASHBOARD_WIDGET_FLAGS,
   PERMISSION_ACTIONS,
   PERMISSION_MODULES,
   type ModuleGrants,
@@ -18,6 +19,11 @@ const ACTION_LABEL: Record<PermissionFlag, string> = {
   viewAll: "Ver todos",
   hidePhones: "Esconder telefones",
   blockSlots: "Bloquear horários",
+  showRevenue: "Faturamento",
+  showOpenComandas: "Comandas abertas",
+  showAttendances: "Atendimentos",
+  showUnreadChats: "Chats não lidos",
+  showStockAlerts: "Alertas de estoque",
 };
 
 function extraLabel(moduleId: PermissionModuleId, flag: PermissionFlag, on: boolean) {
@@ -27,6 +33,7 @@ function extraLabel(moduleId: PermissionModuleId, flag: PermissionFlag, on: bool
   if (moduleId === "commissions") return on ? "Ver comissões de todos" : "Só as próprias comissões";
   if (moduleId === "anamnesis") return on ? "Ver anamneses de todos" : "Só as próprias áreas";
   if (moduleId === "goals") return on ? "Ver metas de todos" : "Só as próprias metas";
+  if (moduleId === "checklists") return on ? "Ver checklists de todos" : "Só os próprios checklists";
   return on ? "Ver agenda de todos" : "Só a própria agenda";
 }
 
@@ -52,6 +59,9 @@ export function PermissionMatrix({
       nextRow.edit = false;
       nextRow.remove = false;
       nextRow.blockSlots = false;
+      for (const widgetFlag of DASHBOARD_WIDGET_FLAGS) {
+        nextRow[widgetFlag] = false;
+      }
     }
     if (flag !== "access" && flag !== "viewAll" && flag !== "hidePhones" && nextValue) nextRow.access = true;
     onChange({ ...grants, [moduleId]: nextRow });
@@ -84,7 +94,10 @@ export function PermissionMatrix({
       <div className={cn("space-y-3", admin || disabled ? "pointer-events-none opacity-50" : "")}>
         {PERMISSION_MODULES.map((module) => {
           const row = grants[module.id] ?? {};
-          const flags: PermissionFlag[] = [...PERMISSION_ACTIONS, ...module.extras];
+          const flags: PermissionFlag[] =
+            module.id === "dashboard"
+              ? ["access", ...module.extras]
+              : [...PERMISSION_ACTIONS, ...module.extras];
           return (
             <div key={module.id} className="rounded-xl border border-line px-4 py-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
