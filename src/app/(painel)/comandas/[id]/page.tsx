@@ -3,8 +3,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
 import { Badge, Button, Card, Field, Input, Select } from "@/components/ui";
-import { closeComanda, removeComandaItemForm } from "@/app/actions/comandas";
-import { ConfirmDeleteButton } from "@/components/confirm-delete-button";
+import { closeComanda } from "@/app/actions/comandas";
 import { emitComandaInvoice } from "@/app/actions/fiscal";
 import { displayPhoneBR, formAction } from "@/lib/utils";
 import { formatBRL } from "@/lib/money";
@@ -19,8 +18,12 @@ import { canAccess, canReopenComandas, shouldHidePhones } from "@/lib/permission
 import { loadClientActivePackageBalances } from "@/lib/packages";
 import { ReopenComandaButton } from "@/components/comandas/reopen-comanda-button";
 import { DeleteComandaButton } from "@/components/comandas/delete-comanda-button";
-import { ComandaAddItemCards, ComandaItemPriceCell } from "@/components/comandas/comanda-detail-controls";
-import { Package, Trash2 } from "lucide-react";
+import {
+  ComandaAddItemCards,
+  ComandaItemPriceCell,
+  RemoveComandaItemButton,
+} from "@/components/comandas/comanda-detail-controls";
+import { Package } from "lucide-react";
 
 export default async function ComandaPage({ params }: { params: Promise<{ id: string }> }) {
   const { session, access } = await requireTenant();
@@ -153,21 +156,7 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
                   />
                 </td>
                 <td>
-                  {open && canEdit ? (
-                    <ConfirmDeleteButton
-                      title="Remover este item da comanda?"
-                      confirmLabel="Remover"
-                      ariaLabel="Remover"
-                      className="p-2 text-red-600"
-                      onConfirm={async () => {
-                        const form = new FormData();
-                        form.set("itemId", item.id);
-                        await removeComandaItemForm(form);
-                      }}
-                    >
-                      <Trash2 size={16} />
-                    </ConfirmDeleteButton>
-                  ) : null}
+                  {open && canEdit ? <RemoveComandaItemButton itemId={item.id} /> : null}
                 </td>
               </tr>
             ))}

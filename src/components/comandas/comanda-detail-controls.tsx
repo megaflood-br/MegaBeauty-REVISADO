@@ -2,14 +2,33 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Pencil, X } from "lucide-react";
+import { Check, Pencil, Trash2, X } from "lucide-react";
 import { Button, Card, Field, Input } from "@/components/ui";
 import { SearchSelect } from "@/components/search-select";
-import { addComandaItem, updateComandaItemPrice } from "@/app/actions/comandas";
+import { ConfirmDeleteButton } from "@/components/confirm-delete-button";
+import { addComandaItem, removeComandaItemForm, updateComandaItemPrice } from "@/app/actions/comandas";
 import { formatBRL } from "@/lib/money";
 
 function centsToInput(cents: number) {
   return (cents / 100).toFixed(2).replace(".", ",");
+}
+
+export function RemoveComandaItemButton({ itemId }: { itemId: string }) {
+  return (
+    <ConfirmDeleteButton
+      title="Remover este item da comanda?"
+      confirmLabel="Remover"
+      ariaLabel="Remover"
+      className="p-2 text-red-600"
+      onConfirm={async () => {
+        const form = new FormData();
+        form.set("itemId", itemId);
+        await removeComandaItemForm(form);
+      }}
+    >
+      <Trash2 size={16} />
+    </ConfirmDeleteButton>
+  );
 }
 
 export function ComandaItemPriceCell({
