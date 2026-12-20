@@ -14,6 +14,7 @@ import { redactPhone } from "@/lib/utils";
 import { isClientPackageExpired } from "@/lib/packages-shared";
 import { loadEffectiveSalonModules } from "@/lib/platform-modules-server";
 import { appointmentPin, whatsappPhoneCandidates } from "@/lib/whatsapp-campaigns";
+import { parseAgendaColorsConfig } from "@/lib/agenda-colors";
 
 export default async function AgendaPage({
   searchParams,
@@ -151,6 +152,7 @@ export default async function AgendaPage({
     startAt: a.startAt.toISOString(),
     endAt: a.endAt.toISOString(),
     status: a.status as AppointmentStatus,
+    colorId: a.colorId ?? null,
     source: a.source,
     notes: a.notes,
     professionalId: a.professionalId,
@@ -191,10 +193,12 @@ export default async function AgendaPage({
       canEdit={canAccess(access, "agenda", "edit")}
       canRemove={canAccess(access, "agenda", "remove")}
       canBlockSlots={canBlockAgendaSlots(access) && modules.agendaBlocks}
+      canManageColors={canAccess(access, "settings", "edit") || canAccess(access, "agenda", "edit")}
       canViewAll={canViewAllAgenda(access)}
       canCreateComanda={canAccess(access, "comandas", "create")}
       canViewComanda={canAccess(access, "comandas")}
       hidePhones={hidePhones}
+      agendaColors={parseAgendaColorsConfig(tenant.agendaColorsJson)}
     />
   );
 }

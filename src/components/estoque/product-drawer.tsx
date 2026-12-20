@@ -9,8 +9,18 @@ import { SearchSelect } from "@/components/search-select";
 import { WebImagePicker } from "@/components/web-image-picker";
 import { deleteProduct, saveProductCategory, upsertProduct } from "@/app/actions/inventory";
 import { STOCK_UNITS } from "@/lib/constants";
+import { formatBRL, parseBRLToCents } from "@/lib/money";
 import { readProductPhoto } from "@/lib/product-photo";
-import { stockUnitLabel } from "@/lib/stock";
+import {
+  costPerOutputUnitCents,
+  formatEquivalentUnits,
+  formatStockNumber,
+  formatStockQty,
+  roundStockQty,
+  stockQtyToUnits,
+  stockUnitLabel,
+  unitsToStockQty,
+} from "@/lib/stock";
 import { cn, initials } from "@/lib/utils";
 import type { ProductFormValue } from "@/components/estoque/types";
 
@@ -25,6 +35,16 @@ const TABS = [
 
 function centsToInput(cents: number) {
   return (cents / 100).toFixed(2).replace(".", ",");
+}
+
+function parseInputDecimal(raw: string, fallback = 0): number {
+  const n = Number(String(raw ?? "").replace(",", ".").trim());
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function numberToInput(value: number): string {
+  const rounded = roundStockQty(value);
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(".", ",");
 }
 
 export function ProductDrawer({
@@ -57,11 +77,20 @@ export function ProductDrawer({
   const [userHasCustomImage, setUserHasCustomImage] = useState(Boolean(product?.imageUrl));
   const [name, setName] = useState(product?.name ?? "");
   const [brand, setBrand] = useState(product?.brand ?? "");
+  const [costText, setCostText] = useState(product ? centsToInput(product.costCents) : "0,00");
   const [unit, setUnit] = useState(product?.unit ?? "un");
+  const [unitEqualsText, setUnitEqualsText] = useState(numberToInput(product?.unitEquals ?? 1));
+  const [stockInputMode, setStockInputMode] = useState<"output" | "units">("output");
+  const [stockText, setStockText] = useState(numberToInput(product?.stock ?? 0));
+  const [minStockText, setMinStockText] = useState(
+    numberToInput(product?.minStock && product.minStock > 0 ? product.minStock : 2),
+  );
   const [active, setActive] = useState(product?.active ?? true);
   const [requestAvailable, setRequestAvailable] = useState(product?.requestAvailable ?? true);
   const [linked, setLinked] = useState(
-    product?.services.length ? product.services : [{ serviceId: "", quantity: 1 }],
+    product?.services.length
+      ? product.services.map((row) => ({ serviceId: row.serviceId, quantity: numberToInput(row.quantity) }))
+      : [{ serviceId: "", quantity: "1" }],
   );
   const [categoryList, setCategoryList] = useState(categories);
   const [categoryId, setCategoryId] = useState(product?.categoryId ?? "");
@@ -70,8 +99,38 @@ export function ProductDrawer({
   const [savingCategory, setSavingCategory] = useState(false);
 
   const unitShort = stockUnitLabel(unit);
+  const unitPlural = stockUnitLabel(unit, true);
+  const parsedUnitEquals = Math.max(roundStockQty(parseInputDecimal(unitEqualsText, 1)), 0.01);
+  const isFractional = unit !== "un" || parsedUnitEquals > 1;
+  const effectiveStockMode = isFractional ? stockInputMode : "output";
+  const parsedStockRaw = Math.max(parseInputDecimal(stockText, 0), 0);
+  const stockInOutputUnits =
+    effectiveStockMode === "units" && parsedUnitEquals !== 1
+      ? unitsToStockQty(parsedStockRaw, parsedUnitEquals)
+      : roundStockQty(parsedStockRaw);
+  const parsedMinStock = Math.max(roundStockQty(parseInputDecimal(minStockText, 2)), 0);
+  const parsedCostCents = parseBRLToCents(costText);
+  const unitOutputCostCents = costPerOutputUnitCents(parsedCostCents, parsedUnitEquals);
 
   if (!open) return null;
+
+  function handleSwitchStockMode(nextMode: "output" | "units") {
+    if (nextMode === effectiveStockMode) return;
+    const currentOutputQty = stockInOutputUnits;
+    if (nextMode === "units") {
+      setStockText(numberToInput(stockQtyToUnits(currentOutputQty, parsedUnitEquals)));
+    } else {
+      setStockText(numberToInput(currentOutputQty));
+    }
+    setStockInputMode(nextMode);
+  }
+
+  function handleUnitChange(nextUnit: string) {
+    setUnit(nextUnit);
+    if (nextUnit === "un") {
+      setStockInputMode("output");
+    }
+  }
 
   async function handleAction(formData: FormData) {
     setError(null);
@@ -80,6 +139,10 @@ export function ProductDrawer({
     formData.set("requestAvailable", requestAvailable ? "1" : "0");
     formData.set("imageUrl", imageUrl);
     formData.set("unit", unit);
+    formData.set("unitEquals", unitEqualsText);
+    formData.set("stock", stockText);
+    formData.set("stockInputMode", effectiveStockMode);
+    formData.set("minStock", minStockText);
     try {
       const result = await upsertProduct(formData);
       if (result && "error" in result && result.error) {
@@ -300,14 +363,20 @@ export function ProductDrawer({
                   <Field label="Preço de venda">
                     <PrefixedInput name="sale" prefix="R$" placeholder="0,00" defaultValue={product ? centsToInput(product.saleCents) : "0,00"} />
                   </Field>
-                  <Field label="Custo de compra">
-                    <PrefixedInput name="cost" prefix="R$" placeholder="0,00" defaultValue={product ? centsToInput(product.costCents) : "0,00"} />
+                  <Field label="Custo de compra (por unidade/frasco)">
+                    <PrefixedInput
+                      name="cost"
+                      prefix="R$"
+                      placeholder="0,00"
+                      value={costText}
+                      onChange={(e) => setCostText(e.target.value)}
+                    />
                   </Field>
                 </div>
 
                 <div className="grid gap-3 md:grid-cols-2">
                   <Field label="Registro de saída" required>
-                    <Select name="unit" value={unit} onChange={(e) => setUnit(e.target.value)}>
+                    <Select name="unit" value={unit} onChange={(e) => handleUnitChange(e.target.value)}>
                       {STOCK_UNITS.map((item) => (
                         <option key={item.value} value={item.value}>
                           {item.label}
@@ -316,26 +385,123 @@ export function ProductDrawer({
                     </Select>
                   </Field>
                   <Field label="Uma unidade equivale a">
-                    <SuffixedInput name="unitEquals" suffix={unitShort} defaultValue={String(product?.unitEquals ?? 1)} />
+                    <SuffixedInput
+                      name="unitEquals"
+                      inputMode="decimal"
+                      suffix={parsedUnitEquals === 1 ? unitShort : unitPlural}
+                      info={
+                        unit === "app"
+                          ? "Quantas aplicações/usos rende 1 frasco ou embalagem (ex.: 1 esmalte = 8 aplicações)."
+                          : unit === "ml"
+                            ? "Quantos ml tem 1 frasco (ex.: 1000 ml)."
+                            : unit === "g"
+                              ? "Quantos gramas tem 1 embalagem (ex.: 60 g)."
+                              : "Quantidade de saída correspondente a 1 embalagem comprada."
+                      }
+                      value={unitEqualsText}
+                      onChange={(e) => setUnitEqualsText(e.target.value)}
+                    />
                   </Field>
                   <Field label="Estoque mínimo">
                     <SuffixedInput
                       name="minStock"
-                      suffix={unitShort}
+                      inputMode="decimal"
+                      suffix={parsedMinStock === 1 ? unitShort : unitPlural}
                       info="Quando o saldo chegar nesse valor, o produto entra no alerta de estoque baixo."
-                      defaultValue={String(product?.minStock && product.minStock > 0 ? product.minStock : 2)}
+                      value={minStockText}
+                      onChange={(e) => setMinStockText(e.target.value)}
                     />
+                    {isFractional && parsedUnitEquals > 1 ? (
+                      <p className="mt-1 text-xs text-ink-soft">
+                        Equivale a {formatEquivalentUnits(parsedMinStock, parsedUnitEquals)}.
+                      </p>
+                    ) : null}
                   </Field>
-                  {product ? (
-                    <Field label="Estoque atual">
-                      <SuffixedInput name="stockDisplay" suffix={unitShort} defaultValue={String(product.stock)} disabled />
-                    </Field>
-                  ) : (
-                    <Field label="Estoque inicial">
-                      <SuffixedInput name="stock" suffix={unitShort} defaultValue="0" />
-                    </Field>
-                  )}
+                  <Field label={product ? "Estoque atual" : "Estoque inicial"}>
+                    <SuffixedInput
+                      name="stock"
+                      inputMode="decimal"
+                      suffix={
+                        effectiveStockMode === "units"
+                          ? parsedStockRaw === 1
+                            ? "unidade"
+                            : "unidades"
+                          : parsedStockRaw === 1
+                            ? unitShort
+                            : unitPlural
+                      }
+                      value={stockText}
+                      onChange={(e) => setStockText(e.target.value)}
+                    />
+                    {isFractional && parsedUnitEquals > 1 ? (
+                      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-ink-soft">
+                          {effectiveStockMode === "units"
+                            ? `= ${formatStockQty(stockInOutputUnits, unit)}`
+                            : `= ${formatEquivalentUnits(stockInOutputUnits, parsedUnitEquals)}`}
+                        </span>
+                        <div className="inline-flex rounded-lg border border-line bg-slate-50 p-0.5 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => handleSwitchStockMode("units")}
+                            className={cn(
+                              "rounded-md px-2 py-0.5 font-medium transition",
+                              effectiveStockMode === "units" ? "bg-white text-blue-700 shadow-xs" : "text-ink-soft hover:text-ink",
+                            )}
+                          >
+                            Unidades
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSwitchStockMode("output")}
+                            className={cn(
+                              "rounded-md px-2 py-0.5 font-medium transition",
+                              effectiveStockMode === "output" ? "bg-white text-blue-700 shadow-xs" : "text-ink-soft hover:text-ink",
+                            )}
+                          >
+                            {unitPlural}
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </Field>
                 </div>
+
+                {isFractional && parsedUnitEquals > 1 ? (
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-slate-700">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-medium text-blue-900">
+                      <span>
+                        1 unidade = {formatStockNumber(parsedUnitEquals)} {unitPlural}
+                      </span>
+                      <span>
+                        Saldo: {formatStockQty(stockInOutputUnits, unit)} ({formatEquivalentUnits(stockInOutputUnits, parsedUnitEquals)})
+                      </span>
+                      {parsedCostCents > 0 ? (
+                        <span>
+                          Custo por {unitShort}: {formatBRL(unitOutputCostCents)}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="mt-1 text-slate-600">
+                      Na aba{" "}
+                      <button
+                        type="button"
+                        onClick={() => setTab("servicos")}
+                        className="font-medium text-blue-700 underline"
+                      >
+                        Serviços vinculados
+                      </button>
+                      , informe quantas {unitPlural} cada atendimento consome (ex.: 1 {unitShort} por serviço). Ao vender ou dar entrada em 1 unidade, o estoque movimenta {formatStockNumber(parsedUnitEquals)} {unitPlural} automaticamente.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-line bg-slate-50/80 px-4 py-2.5 text-xs text-ink-soft">
+                    Produto rende vários atendimentos (ex.: 1 frasco de esmalte = 8 mãos)? Mude{" "}
+                    <strong className="text-ink">Registro de saída</strong> para{" "}
+                    <strong className="text-ink">em aplicação / uso</strong> e informe o rendimento em{" "}
+                    <strong className="text-ink">Uma unidade equivale a</strong>.
+                  </div>
+                )}
 
                 <ToggleRow
                   label="Disponível para solicitação"
@@ -411,34 +577,73 @@ export function ProductDrawer({
               </div>
 
               <div className={tab === "servicos" ? "grid gap-3" : "hidden"}>
-                <p className="text-sm text-ink-soft">Serviços que consomem este produto automaticamente.</p>
-                {linked.map((row, index) => (
-                  <div key={index} className="grid gap-2 md:grid-cols-[1fr_120px]">
-                    <SearchSelect
-                      name="linkedServiceId"
-                      placeholder="Buscar serviço..."
-                      value={row.serviceId}
-                      onChange={(serviceId) =>
-                        setLinked((rows) => rows.map((item, i) => (i === index ? { ...item, serviceId } : item)))
-                      }
-                      emptyOption={{ value: "", label: "Selecionar serviço" }}
-                      options={services.map((s) => ({ value: s.id, label: s.name }))}
-                    />
-                    <Input
-                      name="linkedQty"
-                      type="number"
-                      min={0.1}
-                      step="0.1"
-                      value={row.quantity}
-                      onChange={(e) =>
-                        setLinked((rows) =>
-                          rows.map((item, i) => (i === index ? { ...item, quantity: Number(e.target.value) || 0 } : item)),
-                        )
-                      }
-                    />
-                  </div>
-                ))}
-                <Button type="button" variant="outline" onClick={() => setLinked((rows) => [...rows, { serviceId: "", quantity: 1 }])}>
+                <div>
+                  <p className="text-sm text-ink-soft">
+                    Serviços que consomem este produto automaticamente ao finalizar a comanda ou atendimento.
+                  </p>
+                  {isFractional && parsedUnitEquals > 1 ? (
+                    <p className="mt-1 text-xs text-blue-700">
+                      Informe o consumo em <strong>{unitPlural}</strong> (1 unidade = {formatStockNumber(parsedUnitEquals)} {unitPlural}
+                      {parsedCostCents > 0 ? ` · ${formatBRL(unitOutputCostCents)}/${unitShort}` : ""}).
+                    </p>
+                  ) : null}
+                </div>
+                {linked.map((row, index) => {
+                  const rowQty = Math.max(parseInputDecimal(row.quantity, 0), 0);
+                  const rowCostCents =
+                    parsedCostCents > 0 && rowQty > 0
+                      ? Math.round((rowQty / parsedUnitEquals) * parsedCostCents)
+                      : 0;
+                  return (
+                    <div key={index} className="space-y-1">
+                      <div className="grid gap-2 md:grid-cols-[1fr_165px_36px]">
+                        <SearchSelect
+                          name="linkedServiceId"
+                          placeholder="Buscar serviço..."
+                          value={row.serviceId}
+                          onChange={(serviceId) =>
+                            setLinked((rows) => rows.map((item, i) => (i === index ? { ...item, serviceId } : item)))
+                          }
+                          emptyOption={{ value: "", label: "Selecionar serviço" }}
+                          options={services.map((s) => ({ value: s.id, label: s.name }))}
+                        />
+                        <SuffixedInput
+                          name="linkedQty"
+                          inputMode="decimal"
+                          suffix={rowQty === 1 ? unitShort : unitPlural}
+                          value={row.quantity}
+                          onChange={(e) =>
+                            setLinked((rows) =>
+                              rows.map((item, i) => (i === index ? { ...item, quantity: e.target.value } : item)),
+                            )
+                          }
+                        />
+                        <button
+                          type="button"
+                          aria-label="Remover vínculo"
+                          onClick={() =>
+                            setLinked((rows) =>
+                              rows.length > 1 ? rows.filter((_, i) => i !== index) : [{ serviceId: "", quantity: "1" }],
+                            )
+                          }
+                          className="flex h-10 w-9 items-center justify-center rounded-xl border border-line text-ink-soft hover:bg-rose-50 hover:text-rose-700"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                      {row.serviceId && rowQty > 0 ? (
+                        <p className="text-[11px] text-ink-soft">
+                          Abate {formatStockQty(rowQty, unit)} por atendimento
+                          {parsedUnitEquals > 1
+                            ? ` (${formatEquivalentUnits(rowQty, parsedUnitEquals)})`
+                            : ""}
+                          {rowCostCents > 0 ? ` · custo estimado ${formatBRL(rowCostCents)}` : ""}
+                        </p>
+                      ) : null}
+                    </div>
+                  );
+                })}
+                <Button type="button" variant="outline" onClick={() => setLinked((rows) => [...rows, { serviceId: "", quantity: "1" }])}>
                   Adicionar serviço
                 </Button>
               </div>

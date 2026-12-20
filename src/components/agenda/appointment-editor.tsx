@@ -2,13 +2,18 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Bot, CheckCircle2, MessageCircle, Trash2, X } from "lucide-react";
+import { Bot, CheckCircle2, MessageCircle, Plus, Trash2, X } from "lucide-react";
 import { deleteAppointment, saveAppointment, updateAppointmentStatus } from "@/app/actions/appointments";
 import { createComandaFromAppointment } from "@/app/actions/comandas";
 import { Button, Select } from "@/components/ui";
 import { useConfirm } from "@/components/confirm-dialog";
 import { SearchSelect } from "@/components/search-select";
 import { DURATION_OPTIONS, STATUS_COLOR, STATUS_LABEL, type AppointmentStatus } from "@/lib/constants";
+import {
+  defaultAgendaColorsConfig,
+  resolveAppointmentColor,
+  type AgendaColorsConfig,
+} from "@/lib/agenda-colors";
 import { formatTime, minutesToLabel } from "@/lib/dates";
 import { formatBRL } from "@/lib/money";
 import { displayPhoneBR, initials } from "@/lib/utils";
@@ -36,6 +41,8 @@ export function AppointmentEditor({
   professionals,
   services,
   slots,
+  agendaColors,
+  onOpenColorsManager,
   canRemove = true,
   canCreateComanda = true,
   canViewComanda = true,
@@ -51,6 +58,8 @@ export function AppointmentEditor({
   professionals: AgendaProfessional[];
   services: AgendaService[];
   slots: string[];
+  agendaColors?: AgendaColorsConfig;
+  onOpenColorsManager?: () => void;
   canRemove?: boolean;
   canCreateComanda?: boolean;
   canViewComanda?: boolean;
@@ -59,11 +68,14 @@ export function AppointmentEditor({
 }) {
   const router = useRouter();
   const confirm = useConfirm();
+  const colors = agendaColors ?? defaultAgendaColorsConfig();
   const [clientId, setClientId] = useState(appointment?.client.id ?? "");
   const [status, setStatus] = useState<AppointmentStatus>(appointment?.status ?? "PENDING");
+  const [colorId, setColorId] = useState<string>(appointment?.colorId ?? "");
   const [apptDate, setApptDate] = useState(date);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const autoStatusColor = resolveAppointmentColor(colors, status, null);
 
   const [items, setItems] = useState<ItemRow[]>(() => {
     if (appointment?.items.length) {
@@ -104,6 +116,7 @@ export function AppointmentEditor({
         clientId,
         date: apptDate,
         status,
+        colorId: colorId || null,
         items: payload,
       });
       if ("error" in result && result.error) {
@@ -129,7 +142,7 @@ export function AppointmentEditor({
 
   function hasFormChanges(): boolean {
     if (!appointment) return true;
-    if (clientId !== appointment.client.id || apptDate !== date) return true;
+    if (clientId !== appointment.client.id || apptDate !== date || (colorId || null) !== (appointment.colorId ?? null)) return true;
     const validItems = items.filter((item) => item.serviceId);
     if (validItems.length !== appointment.items.length) return true;
     return validItems.some((row, index) => {
@@ -158,6 +171,7 @@ export function AppointmentEditor({
             clientId,
             date: apptDate,
             status: "CONFIRMED",
+            colorId: colorId || null,
             items: payload,
           })
         : await updateAppointmentStatus(appointment.id, "CONFIRMED");
@@ -286,13 +300,71 @@ export function AppointmentEditor({
               <label className="grid gap-1 text-sm">
                 <span className="font-medium text-ink-soft">Status</span>
                 <Select value={status} onChange={(e) => setStatus(e.target.value as AppointmentStatus)}>
-                  {Object.entries(STATUS_LABEL).map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
+                  {Object.entries(STATUS_LABEL).map(([key, fallbackLabel]) => {
+                    const resolved = resolveAppointmentColor(colors, key as AppointmentStatus, null);
+                    return (
+                      <option key={key} value={key}>
+                        {resolved.label || fallbackLabel}
+                      </option>
+                    );
+                  })}
                 </Select>
               </label>
+            </div>
+
+            <div className="mt-4">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="text-sm font-medium text-ink-soft">Cor do agendamento</span>
+                {onOpenColorsManager ? (
+                  <button
+                    type="button"
+                    onClick={onOpenColorsManager}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-wine hover:underline"
+                  >
+                    <Plus size={13} />
+                    Cadastrar / gerenciar cores
+                  </button>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setColorId("")}
+                  className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                    colorId === ""
+                      ? "border-slate-900 bg-slate-900 text-white"
+                      : "border-line bg-white text-ink hover:bg-sand"
+                  }`}
+                >
+                  <span
+                    className="inline-block h-3.5 w-3.5 rounded-xs border border-black/15"
+                    style={{ backgroundColor: autoStatusColor.color }}
+                  />
+                  Automática ({autoStatusColor.label})
+                </button>
+                {colors.custom.map((item) => {
+                  const selectedColor = colorId === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setColorId(item.id)}
+                      className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                        selectedColor
+                          ? "border-slate-900 bg-slate-900 text-white"
+                          : "border-line bg-white text-ink hover:bg-sand"
+                      }`}
+                      title={`${item.name} — ${item.label}`}
+                    >
+                      <span
+                        className="inline-block h-3.5 w-3.5 rounded-xs border border-black/15"
+                        style={{ backgroundColor: item.color }}
+                      />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="mt-6">

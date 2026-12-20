@@ -25,16 +25,16 @@ import { MobileBottomSheet } from "@/components/mobile/mobile-sheet";
 function statusChipStyle(status: string) {
   switch (status) {
     case "CONFIRMED":
-      return "bg-emerald-50 text-emerald-700 border-emerald-200";
+      return "bg-[#25C17B]/15 text-[#147A4B] border-[#25C17B]/40";
     case "IN_PROGRESS":
-      return "bg-gold-soft/80 text-wine-deep border-wine/30";
+      return "bg-[#FFA500]/15 text-[#A86500] border-[#FFA500]/40";
     case "COMPLETED":
-      return "bg-slate-100 text-slate-600 border-slate-200";
+      return "bg-[#5D7684]/15 text-[#3F535E] border-[#5D7684]/40";
     case "CANCELLED":
     case "NO_SHOW":
-      return "bg-rose-50 text-rose-700 border-rose-200";
+      return "bg-[#F86B6B]/15 text-[#B42323] border-[#F86B6B]/40";
     default:
-      return "bg-amber-50 text-amber-800 border-amber-200";
+      return "bg-[#1693F6]/15 text-[#0B5FA5] border-[#1693F6]/40";
   }
 }
 

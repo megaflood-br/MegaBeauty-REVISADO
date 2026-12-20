@@ -7,10 +7,16 @@ import type { CommissionRow } from "@/components/comissoes/types";
 import { loadFinanceCatalog } from "@/lib/finance-catalog";
 import { canManageCommissions, canViewAllCommissions } from "@/lib/permissions";
 
-type ProductUsage = { quantity: number; product: { costCents: number } };
+type ProductUsage = { quantity: number; product: { costCents: number; unitEquals?: number | null } };
 
 function usagesCost(usages: ProductUsage[]) {
-  return consumedProductCents(usages.map((u) => ({ quantity: u.quantity, costCents: u.product.costCents })));
+  return consumedProductCents(
+    usages.map((u) => ({
+      quantity: u.quantity,
+      costCents: u.product.costCents,
+      unitEquals: u.product.unitEquals ?? 1,
+    })),
+  );
 }
 
 export default async function ComissoesPage() {

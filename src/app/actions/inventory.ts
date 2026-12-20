@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
 import { canAccess } from "@/lib/permissions";
-import { nextStock } from "@/lib/stock";
+import { formatStockNumber, nextStock, roundStockQty, stockUnitLabel, unitsToStockQty } from "@/lib/stock";
 import { parseBRLToCents } from "@/lib/money";
 import { zonedDateTime } from "@/lib/dates";
 
@@ -33,8 +33,8 @@ export async function upsertProduct(formData: FormData) {
   const barcode = String(formData.get("barcode") ?? "").trim() || null;
   const brand = String(formData.get("brand") ?? "").trim() || null;
   const categoryId = String(formData.get("categoryId") ?? "") || null;
-  const unit = ["ml", "g"].includes(String(formData.get("unit") ?? "")) ? String(formData.get("unit")) : "un";
-  const unitEquals = Math.max(toNumber(formData.get("unitEquals"), 1), 0.01);
+  const unit = ["ml", "g", "app"].includes(String(formData.get("unit") ?? "")) ? String(formData.get("unit")) : "un";
+  const unitEquals = roundStockQty(Math.max(toNumber(formData.get("unitEquals"), 1), 0.01));
   const costCents = parseBRLToCents(String(formData.get("cost") ?? "0"));
   const saleCents = parseBRLToCents(String(formData.get("sale") ?? "0"));
   const professionalPriceCents = parseBRLToCents(String(formData.get("professionalPrice") ?? "0"));
@@ -44,8 +44,15 @@ export async function upsertProduct(formData: FormData) {
   const returnRaw = Number(formData.get("returnAfterDays") ?? "");
   const returnAfterDays = Number.isFinite(returnRaw) && returnRaw > 0 ? returnRaw : null;
   const minStockRaw = toNumber(formData.get("minStock"), 2);
-  const minStock = minStockRaw > 0 ? minStockRaw : 2;
-  const initialStock = Math.max(toNumber(formData.get("stock"), 0), 0);
+  const minStock = roundStockQty(minStockRaw > 0 ? minStockRaw : 2);
+  const stockField = formData.get("stock");
+  const hasStockField = stockField !== null && String(stockField).trim() !== "";
+  const stockInputMode = String(formData.get("stockInputMode") ?? "output") === "units" ? "units" : "output";
+  const rawStockInput = Math.max(toNumber(stockField, 0), 0);
+  const parsedStock =
+    stockInputMode === "units" && unitEquals !== 1
+      ? unitsToStockQty(rawStockInput, unitEquals)
+      : roundStockQty(rawStockInput);
   const imageUrl = String(formData.get("imageUrl") ?? "").trim() || null;
   const notes = String(formData.get("notes") ?? "").trim() || null;
   const requestAvailable = String(formData.get("requestAvailable") ?? "") !== "0";
@@ -65,10 +72,13 @@ export async function upsertProduct(formData: FormData) {
   const serviceIds = formData.getAll("linkedServiceId").map(String);
   const serviceQtys = formData.getAll("linkedQty").map(String);
   const services = serviceIds
-    .map((serviceId, index) => ({
-      serviceId,
-      quantity: Number(serviceQtys[index] ?? 1) || 1,
-    }))
+    .map((serviceId, index) => {
+      const qty = roundStockQty(toNumber(serviceQtys[index] ?? "1", 1));
+      return {
+        serviceId,
+        quantity: qty > 0 ? qty : 1,
+      };
+    })
     .filter((row) => row.serviceId);
 
   const data = {
@@ -99,7 +109,25 @@ export async function upsertProduct(formData: FormData) {
     if (id) {
       const existing = await prisma.product.findFirst({ where: { id, tenantId: session.tenantId } });
       if (!existing) return { error: "Produto não encontrado." };
-      await prisma.product.update({ where: { id }, data });
+      const shouldUpdateStock = hasStockField && Math.abs(parsedStock - existing.stock) > 0.0001;
+      await prisma.product.update({
+        where: { id },
+        data: {
+          ...data,
+          ...(shouldUpdateStock ? { stock: parsedStock } : {}),
+        },
+      });
+      if (shouldUpdateStock) {
+        await prisma.stockMovement.create({
+          data: {
+            tenantId: session.tenantId,
+            productId: id,
+            type: "ADJUST",
+            quantity: parsedStock,
+            reason: "Ajuste no cadastro do produto",
+          },
+        });
+      }
       await prisma.serviceProduct.deleteMany({ where: { productId: id } });
       if (services.length) {
         await prisma.serviceProduct.createMany({
@@ -108,15 +136,15 @@ export async function upsertProduct(formData: FormData) {
       }
     } else {
       const created = await prisma.product.create({
-        data: { tenantId: session.tenantId, stock: initialStock, ...data },
+        data: { tenantId: session.tenantId, stock: parsedStock, ...data },
       });
-      if (initialStock > 0) {
+      if (parsedStock > 0) {
         await prisma.stockMovement.create({
           data: {
             tenantId: session.tenantId,
             productId: created.id,
             type: "IN",
-            quantity: initialStock,
+            quantity: parsedStock,
             reason: "Estoque inicial",
           },
         });
@@ -140,15 +168,31 @@ export async function moveStock(formData: FormData) {
   const { session } = await requireTenant();
   const productId = String(formData.get("productId") ?? "");
   const type = String(formData.get("type") ?? "IN") as "IN" | "OUT" | "ADJUST";
-  const quantity = toNumber(formData.get("quantity"), 0);
-  const reason = String(formData.get("reason") ?? "") || null;
+  const rawQuantity = toNumber(formData.get("quantity"), 0);
+  const quantityMode = String(formData.get("quantityMode") ?? "output") === "units" ? "units" : "output";
+  const reasonInput = String(formData.get("reason") ?? "").trim();
 
-  if (quantity <= 0) return { error: "Informe uma quantidade." };
+  if (type !== "ADJUST" && rawQuantity <= 0) return { error: "Informe uma quantidade." };
+  if (type === "ADJUST" && rawQuantity < 0) return { error: "Informe uma quantidade válida." };
 
   const product = await prisma.product.findFirst({
     where: { id: productId, tenantId: session.tenantId },
   });
   if (!product) return { error: "Produto não encontrado." };
+
+  const quantity =
+    quantityMode === "units" && product.unitEquals > 1
+      ? unitsToStockQty(rawQuantity, product.unitEquals)
+      : roundStockQty(rawQuantity);
+  const unitNote =
+    quantityMode === "units" && product.unitEquals > 1
+      ? `${formatStockNumber(rawQuantity)} un × ${formatStockNumber(product.unitEquals)} ${stockUnitLabel(product.unit, true)}`
+      : null;
+  const reason = reasonInput
+    ? unitNote
+      ? `${reasonInput} (${unitNote})`
+      : reasonInput
+    : unitNote;
 
   const stock = nextStock(product.stock, type, quantity);
   await prisma.product.update({ where: { id: product.id }, data: { stock } });
@@ -169,16 +213,22 @@ export async function createProductLot(formData: FormData) {
   const { session } = await requireTenant();
   const productId = String(formData.get("productId") ?? "");
   const code = String(formData.get("code") ?? "").trim();
-  const quantity = toNumber(formData.get("quantity"), 0);
+  const rawQuantity = toNumber(formData.get("quantity"), 0);
+  const quantityMode = String(formData.get("quantityMode") ?? "output") === "units" ? "units" : "output";
   const expires = String(formData.get("expiresAt") ?? "");
 
   if (!productId) return { error: "Selecione o produto." };
   if (!code) return { error: "Informe o código do lote." };
-  if (quantity <= 0) return { error: "Informe a quantidade." };
+  if (rawQuantity <= 0) return { error: "Informe a quantidade." };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(expires)) return { error: "Informe a validade." };
 
   const product = await prisma.product.findFirst({ where: { id: productId, tenantId: session.tenantId } });
   if (!product) return { error: "Produto não encontrado." };
+
+  const quantity =
+    quantityMode === "units" && product.unitEquals > 1
+      ? unitsToStockQty(rawQuantity, product.unitEquals)
+      : roundStockQty(rawQuantity);
 
   await prisma.productLot.create({
     data: {
@@ -191,7 +241,7 @@ export async function createProductLot(formData: FormData) {
   });
   await prisma.product.update({
     where: { id: productId },
-    data: { stock: product.stock + quantity },
+    data: { stock: nextStock(product.stock, "IN", quantity) },
   });
   await prisma.stockMovement.create({
     data: {

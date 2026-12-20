@@ -10,7 +10,9 @@ import { WebImagePicker } from "@/components/web-image-picker";
 import { deleteService, upsertService } from "@/app/actions/services";
 import { DURATION_OPTIONS } from "@/lib/constants";
 import { minutesToLabel } from "@/lib/dates";
+import { formatBRL } from "@/lib/money";
 import { readProductPhoto } from "@/lib/product-photo";
+import { formatEquivalentUnits, formatStockQty, stockUnitLabel } from "@/lib/stock";
 import { cn, initials } from "@/lib/utils";
 import type { ServiceFormValue } from "@/components/servicos/types";
 
@@ -42,7 +44,7 @@ export function ServiceDrawer({
   open: boolean;
   service: ServiceFormValue | null;
   categories: { id: string; name: string }[];
-  products: { id: string; name: string }[];
+  products: { id: string; name: string; unit?: string; unitEquals?: number; costCents?: number }[];
   enableWebImageSearch?: boolean;
   canRemove?: boolean;
   onClose: () => void;
@@ -62,7 +64,9 @@ export function ServiceDrawer({
   const [online, setOnline] = useState(service?.onlineBooking ?? true);
   const [favorite, setFavorite] = useState(service?.favorite ?? false);
   const [consumed, setConsumed] = useState(
-    service?.products.length ? service.products : [{ productId: "", quantity: 1 }],
+    service?.products.length
+      ? service.products.map((row) => ({ productId: row.productId, quantity: String(row.quantity).replace(".", ",") }))
+      : [{ productId: "", quantity: "1" }],
   );
 
   const durationValues = new Set(DURATION_OPTIONS);
@@ -344,33 +348,79 @@ export function ServiceDrawer({
               </div>
 
               <div className={tab === "produtos" ? "grid gap-3" : "hidden"}>
-                {consumed.map((row, index) => (
-                  <div key={index} className="grid gap-2 md:grid-cols-[1fr_120px]">
-                    <SearchSelect
-                      name="consumedProductId"
-                      placeholder="Buscar produto..."
-                      value={row.productId}
-                      onChange={(productId) =>
-                        setConsumed((rows) => rows.map((item, i) => (i === index ? { ...item, productId } : item)))
-                      }
-                      emptyOption={{ value: "", label: "Selecionar produto" }}
-                      options={products.map((p) => ({ value: p.id, label: p.name }))}
-                    />
-                    <Input
-                      name="consumedQty"
-                      type="number"
-                      min={0.1}
-                      step="0.1"
-                      value={row.quantity}
-                      onChange={(e) =>
-                        setConsumed((rows) =>
-                          rows.map((item, i) => (i === index ? { ...item, quantity: Number(e.target.value) || 0 } : item)),
-                        )
-                      }
-                    />
-                  </div>
-                ))}
-                <Button type="button" variant="outline" onClick={() => setConsumed((rows) => [...rows, { productId: "", quantity: 1 }])}>
+                <p className="text-sm text-ink-soft">
+                  Informe quanto de cada produto é consumido em 1 execução deste serviço (na unidade de saída cadastrada no produto).
+                </p>
+                {consumed.map((row, index) => {
+                  const selectedProduct = products.find((p) => p.id === row.productId);
+                  const unit = selectedProduct?.unit ?? "un";
+                  const unitEquals = selectedProduct?.unitEquals && selectedProduct.unitEquals > 0 ? selectedProduct.unitEquals : 1;
+                  const qtyNum = Number(String(row.quantity).replace(",", "."));
+                  const validQty = Number.isFinite(qtyNum) && qtyNum > 0 ? qtyNum : 0;
+                  const unitSuffix = stockUnitLabel(unit, validQty !== 1);
+                  const estCostCents =
+                    selectedProduct?.costCents && validQty > 0
+                      ? Math.round((validQty / unitEquals) * selectedProduct.costCents)
+                      : 0;
+                  return (
+                    <div key={index} className="space-y-1">
+                      <div className="grid gap-2 md:grid-cols-[1fr_165px_36px]">
+                        <SearchSelect
+                          name="consumedProductId"
+                          placeholder="Buscar produto..."
+                          value={row.productId}
+                          onChange={(productId) =>
+                            setConsumed((rows) => rows.map((item, i) => (i === index ? { ...item, productId } : item)))
+                          }
+                          emptyOption={{ value: "", label: "Selecionar produto" }}
+                          options={products.map((p) => ({
+                            value: p.id,
+                            label:
+                              p.unit && p.unit !== "un"
+                                ? `${p.name} (${stockUnitLabel(p.unit, true)})`
+                                : p.name,
+                          }))}
+                        />
+                        <div className="relative">
+                          <Input
+                            name="consumedQty"
+                            inputMode="decimal"
+                            className="pr-24"
+                            value={row.quantity}
+                            onChange={(e) =>
+                              setConsumed((rows) =>
+                                rows.map((item, i) => (i === index ? { ...item, quantity: e.target.value } : item)),
+                              )
+                            }
+                          />
+                          <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-ink-soft">
+                            {unitSuffix}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="Remover produto"
+                          onClick={() =>
+                            setConsumed((rows) =>
+                              rows.length > 1 ? rows.filter((_, i) => i !== index) : [{ productId: "", quantity: "1" }],
+                            )
+                          }
+                          className="flex h-10 w-9 items-center justify-center rounded-xl border border-line text-ink-soft hover:bg-rose-50 hover:text-rose-700"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                      {selectedProduct && validQty > 0 ? (
+                        <p className="text-[11px] text-ink-soft">
+                          Abate {formatStockQty(validQty, unit)}
+                          {unitEquals > 1 ? ` (${formatEquivalentUnits(validQty, unitEquals)})` : ""}
+                          {estCostCents > 0 ? ` · custo estimado ${formatBRL(estCostCents)}` : ""}
+                        </p>
+                      ) : null}
+                    </div>
+                  );
+                })}
+                <Button type="button" variant="outline" onClick={() => setConsumed((rows) => [...rows, { productId: "", quantity: "1" }])}>
                   Adicionar produto
                 </Button>
               </div>

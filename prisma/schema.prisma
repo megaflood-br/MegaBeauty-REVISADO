@@ -58,6 +58,7 @@ model Tenant {
   metaAppSecret       String?
   metaGraphVersion    String?
   platformModulesJson String   @default("{}")
+  agendaColorsJson    String   @default("{}")
   instagramUserId     String?
   instagramUsername   String?
   instagramPageId     String?
@@ -510,6 +511,7 @@ model Appointment {
   startAt        DateTime
   endAt          DateTime
   status         String   @default("PENDING")
+  colorId        String?
   notes          String?
   source         String   @default("balcao")
   createdAt      DateTime @default(now())

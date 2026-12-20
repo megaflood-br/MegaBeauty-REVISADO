@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { requireSupplier, requireTenant } from "@/lib/tenant";
-import { nextStock } from "@/lib/stock";
+import { nextStock, unitsToStockQty } from "@/lib/stock";
 import {
   asSupplierPayMethod,
   canChangeSupplierOrder,
@@ -205,7 +205,8 @@ export async function receiveSupplierOrder(formData: FormData) {
       },
     });
     if (existing) {
-      const stock = nextStock(existing.stock, "IN", item.quantity);
+      const addedQty = unitsToStockQty(item.quantity, existing.unitEquals);
+      const stock = nextStock(existing.stock, "IN", addedQty);
       await prisma.$transaction([
         prisma.product.update({ where: { id: existing.id }, data: { stock, costCents: item.unitCents } }),
         prisma.stockMovement.create({
@@ -213,7 +214,7 @@ export async function receiveSupplierOrder(formData: FormData) {
             tenantId: session.tenantId,
             productId: existing.id,
             type: "IN",
-            quantity: item.quantity,
+            quantity: addedQty,
             reason: `Pedido ${order.pickupCode ?? order.id.slice(-6).toUpperCase()} · ${order.supplierTenant.name}`,
           },
         }),

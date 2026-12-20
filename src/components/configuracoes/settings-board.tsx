@@ -9,9 +9,11 @@ import { parseIssuerAddress } from "@/lib/contora";
 import { SETTINGS_TABS, type SettingsTab } from "@/lib/settings";
 import { ImportClientsForm } from "@/components/configuracoes/import-clients";
 import { SalonLogoField } from "@/components/configuracoes/salon-logo-field";
+import { AgendaColorsManager } from "@/components/agenda/agenda-colors-manager";
 import { SalonCityField } from "@/components/fornecedor/city-picker";
 import { WhatsAppConnect } from "@/components/whatsapp/whatsapp-connect";
 import { resolveCityLabel } from "@/lib/br-cities";
+import type { AgendaColorsConfig } from "@/lib/agenda-colors";
 import type { CashbackConfig } from "@/lib/cashback";
 import type { WhatsAppLive } from "@/lib/whatsapp-live";
 import { loadPlatformBrandName } from "@/lib/load-system-brand";
@@ -38,6 +40,8 @@ export function SettingsBoard({
   cashback,
   fiscal,
   whatsapp,
+  agendaColors,
+  canEditColors,
   canImport,
 }: {
   tab: SettingsTab;
@@ -45,6 +49,8 @@ export function SettingsBoard({
   cashback: CashbackConfig;
   fiscal: FiscalConfig & { hasPlatformToken: boolean; cscTokenMasked: string };
   whatsapp: WhatsAppLive;
+  agendaColors: AgendaColorsConfig;
+  canEditColors: boolean;
   canImport: boolean;
 }) {
   const current = SETTINGS_TABS.find((item) => item.id === tab) ?? SETTINGS_TABS[0];
@@ -79,7 +85,11 @@ export function SettingsBoard({
         })}
       </div>
 
-      {tab === "whatsapp" ? (
+      {tab === "cores" ? (
+        <Card>
+          <AgendaColorsManager initialConfig={agendaColors} canEdit={canEditColors} />
+        </Card>
+      ) : tab === "whatsapp" ? (
         <Card>
           <WhatsAppConnect initial={whatsapp} />
         </Card>

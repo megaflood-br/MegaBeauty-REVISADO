@@ -6,7 +6,7 @@ import { ensureProfessionalCommissionRuleTable, prisma } from "@/lib/db";
 import { checkPlatformModule } from "@/lib/platform-modules-server";
 import { requireTenant } from "@/lib/tenant";
 import { calculateCommission } from "@/lib/commissions";
-import { nextStock } from "@/lib/stock";
+import { nextStock, roundStockQty, unitsToStockQty } from "@/lib/stock";
 import {
   allocatePayments,
   comandaSubtotal,
@@ -817,14 +817,15 @@ async function finalizeOpenComanda(
         where: { id: item.productId, tenantId },
       });
       if (!product) continue;
-      const stock = nextStock(product.stock, "OUT", item.quantity);
+      const deductedQty = unitsToStockQty(item.quantity, product.unitEquals);
+      const stock = nextStock(product.stock, "OUT", deductedQty);
       await prisma.product.update({ where: { id: product.id }, data: { stock } });
       await prisma.stockMovement.create({
         data: {
           tenantId,
           productId: product.id,
           type: "OUT",
-          quantity: item.quantity,
+          quantity: deductedQty,
           reason: `Comanda #${comanda.number}`,
           comandaId: comanda.id,
           appointmentId: comanda.appointmentId,
@@ -837,7 +838,7 @@ async function finalizeOpenComanda(
           where: { id: usage.productId, tenantId },
         });
         if (!product) continue;
-        const qty = usage.quantity * item.quantity;
+        const qty = roundStockQty(usage.quantity * item.quantity);
         const stock = nextStock(product.stock, "OUT", qty);
         await prisma.product.update({ where: { id: product.id }, data: { stock } });
         await prisma.stockMovement.create({

@@ -17,7 +17,7 @@ export default async function ServicosPage() {
     prisma.product.findMany({
       where: { tenantId: session.tenantId, active: true },
       orderBy: { name: "asc" },
-      select: { id: true, name: true },
+      select: { id: true, name: true, unit: true, unitEquals: true, costCents: true },
     }),
   ]);
 

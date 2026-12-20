@@ -132,8 +132,13 @@ export function sumCommissions(items: { amountCents: number; status: string }[])
   );
 }
 
-export function consumedProductCents(usages: { quantity: number; costCents: number }[]) {
-  return Math.round(usages.reduce((sum, item) => sum + item.quantity * item.costCents, 0));
+export function consumedProductCents(usages: { quantity: number; costCents: number; unitEquals?: number }[]) {
+  return Math.round(
+    usages.reduce((sum, item) => {
+      const eq = item.unitEquals && item.unitEquals > 0 ? item.unitEquals : 1;
+      return sum + (item.quantity / eq) * item.costCents;
+    }, 0),
+  );
 }
 
 export function availableCommission(params: {

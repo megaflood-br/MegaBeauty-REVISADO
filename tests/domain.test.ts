@@ -7,7 +7,15 @@ import {
   sumCommissions,
 } from "@/lib/commissions";
 import { hasConflict, validateScheduleBlockWindow } from "@/lib/appointments";
-import { formatStockQty, isLowStock, nextStock } from "@/lib/stock";
+import {
+  costPerOutputUnitCents,
+  formatEquivalentUnits,
+  formatStockQty,
+  isLowStock,
+  nextStock,
+  stockQtyToUnits,
+  unitsToStockQty,
+} from "@/lib/stock";
 import {
   answerAssistantIntent,
   answerFreeSlots,
@@ -33,6 +41,15 @@ import {
 } from "@/lib/comandas";
 import { centsToPoints, defaultCashbackConfig, earnCashbackCents, maxRedeemCents, pointsToCents } from "@/lib/cashback";
 import { parseSettingsTab, settingsPath } from "@/lib/settings";
+import {
+  DEFAULT_SYSTEM_AGENDA_COLORS,
+  isLightHexColor,
+  normalizeAgendaColorsConfig,
+  parseAgendaColorsConfig,
+  resolveAppointmentColor,
+  resolveBlockColor,
+  serializeAgendaColorsConfig,
+} from "@/lib/agenda-colors";
 import {
   appointmentStatusTrigger,
   CAMPAIGN_CATALOG,
@@ -2146,7 +2163,7 @@ describe("recepcionista virtual", () => {
     expect(formatAppointmentStatusMessage({ ...base, status: "COMPLETED" })).toMatch(/concluído/i);
     expect(formatAppointmentStatusMessage({ ...base, status: "CANCELLED" })).toMatch(/cancelado/i);
     expect(formatAppointmentStatusMessage({ ...base, status: "NO_SHOW" })).toMatch(/não pôde comparecer/i);
-    expect(formatAppointmentStatusMessage({ ...base, status: "PENDING" })).toMatch(/Pendente/i);
+    expect(formatAppointmentStatusMessage({ ...base, status: "PENDING" })).toMatch(/Não confirmado/i);
     expect(formatAppointmentStatusMessage({ ...base, status: "AI_BOOKED" })).toMatch(/Agendado pela IA/i);
   });
 
@@ -3804,6 +3821,158 @@ describe("comissões personalizadas por serviço e auxiliar", () => {
       professionalDiscountCents: 750,
       establishmentDiscountCents: 750,
     });
+  });
+});
+
+describe("cores da agenda (padrão Belasis e cores personalizadas)", () => {
+  it("mantém o padrão de 6 cores de status e aba cores em configurações", () => {
+    expect(DEFAULT_SYSTEM_AGENDA_COLORS.CONFIRMED).toEqual({
+      name: "Verde",
+      label: "Confirmado",
+      color: "#25C17B",
+    });
+    expect(DEFAULT_SYSTEM_AGENDA_COLORS.PENDING).toEqual({
+      name: "Azul",
+      label: "Não confirmado",
+      color: "#1693F6",
+    });
+    expect(DEFAULT_SYSTEM_AGENDA_COLORS.IN_PROGRESS).toEqual({
+      name: "Laranja",
+      label: "Aguardando",
+      color: "#FFA500",
+    });
+    expect(DEFAULT_SYSTEM_AGENDA_COLORS.CANCELLED).toEqual({
+      name: "Vermelho",
+      label: "Cancelado",
+      color: "#F86B6B",
+    });
+    expect(DEFAULT_SYSTEM_AGENDA_COLORS.COMPLETED).toEqual({
+      name: "Cinza Azulado",
+      label: "Faturado",
+      color: "#5D7684",
+    });
+    expect(DEFAULT_SYSTEM_AGENDA_COLORS.OCCUPATION).toEqual({
+      name: "Cinza",
+      label: "Ocupação",
+      color: "#CBD5E1",
+    });
+
+    expect(STATUS_LABEL.CONFIRMED).toBe("Confirmado");
+    expect(STATUS_LABEL.PENDING).toBe("Não confirmado");
+    expect(STATUS_LABEL.IN_PROGRESS).toBe("Aguardando");
+    expect(STATUS_LABEL.CANCELLED).toBe("Cancelado");
+    expect(STATUS_LABEL.COMPLETED).toBe("Faturado");
+    expect(parseSettingsTab("cores")).toBe("cores");
+    expect(settingsPath("cores")).toBe("/configuracoes?tab=cores");
+  });
+
+  it("normaliza, serializa e resolve cores personalizadas e contraste", () => {
+    const empty = parseAgendaColorsConfig("invalid-json");
+    expect(empty.system.CONFIRMED.color).toBe("#25C17B");
+    expect(empty.custom).toEqual([]);
+
+    const config = normalizeAgendaColorsConfig({
+      system: {
+        CONFIRMED: { name: "Verde", label: "Confirmado", color: "#25c17b" },
+      },
+      custom: [
+        { id: "vip", name: "Roxo", label: "Cliente VIP", color: "#8b5cf6" },
+        { id: "vip", name: "Rosa", label: "Noiva", color: "#EC4899" },
+        { id: "vazio", name: "   ", label: "   ", color: "#000000" },
+      ],
+    });
+
+    expect(config.custom).toHaveLength(2);
+    expect(config.custom[0]).toEqual({
+      id: "vip",
+      name: "Roxo",
+      label: "Cliente VIP",
+      color: "#8B5CF6",
+    });
+    expect(config.custom[1].id).not.toBe("vip");
+    expect(config.custom[1].color).toBe("#EC4899");
+
+    const reparsed = parseAgendaColorsConfig(serializeAgendaColorsConfig(config));
+    expect(reparsed).toEqual(config);
+
+    // Cor automática pelo status
+    expect(resolveAppointmentColor(reparsed, "PENDING", null)).toMatchObject({
+      color: "#1693F6",
+      label: "Não confirmado",
+      isCustom: false,
+      textDark: false,
+    });
+    expect(resolveAppointmentColor(reparsed, "IN_PROGRESS", null)).toMatchObject({
+      color: "#FFA500",
+      label: "Aguardando",
+      isCustom: false,
+    });
+    expect(resolveAppointmentColor(reparsed, "COMPLETED", null)).toMatchObject({
+      color: "#5D7684",
+      label: "Faturado",
+      isCustom: false,
+      textDark: false,
+    });
+
+    // Cor personalizada selecionada no agendamento prevalece sobre status
+    expect(resolveAppointmentColor(reparsed, "PENDING", "vip")).toMatchObject({
+      color: "#8B5CF6",
+      label: "Cliente VIP",
+      isCustom: true,
+    });
+
+    // Cor personalizada removida/inexistente volta ao padrão do status
+    expect(resolveAppointmentColor(reparsed, "CONFIRMED", "inexistente")).toMatchObject({
+      color: "#25C17B",
+      label: "Confirmado",
+      isCustom: false,
+    });
+
+    // Bloqueio usa Ocupação (cinza claro) e contraste detecta fundo claro vs escuro
+    expect(resolveBlockColor(reparsed)).toMatchObject({
+      color: "#CBD5E1",
+      label: "Ocupação",
+      textDark: true,
+    });
+    expect(isLightHexColor("#CBD5E1")).toBe(true);
+    expect(isLightHexColor("#25C17B")).toBe(false);
+    expect(isLightHexColor("#5D7684")).toBe(false);
+  });
+});
+
+describe("rendimento e controle fracionado de estoque (aplicações / ml / g)", () => {
+  it("converte unidades para aplicações, abate por atendimento e calcula custo proporcional", () => {
+    // 10 frascos de esmalte, cada frasco rende 8 mãos (aplicações)
+    const initialStock = unitsToStockQty(10, 8);
+    expect(initialStock).toBe(80);
+    expect(formatStockQty(initialStock, "app")).toBe("80 aplicações");
+    expect(formatEquivalentUnits(initialStock, 8)).toBe("10 unidades");
+
+    // 1 manicure consome 1 aplicação
+    const afterOne = nextStock(initialStock, "OUT", 1);
+    expect(afterOne).toBe(79);
+    expect(stockQtyToUnits(afterOne, 8)).toBe(9.875);
+    expect(formatEquivalentUnits(afterOne, 8)).toBe("9,88 unidades");
+
+    // Após 8 manicures, abateu exatamente 1 frasco (sobram 9 frascos = 72 aplicações)
+    let balance = initialStock;
+    for (let i = 0; i < 8; i += 1) {
+      balance = nextStock(balance, "OUT", 1);
+    }
+    expect(balance).toBe(72);
+    expect(stockQtyToUnits(balance, 8)).toBe(9);
+    expect(formatStockQty(1, "app")).toBe("1 aplicação");
+
+    // Venda direta de 2 frascos abate 16 aplicações
+    const afterSale = nextStock(balance, "OUT", unitsToStockQty(2, 8));
+    expect(afterSale).toBe(56);
+
+    // Custo proporcional na comissão: frasco R$ 8,00 / 8 aplicações = R$ 1,00 por manicure
+    expect(costPerOutputUnitCents(800, 8)).toBe(100);
+    expect(consumedProductCents([{ quantity: 1, costCents: 800, unitEquals: 8 }])).toBe(100);
+    expect(consumedProductCents([{ quantity: 2, costCents: 800, unitEquals: 8 }])).toBe(200);
+    // Retrocompatível quando unitEquals não é informado
+    expect(consumedProductCents([{ quantity: 2, costCents: 800 }])).toBe(1600);
   });
 });
 

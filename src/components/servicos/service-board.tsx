@@ -21,7 +21,7 @@ export function ServiceBoard({
 }: {
   services: ServiceFormValue[];
   categories: { id: string; name: string }[];
-  products: { id: string; name: string }[];
+  products: { id: string; name: string; unit?: string; unitEquals?: number; costCents?: number }[];
   enableWebImageSearch?: boolean;
   canRemove?: boolean;
 }) {

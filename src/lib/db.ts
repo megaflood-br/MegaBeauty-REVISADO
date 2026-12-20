@@ -9,6 +9,7 @@ const globalForPrisma = globalThis as unknown as {
   prisma?: ReturnType<typeof applyTenantIsolation>;
   commissionRuleTableReady?: Promise<void>;
   planModulesColumnReady?: Promise<void>;
+  agendaColorsColumnsReady?: Promise<void>;
 };
 
 function resolveDatabaseUrl() {
@@ -112,6 +113,7 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
   const comandaItemFields = models?.ComandaItem?.fields;
   const userFields = models?.User?.fields;
   const platformPlanFields = models?.PlatformPlan?.fields;
+  const appointmentFields = models?.Appointment?.fields;
   return Boolean(
     productFields?.some((field) => field.name === "imageUrl") &&
       tenantFields?.some((field) => field.name === "servedCities") &&
@@ -133,6 +135,8 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
       tenantFields?.some((field) => field.name === "metaPhoneNumberId") &&
       tenantFields?.some((field) => field.name === "evolutionQr") &&
       tenantFields?.some((field) => field.name === "platformModulesJson") &&
+      tenantFields?.some((field) => field.name === "agendaColorsJson") &&
+      appointmentFields?.some((field) => field.name === "colorId") &&
       tenantFields?.some((field) => field.name === "metaAppId") &&
       tenantFields?.some((field) => field.name === "instagramUserId"),
   );
@@ -254,5 +258,51 @@ export async function ensurePlatformPlanModulesColumn(): Promise<void> {
   }
   await globalForPrisma.planModulesColumnReady;
 }
+
+/**
+ * Ensures `Tenant.agendaColorsJson` and `Appointment.colorId` columns exist
+ * on existing SQLite production databases even if booted directly via `next start`.
+ */
+export async function ensureAgendaColorColumns(): Promise<void> {
+  if (!resolveDatabaseUrl().startsWith("file:")) return;
+  if (!globalForPrisma.agendaColorsColumnsReady) {
+    globalForPrisma.agendaColorsColumnsReady = (async () => {
+      const tenantCols = await unscopedPrisma.$queryRawUnsafe<{ name: string }[]>(
+        `PRAGMA table_info("Tenant")`,
+      );
+      if (tenantCols.length > 0 && !tenantCols.some((c) => c.name === "agendaColorsJson")) {
+        await unscopedPrisma.$executeRawUnsafe(
+          `ALTER TABLE "Tenant" ADD COLUMN "agendaColorsJson" TEXT NOT NULL DEFAULT '{}'`,
+        );
+      }
+
+      const apptCols = await unscopedPrisma.$queryRawUnsafe<{ name: string }[]>(
+        `PRAGMA table_info("Appointment")`,
+      );
+      if (apptCols.length > 0 && !apptCols.some((c) => c.name === "colorId")) {
+        await unscopedPrisma.$executeRawUnsafe(
+          `ALTER TABLE "Appointment" ADD COLUMN "colorId" TEXT`,
+        );
+      }
+    })().catch((err) => {
+      globalForPrisma.agendaColorsColumnsReady = undefined;
+      console.error("[db] Failed to ensure agenda color columns:", err);
+    });
+  }
+  await globalForPrisma.agendaColorsColumnsReady;
+}
+
+/**
+ * Runs all idempotent runtime SQLite schema guards once per server process
+ * so production deployments booted without `prisma db push` never fail with P2021/P2022.
+ */
+export async function ensureRuntimeSchema(): Promise<void> {
+  await Promise.all([
+    ensureProfessionalCommissionRuleTable(),
+    ensurePlatformPlanModulesColumn(),
+    ensureAgendaColorColumns(),
+  ]);
+}
+
 
 

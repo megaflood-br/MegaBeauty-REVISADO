@@ -15,10 +15,12 @@ import {
   Link2,
   Lock,
   MessageCircle,
+  Palette,
   XCircle,
 } from "lucide-react";
 import { updateAppointmentStatus } from "@/app/actions/appointments";
 import { AppointmentEditor } from "@/components/agenda/appointment-editor";
+import { AgendaColorsModal } from "@/components/agenda/agenda-colors-manager";
 import { ScheduleBlockEditor } from "@/components/agenda/schedule-block-editor";
 import type {
   AgendaAppointment,
@@ -28,8 +30,14 @@ import type {
   AgendaService,
   PendingOnlineRequest,
 } from "@/components/agenda/types";
-import { Avatar, Badge, Button } from "@/components/ui";
-import { STATUS_COLOR, STATUS_LABEL, type AppointmentStatus } from "@/lib/constants";
+import { Avatar, Button } from "@/components/ui";
+import {
+  SYSTEM_AGENDA_COLOR_KEYS,
+  defaultAgendaColorsConfig,
+  resolveAppointmentColor,
+  resolveBlockColor,
+  type AgendaColorsConfig,
+} from "@/lib/agenda-colors";
 import {
   buildSlots,
   formatDayLabel,
@@ -149,10 +157,12 @@ export function AgendaBoard({
   canEdit = true,
   canRemove = true,
   canBlockSlots = false,
+  canManageColors = true,
   canViewAll = true,
   canCreateComanda = true,
   canViewComanda = true,
   hidePhones = false,
+  agendaColors,
 }: {
   date: string;
   bookingSlug?: string;
@@ -169,13 +179,17 @@ export function AgendaBoard({
   canEdit?: boolean;
   canRemove?: boolean;
   canBlockSlots?: boolean;
+  canManageColors?: boolean;
   canViewAll?: boolean;
   canCreateComanda?: boolean;
   canViewComanda?: boolean;
   hidePhones?: boolean;
+  agendaColors?: AgendaColorsConfig;
 }) {
   const router = useRouter();
   const slots = useMemo(() => buildSlots(openTime, closeTime, slotMinutes), [openTime, closeTime, slotMinutes]);
+  const [colorsConfig, setColorsConfig] = useState<AgendaColorsConfig>(() => agendaColors ?? defaultAgendaColorsConfig());
+  const [colorsModalOpen, setColorsModalOpen] = useState(false);
   const [draft, setDraft] = useState<{ professionalId: string; time: string } | null>(null);
   const [selected, setSelected] = useState<AgendaAppointment | null>(null);
   const [blockDraft, setBlockDraft] = useState<{ professionalId: string; time: string } | null>(null);
@@ -185,6 +199,7 @@ export function AgendaBoard({
   const [queueBusyId, setQueueBusyId] = useState<string | null>(null);
   const [queueNotice, setQueueNotice] = useState<string | null>(null);
   const [, startTransition] = useTransition();
+  const blockTheme = resolveBlockColor(colorsConfig);
 
   const openMin = parseHHmm(openTime);
   const closeMin = parseHHmm(closeTime);
@@ -265,6 +280,12 @@ export function AgendaBoard({
             >
               <Lock size={15} />
               Bloquear horário
+            </Button>
+          ) : null}
+          {canManageColors ? (
+            <Button type="button" variant="outline" onClick={() => setColorsModalOpen(true)}>
+              <Palette size={15} />
+              Cores
             </Button>
           ) : null}
           <Link href={`/agenda?date=${shiftCalendarDate(date, -1)}`} className="rounded-full border border-line p-2">
@@ -386,17 +407,36 @@ export function AgendaBoard({
       ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
-        {Object.entries(STATUS_LABEL).map(([key, label]) => (
-          <Badge key={key} color={STATUS_COLOR[key as AppointmentStatus]}>
-            {label}
-          </Badge>
-        ))}
-        {canBlockSlots || blocks.length > 0 ? (
-          <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-            <Lock size={11} />
-            Bloqueado{blocks.length > 0 ? ` (${blocks.length})` : ""}
+        {SYSTEM_AGENDA_COLOR_KEYS.map((key) => {
+          const item = colorsConfig.system[key];
+          return (
+            <span
+              key={key}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-medium text-slate-700"
+              title={`${item.name} — ${item.label}`}
+            >
+              <span
+                className="inline-block h-2.5 w-2.5 shrink-0 rounded-xs border border-black/10"
+                style={{ backgroundColor: item.color }}
+              />
+              {item.label}
+              {key === "OCCUPATION" && blocks.length > 0 ? ` (${blocks.length})` : ""}
+            </span>
+          );
+        })}
+        {colorsConfig.custom.map((item) => (
+          <span
+            key={item.id}
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-medium text-slate-700"
+            title={`${item.name} — ${item.label}`}
+          >
+            <span
+              className="inline-block h-2.5 w-2.5 shrink-0 rounded-xs border border-black/10"
+              style={{ backgroundColor: item.color }}
+            />
+            {item.label}
           </span>
-        ) : null}
+        ))}
         {appointments.some((a) => a.status === "AI_BOOKED") ? (
           canEdit ? (
             <button
@@ -515,21 +555,22 @@ export function AgendaBoard({
                         if (!canBlockSlots) return;
                         setSelectedBlock(item.block);
                       }}
-                      className={`absolute left-1 right-1 overflow-hidden rounded-lg border border-dashed border-slate-400 bg-slate-100/95 px-2 py-1 text-left text-slate-700 shadow-xs ${
-                        canBlockSlots ? "hover:border-slate-500 hover:bg-slate-200/80" : "cursor-default"
-                      }`}
+                      className={`absolute left-1 right-1 overflow-hidden rounded-lg border border-black/10 px-2 py-1 text-left shadow-xs transition ${
+                        blockTheme.textDark ? "text-slate-800" : "text-white"
+                      } ${canBlockSlots ? "hover:brightness-95" : "cursor-default"}`}
                       style={{
                         top: item.top,
                         height: item.height,
+                        backgroundColor: blockTheme.color,
                       }}
                     >
                       <div className="flex items-center gap-1">
-                        <Lock size={11} className="shrink-0 text-slate-500" />
+                        <Lock size={11} className="shrink-0 opacity-75" />
                         <span className="truncate text-xs font-semibold leading-tight">
-                          {item.block.reason || "Horário bloqueado"}
+                          {item.block.reason || blockTheme.label}
                         </span>
                       </div>
-                      <div className="text-[10px] text-slate-500">
+                      <div className="text-[10px] opacity-80">
                         {formatTime(item.start)}–{formatTime(item.end)}
                       </div>
                     </button>
@@ -538,6 +579,7 @@ export function AgendaBoard({
                     const service = item.appt.items[0]?.service;
                     const width = `calc((100% - 8px) / ${item.lanes})`;
                     const left = `calc(4px + ${item.lane} * (100% - 8px) / ${item.lanes})`;
+                    const theme = resolveAppointmentColor(colorsConfig, item.appt.status, item.appt.colorId);
                     return (
                       <button
                         key={item.appt.id}
@@ -548,23 +590,36 @@ export function AgendaBoard({
                           if (!canEdit) return;
                           setSelected(item.appt);
                         }}
-                        className={`absolute overflow-hidden rounded-lg px-2 py-1 text-left text-white shadow-sm ${canEdit ? "" : "cursor-default"}`}
+                        className={`absolute overflow-hidden rounded-lg px-2 py-1 text-left shadow-sm ${
+                          theme.textDark ? "text-slate-900" : "text-white"
+                        } ${canEdit ? "" : "cursor-default"}`}
                         style={{
                           top: item.top,
                           height: item.height,
                           left,
                           width,
-                          background: STATUS_COLOR[item.appt.status],
+                          background: theme.color,
                         }}
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span className="truncate text-xs font-semibold leading-tight">{item.appt.client.name}</span>
                           {item.appt.status === "AI_BOOKED" ? (
                             <span
-                              className="inline-flex shrink-0 items-center gap-0.5 rounded bg-white/20 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide"
+                              className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
+                                theme.textDark ? "bg-black/10" : "bg-white/20"
+                              }`}
                               title="Agendado pela IA — aguardando conferência"
                             >
                               <Bot size={10} /> IA
+                            </span>
+                          ) : theme.isCustom ? (
+                            <span
+                              className={`inline-flex max-w-[84px] shrink-0 truncate rounded px-1 py-0.5 text-[9px] font-semibold ${
+                                theme.textDark ? "bg-black/10" : "bg-white/20"
+                              }`}
+                              title={theme.label}
+                            >
+                              {theme.label}
                             </span>
                           ) : null}
                         </div>
@@ -597,6 +652,8 @@ export function AgendaBoard({
           professionals={professionals}
           services={services}
           slots={slots}
+          agendaColors={colorsConfig}
+          onOpenColorsManager={canManageColors ? () => setColorsModalOpen(true) : undefined}
           canRemove={canRemove}
           canCreateComanda={canCreateComanda}
           canViewComanda={canViewComanda}
@@ -616,6 +673,8 @@ export function AgendaBoard({
           professionals={professionals}
           services={services}
           slots={slots}
+          agendaColors={colorsConfig}
+          onOpenColorsManager={canManageColors ? () => setColorsModalOpen(true) : undefined}
           canRemove={canRemove}
           canCreateComanda={canCreateComanda}
           canViewComanda={canViewComanda}
@@ -653,6 +712,14 @@ export function AgendaBoard({
           onClose={() => setSelectedBlock(null)}
         />
       ) : null}
+
+      <AgendaColorsModal
+        open={colorsModalOpen}
+        config={colorsConfig}
+        canEdit={canManageColors}
+        onSaved={setColorsConfig}
+        onClose={() => setColorsModalOpen(false)}
+      />
     </div>
   );
 }

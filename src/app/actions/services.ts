@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
 import { canAccess } from "@/lib/permissions";
 import { parseBRLToCents } from "@/lib/money";
+import { roundStockQty } from "@/lib/stock";
 
 export async function upsertService(formData: FormData) {
   const { session } = await requireTenant();
@@ -47,10 +48,13 @@ export async function upsertService(formData: FormData) {
   const productIds = formData.getAll("consumedProductId").map(String);
   const productQtys = formData.getAll("consumedQty").map(String);
   const products = productIds
-    .map((productId, index) => ({
-      productId,
-      quantity: Number(productQtys[index] ?? 1) || 1,
-    }))
+    .map((productId, index) => {
+      const parsed = Number(String(productQtys[index] ?? "1").replace(",", "."));
+      return {
+        productId,
+        quantity: Number.isFinite(parsed) && parsed > 0 ? roundStockQty(parsed) : 1,
+      };
+    })
     .filter((row) => row.productId);
 
   const data = {

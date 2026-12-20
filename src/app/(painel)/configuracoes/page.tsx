@@ -7,6 +7,7 @@ import { tenantFiscalConfig } from "@/lib/fiscal";
 import { maskSecret, resolvePlatformIntegrations } from "@/lib/integrations";
 import { readWhatsAppLive } from "@/lib/whatsapp-live";
 import { newMetaVerifyToken } from "@/lib/whatsapp-meta";
+import { parseAgendaColorsConfig } from "@/lib/agenda-colors";
 import { prisma } from "@/lib/db";
 
 export default async function ConfigPage({
@@ -50,6 +51,8 @@ export default async function ConfigPage({
         cscTokenMasked: tenant.fiscalCscToken ? maskSecret(tenant.fiscalCscToken) : "",
       }}
       whatsapp={whatsapp}
+      agendaColors={parseAgendaColorsConfig(tenant.agendaColorsJson)}
+      canEditColors={canAccess(access, "settings", "edit") || canAccess(access, "agenda", "edit")}
       canImport={canAccess(access, "clients", "create")}
     />
   );

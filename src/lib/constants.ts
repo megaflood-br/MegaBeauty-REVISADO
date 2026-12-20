@@ -47,23 +47,23 @@ export const APPOINTMENT_STATUSES = [
 export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
 
 export const STATUS_LABEL: Record<AppointmentStatus, string> = {
-  PENDING: "Pendente",
+  PENDING: "Não confirmado",
   AI_BOOKED: "Agendado pela IA",
   CONFIRMED: "Confirmado",
-  IN_PROGRESS: "Em atendimento",
-  COMPLETED: "Concluído",
+  IN_PROGRESS: "Aguardando",
+  COMPLETED: "Faturado",
   CANCELLED: "Cancelado",
   NO_SHOW: "Não compareceu",
 };
 
 export const STATUS_COLOR: Record<AppointmentStatus, string> = {
-  PENDING: "#64748B",
-  AI_BOOKED: "#7C3AED",
-  CONFIRMED: "#2563EB",
-  IN_PROGRESS: "#0D9488",
-  COMPLETED: "#059669",
-  CANCELLED: "#94A3B8",
-  NO_SHOW: "#EA580C",
+  PENDING: "#1693F6",
+  AI_BOOKED: "#1693F6",
+  CONFIRMED: "#25C17B",
+  IN_PROGRESS: "#FFA500",
+  COMPLETED: "#5D7684",
+  CANCELLED: "#F86B6B",
+  NO_SHOW: "#F86B6B",
 };
 
 export const PAYMENT_METHODS = ["PIX", "CASH", "CREDIT", "DEBIT", "TRANSFER", "PACKAGE"] as const;
@@ -122,6 +122,7 @@ export const EXPENSE_CATEGORIES = [
 
 export const STOCK_UNITS = [
   { value: "un", label: "em unidade", short: "unidade" },
+  { value: "app", label: "em aplicação / uso", short: "aplicação" },
   { value: "ml", label: "em mililitro", short: "ml" },
   { value: "g", label: "em grama", short: "g" },
 ] as const;

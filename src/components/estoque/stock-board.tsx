@@ -19,7 +19,14 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { REQUEST_STATUS_LABEL } from "@/lib/constants";
 import { formatBRL } from "@/lib/money";
 import { formatShortDate } from "@/lib/dates";
-import { isLowStock, stockUnitLabel } from "@/lib/stock";
+import {
+  formatEquivalentUnits,
+  formatStockNumber,
+  formatStockQty,
+  isLowStock,
+  stockUnitLabel,
+  unitsToStockQty,
+} from "@/lib/stock";
 import { cn, initials } from "@/lib/utils";
 import { LowStockAlert, type LowStockAlertItem } from "@/components/avisos/salon-alerts";
 import type { ProductCategoryRow, ProductFormValue, ProductLotValue, ProductRequestValue } from "@/components/estoque/types";
@@ -61,6 +68,7 @@ export function StockBoard({
   const [productError, setProductError] = useState<string | null>(null);
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
   const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState<string | null>(null);
   const pendingCount = requests.filter((r) => r.status === "PENDING").length;
 
   async function handleDeleteProduct(product: ProductFormValue) {
@@ -184,10 +192,12 @@ export function StockBoard({
       {tab === "solicitacoes" ? (
         <RequestsTable
           requests={requests}
+          error={requestError}
           onReview={async (id, status) => {
+            setRequestError(null);
             const result = await reviewProductRequest(id, status);
             if (result && "error" in result && result.error) {
-              window.alert(result.error);
+              setRequestError(result.error);
               return;
             }
             router.refresh();
@@ -220,23 +230,7 @@ export function StockBoard({
 
       {extra === "lote" ? (
         <SimpleDrawer title="Novo lote" onClose={() => setExtra(null)} action={createProductLot}>
-          <Field label="Produto" required>
-            <SearchSelect
-              name="productId"
-              required
-              placeholder="Buscar produto..."
-              options={products.map((p) => ({ value: p.id, label: p.name }))}
-            />
-          </Field>
-          <Field label="Código do lote" required>
-            <Input name="code" required placeholder="Lote / NF" />
-          </Field>
-          <Field label="Quantidade" required>
-            <Input name="quantity" type="number" min={0.1} step="0.1" defaultValue={1} />
-          </Field>
-          <Field label="Validade" required>
-            <Input name="expiresAt" type="date" required />
-          </Field>
+          <ProductLotFields products={products} />
         </SimpleDrawer>
       ) : null}
 
@@ -259,7 +253,7 @@ export function StockBoard({
             />
           </Field>
           <Field label="Quantidade" required>
-            <Input name="quantity" type="number" min={0.1} step="0.1" defaultValue={1} />
+            <Input name="quantity" type="number" min={0.01} step="any" defaultValue={1} />
           </Field>
           <Field label="Observações">
             <Input name="notes" placeholder="Uso interno, cliente..." />
@@ -269,27 +263,7 @@ export function StockBoard({
 
       {extra === "movimento" ? (
         <SimpleDrawer title="Movimentar estoque" onClose={() => setExtra(null)} action={moveStock} submitLabel="Registrar">
-          <Field label="Produto" required>
-            <SearchSelect
-              name="productId"
-              required
-              placeholder="Buscar produto..."
-              options={products.map((p) => ({ value: p.id, label: p.name }))}
-            />
-          </Field>
-          <Field label="Tipo">
-            <Select name="type">
-              <option value="IN">Entrada</option>
-              <option value="OUT">Saída</option>
-              <option value="ADJUST">Ajuste (define saldo)</option>
-            </Select>
-          </Field>
-          <Field label="Quantidade">
-            <Input name="quantity" type="number" step="0.1" defaultValue={1} />
-          </Field>
-          <Field label="Motivo">
-            <Input name="reason" placeholder="Compra, perda, uso..." />
-          </Field>
+          <StockMovementFields products={products} />
         </SimpleDrawer>
       ) : null}
     </div>
@@ -361,10 +335,15 @@ function ProductTable({
                   <span className="truncate text-sm text-ink">{p.brand ?? "—"}</span>
                   <span className="text-right">
                     <span className={cn("block text-sm font-medium", isLowStock(p.stock, p.minStock) ? "text-warn" : "")}>
-                      {p.stock} {stockUnitLabel(p.unit)}
+                      {formatStockQty(p.stock, p.unit)}
                     </span>
+                    {p.unitEquals > 1 ? (
+                      <span className="block text-[11px] text-ink-soft">
+                        {formatEquivalentUnits(p.stock, p.unitEquals)}
+                      </span>
+                    ) : null}
                     {isLowStock(p.stock, p.minStock) ? (
-                      <span className="text-xs text-warn">mín. {p.minStock}</span>
+                      <span className="block text-xs text-warn">mín. {formatStockQty(p.minStock, p.unit)}</span>
                     ) : null}
                   </span>
                 </button>
@@ -483,9 +462,11 @@ function LotsTable({ lots }: { lots: ProductLotValue[] }) {
 
 function RequestsTable({
   requests,
+  error,
   onReview,
 }: {
   requests: ProductRequestValue[];
+  error: string | null;
   onReview: (id: string, status: "APPROVED" | "REJECTED") => Promise<void>;
 }) {
   if (requests.length === 0) {
@@ -497,6 +478,7 @@ function RequestsTable({
   }
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-white">
+      {error ? <p className="border-b border-line bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p> : null}
       <ul>
         {requests.map((req) => (
           <li key={req.id} className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3 last:border-0">
@@ -608,5 +590,140 @@ function SimpleDrawer({
         </form>
       </aside>
     </div>
+  );
+}
+
+function StockMovementFields({ products }: { products: ProductFormValue[] }) {
+  const [productId, setProductId] = useState("");
+  const [quantityMode, setQuantityMode] = useState<"units" | "output">("units");
+  const [quantityText, setQuantityText] = useState("1");
+
+  const selected = products.find((p) => p.id === productId) ?? null;
+  const hasYield = Boolean(selected && selected.unitEquals > 1);
+  const qtyNum = Number(quantityText.replace(",", "."));
+  const validQty = Number.isFinite(qtyNum) && qtyNum > 0 ? qtyNum : 0;
+  const convertedQty = selected && hasYield && quantityMode === "units"
+    ? unitsToStockQty(validQty, selected.unitEquals)
+    : validQty;
+
+  return (
+    <>
+      <Field label="Produto" required>
+        <SearchSelect
+          name="productId"
+          required
+          value={productId}
+          onChange={setProductId}
+          placeholder="Buscar produto..."
+          options={products.map((p) => ({ value: p.id, label: p.name }))}
+        />
+      </Field>
+      <Field label="Tipo">
+        <Select name="type">
+          <option value="IN">Entrada</option>
+          <option value="OUT">Saída</option>
+          <option value="ADJUST">Ajuste (define saldo)</option>
+        </Select>
+      </Field>
+      {hasYield && selected ? (
+        <Field label="Informar quantidade em">
+          <Select
+            name="quantityMode"
+            value={quantityMode}
+            onChange={(e) => setQuantityMode(e.target.value === "units" ? "units" : "output")}
+          >
+            <option value="units">
+              Unidades / frascos (1 un = {formatStockNumber(selected.unitEquals)} {stockUnitLabel(selected.unit, true)})
+            </option>
+            <option value="output">
+              {stockUnitLabel(selected.unit, true)} (registro de saída)
+            </option>
+          </Select>
+        </Field>
+      ) : (
+        <input type="hidden" name="quantityMode" value="output" />
+      )}
+      <Field label="Quantidade">
+        <Input
+          name="quantity"
+          inputMode="decimal"
+          value={quantityText}
+          onChange={(e) => setQuantityText(e.target.value)}
+        />
+        {selected && hasYield && validQty > 0 ? (
+          <p className="mt-1 text-xs text-blue-700">
+            {quantityMode === "units"
+              ? `Movimenta ${formatStockQty(convertedQty, selected.unit)} no estoque.`
+              : `Equivale a ${formatEquivalentUnits(validQty, selected.unitEquals)}.`}
+          </p>
+        ) : null}
+      </Field>
+      <Field label="Motivo">
+        <Input name="reason" placeholder="Compra, perda, uso..." />
+      </Field>
+    </>
+  );
+}
+
+function ProductLotFields({ products }: { products: ProductFormValue[] }) {
+  const [productId, setProductId] = useState("");
+  const [quantityMode, setQuantityMode] = useState<"units" | "output">("units");
+  const [quantityText, setQuantityText] = useState("1");
+
+  const selected = products.find((p) => p.id === productId) ?? null;
+  const hasYield = Boolean(selected && selected.unitEquals > 1);
+  const qtyNum = Number(quantityText.replace(",", "."));
+  const validQty = Number.isFinite(qtyNum) && qtyNum > 0 ? qtyNum : 0;
+
+  return (
+    <>
+      <Field label="Produto" required>
+        <SearchSelect
+          name="productId"
+          required
+          value={productId}
+          onChange={setProductId}
+          placeholder="Buscar produto..."
+          options={products.map((p) => ({ value: p.id, label: p.name }))}
+        />
+      </Field>
+      <Field label="Código do lote" required>
+        <Input name="code" required placeholder="Lote / NF" />
+      </Field>
+      {hasYield && selected ? (
+        <Field label="Informar quantidade em">
+          <Select
+            name="quantityMode"
+            value={quantityMode}
+            onChange={(e) => setQuantityMode(e.target.value === "units" ? "units" : "output")}
+          >
+            <option value="units">
+              Unidades / frascos (1 un = {formatStockNumber(selected.unitEquals)} {stockUnitLabel(selected.unit, true)})
+            </option>
+            <option value="output">
+              {stockUnitLabel(selected.unit, true)}
+            </option>
+          </Select>
+        </Field>
+      ) : (
+        <input type="hidden" name="quantityMode" value="output" />
+      )}
+      <Field label="Quantidade" required>
+        <Input
+          name="quantity"
+          inputMode="decimal"
+          value={quantityText}
+          onChange={(e) => setQuantityText(e.target.value)}
+        />
+        {selected && hasYield && validQty > 0 && quantityMode === "units" ? (
+          <p className="mt-1 text-xs text-blue-700">
+            Entrada de {formatStockQty(unitsToStockQty(validQty, selected.unitEquals), selected.unit)}.
+          </p>
+        ) : null}
+      </Field>
+      <Field label="Validade" required>
+        <Input name="expiresAt" type="date" required />
+      </Field>
+    </>
   );
 }

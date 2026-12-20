@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession, homePath, isPlatformAdmin, type SessionUser } from "@/lib/auth";
-import { prisma, prismaForTenant } from "@/lib/db";
+import { ensureRuntimeSchema, prisma, prismaForTenant } from "@/lib/db";
 import { loadAccess } from "@/lib/access";
 import { getDetectedTenantHeaders } from "@/lib/tenant-headers";
 import { withTenantContext, withoutTenantScope } from "@/lib/tenant-context";
@@ -36,6 +36,7 @@ export async function resolveDetectedTenant() {
 }
 
 export async function requireTenant() {
+  await ensureRuntimeSchema();
   const session = await requireSession();
   if (isPlatformAdmin(session.role) && !session.impersonatorId) {
     redirect("/plataforma");
@@ -68,6 +69,7 @@ export async function requireTenant() {
 }
 
 export async function requireSupplier() {
+  await ensureRuntimeSchema();
   const session = await requireSession();
   if (isPlatformAdmin(session.role) && !session.impersonatorId) {
     redirect("/plataforma");
@@ -81,6 +83,7 @@ export async function requireSupplier() {
 }
 
 export async function requirePartner() {
+  await ensureRuntimeSchema();
   const session = await requireSession();
   if (isPlatformAdmin(session.role) && !session.impersonatorId) {
     redirect("/plataforma");
@@ -99,6 +102,7 @@ export async function requirePartner() {
 }
 
 export async function requirePlatformAdmin() {
+  await ensureRuntimeSchema();
   const session = await requireSession();
   if (!isPlatformAdmin(session.role) || session.impersonatorId) {
     redirect(session.impersonatorId ? "/dashboard" : homePath(session.role));

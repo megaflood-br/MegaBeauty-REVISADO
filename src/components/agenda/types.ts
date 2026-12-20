@@ -32,6 +32,7 @@ export type AgendaAppointment = {
   startAt: string;
   endAt: string;
   status: AppointmentStatus;
+  colorId?: string | null;
   source?: string;
   notes: string | null;
   professionalId: string;

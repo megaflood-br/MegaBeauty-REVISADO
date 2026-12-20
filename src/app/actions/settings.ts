@@ -8,6 +8,12 @@ import { parseBRLToCents } from "@/lib/money";
 import { normalizeCentsPerPoint } from "@/lib/cashback";
 import { resolveCityLabel } from "@/lib/br-cities";
 import { saveTenantLogo } from "@/lib/product-upload";
+import {
+  normalizeAgendaColorsConfig,
+  parseAgendaColorsConfig,
+  serializeAgendaColorsConfig,
+  type AgendaColorsConfig,
+} from "@/lib/agenda-colors";
 
 function toInt(raw: FormDataEntryValue | null, fallback: number) {
   const value = Number(String(raw ?? "").replace(",", "."));
@@ -76,4 +82,34 @@ export async function saveCashbackSettings(formData: FormData) {
   revalidatePath("/clientes");
   revalidatePath("/comandas");
   return { ok: true };
+}
+
+export async function saveAgendaColors(input: AgendaColorsConfig) {
+  const { session, tenant, access } = await requireTenant();
+  if (!canAccess(access, "settings", "edit") && !canAccess(access, "agenda", "edit")) {
+    return { error: "Sem permissão para alterar as cores da agenda." };
+  }
+
+  const prev = parseAgendaColorsConfig(tenant.agendaColorsJson);
+  const next = normalizeAgendaColorsConfig(input);
+  const nextIds = new Set(next.custom.map((item) => item.id));
+  const removedIds = prev.custom.filter((item) => !nextIds.has(item.id)).map((item) => item.id);
+
+  await prisma.tenant.update({
+    where: { id: session.tenantId },
+    data: { agendaColorsJson: serializeAgendaColorsConfig(next) },
+  });
+
+  if (removedIds.length > 0) {
+    await prisma.appointment.updateMany({
+      where: { tenantId: session.tenantId, colorId: { in: removedIds } },
+      data: { colorId: null },
+    });
+  }
+
+  revalidatePath("/agenda");
+  revalidatePath("/configuracoes");
+  revalidatePath("/dashboard");
+  revalidatePath("/app");
+  return { ok: true as const, config: next };
 }

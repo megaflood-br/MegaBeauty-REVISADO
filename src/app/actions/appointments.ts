@@ -8,12 +8,13 @@ import { requireTenant } from "@/lib/tenant";
 import { canAccess, canBlockAgendaSlots, canViewAllAgenda } from "@/lib/permissions";
 import { hasConflict, validateScheduleBlockWindow } from "@/lib/appointments";
 import { calculateCommission } from "@/lib/commissions";
-import { nextStock } from "@/lib/stock";
+import { nextStock, roundStockQty } from "@/lib/stock";
 import { atTime, calendarDate, formatTime } from "@/lib/dates";
 import { postLedgerEntry } from "@/lib/ledger";
 import { applyCatalogPrice } from "@/lib/promotions";
 import { loadPromoRules } from "@/lib/promo-load";
 import { APPOINTMENT_STATUSES, type AppointmentStatus } from "@/lib/constants";
+import { parseAgendaColorsConfig } from "@/lib/agenda-colors";
 import { appointmentCampaignVars, safeDispatch } from "@/lib/dispatch-whatsapp-campaign";
 import { safeNotifyAppointmentRescheduled, safeNotifyAppointmentStatusChange } from "@/lib/appointment-status-notify";
 
@@ -75,10 +76,11 @@ export async function saveAppointment(payload: {
   clientId: string;
   date: string;
   status: string;
+  colorId?: string | null;
   notes?: string;
   items: AppointmentItemInput[];
 }) {
-  const { session, access } = await requireTenant();
+  const { session, tenant, access } = await requireTenant();
   const items = payload.items.filter((item) => item.serviceId && item.professionalId && item.time);
   if (!payload.clientId) return { error: "Selecione um cliente." };
   if (items.length === 0) return { error: "Inclua pelo menos um serviço." };
@@ -129,6 +131,13 @@ export async function saveAppointment(payload: {
   const endAt = resolved.reduce((max, item) => (item.end > max ? item.end : max), resolved[0].end);
   const professionalId = resolved[0].professionalId;
 
+  const agendaColors = parseAgendaColorsConfig(tenant.agendaColorsJson);
+  const requestedColorId = String(payload.colorId ?? "").trim() || null;
+  const resolvedColorId =
+    requestedColorId && agendaColors.custom.some((item) => item.id === requestedColorId)
+      ? requestedColorId
+      : null;
+
   const data = {
     tenantId: session.tenantId,
     professionalId,
@@ -136,6 +145,7 @@ export async function saveAppointment(payload: {
     startAt,
     endAt,
     status: payload.status || "PENDING",
+    colorId: resolvedColorId,
     notes: payload.notes || null,
     source: "balcao",
   };
@@ -312,14 +322,15 @@ export async function updateAppointmentStatus(appointmentId: string, status: str
           where: { id: usage.productId, tenantId: session.tenantId },
         });
         if (!product) continue;
-        const stock = nextStock(product.stock, "OUT", usage.quantity);
+        const qty = roundStockQty(usage.quantity);
+        const stock = nextStock(product.stock, "OUT", qty);
         await prisma.product.update({ where: { id: product.id }, data: { stock } });
         await prisma.stockMovement.create({
           data: {
             tenantId: session.tenantId,
             productId: product.id,
             type: "OUT",
-            quantity: usage.quantity,
+            quantity: qty,
             reason: `Uso em ${item.service.name}`,
             appointmentId: appointment.id,
           },
