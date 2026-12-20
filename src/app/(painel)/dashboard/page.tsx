@@ -41,7 +41,7 @@ export default async function DashboardPage({
   const widgets = resolveDashboardWidgets(access);
   const canViewAllPros = canViewAllAgenda(access);
   const canViewAllComms = canViewAllCommissions(access);
-  const ownProfFilter = !canViewAllPros && access.professionalId ? { professionalId: access.professionalId } : {};
+  const ownProfFilter = !canViewAllPros ? { professionalId: access.professionalId ?? "__none__" } : {};
 
   const params = await searchParams;
   const { from, to } = parseRange(params.from, params.to);

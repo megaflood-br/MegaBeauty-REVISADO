@@ -23,6 +23,8 @@ import {
   canAccess,
   canManageCommissions,
   canViewAllAgenda,
+  canViewAllCommissions,
+  canViewAllGoals,
   resolveDashboardWidgets,
   shouldHidePhones,
   type Access,
@@ -151,6 +153,7 @@ export type MobileBootstrapPayload = {
     agenda: boolean;
     agendaCreate: boolean;
     agendaEdit: boolean;
+    agendaViewAll: boolean;
     comandas: boolean;
     comandasCreate: boolean;
     comandasEdit: boolean;
@@ -313,7 +316,15 @@ export async function loadMobileBootstrapData(input: {
   const monthStart = zonedDateTime(monthFrom, "00:00");
   const monthEnd = zonedDateTime(shiftCalendarDate(monthTo, 1), "00:00");
 
-  const ownProfOnly = !canViewAllAgenda(access) && access.professionalId ? access.professionalId : null;
+  const agendaViewAll = canViewAllAgenda(access);
+  const commissionsViewAll = canViewAllCommissions(access);
+  const ownProfOnly = !agendaViewAll ? (access.professionalId ?? "__none__") : null;
+  const ownCommissionProfOnly = !commissionsViewAll ? (access.professionalId ?? "__none__") : null;
+  const canSeeAllProfessionalsCatalog =
+    agendaViewAll ||
+    canAccess(access, "comandas") ||
+    canAccess(access, "team") ||
+    canViewAllGoals(access);
   const dashboardWidgets = resolveDashboardWidgets(access);
   const canSeeAgenda = canAccess(access, "agenda") || dashboardWidgets.attendances;
   const canSeeComandas = canAccess(access, "comandas") || dashboardWidgets.openComandas;
@@ -359,7 +370,11 @@ export async function loadMobileBootstrapData(input: {
       ? loadReceptionistConfig(tenantId)
       : Promise.resolve({ enabled: false, name: "Recepcionista" }),
     prisma.professional.findMany({
-      where: { tenantId, active: true },
+      where: {
+        tenantId,
+        active: true,
+        ...(!canSeeAllProfessionalsCatalog ? { id: access.professionalId ?? "__none__" } : {}),
+      },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: {
         id: true,
@@ -503,7 +518,7 @@ export async function loadMobileBootstrapData(input: {
           where: {
             tenantId,
             status: "PENDING",
-            ...(ownProfOnly ? { professionalId: ownProfOnly } : {}),
+            ...(ownCommissionProfOnly ? { professionalId: ownCommissionProfOnly } : {}),
           },
           _sum: { amountCents: true },
         })
@@ -671,6 +686,7 @@ export async function loadMobileBootstrapData(input: {
       agenda: canAccess(access, "agenda"),
       agendaCreate: canAccess(access, "agenda", "create"),
       agendaEdit: canAccess(access, "agenda", "edit"),
+      agendaViewAll,
       comandas: canAccess(access, "comandas"),
       comandasCreate: canAccess(access, "comandas", "create"),
       comandasEdit: canAccess(access, "comandas", "edit"),

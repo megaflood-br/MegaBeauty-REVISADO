@@ -26,15 +26,25 @@ const ACTION_LABEL: Record<PermissionFlag, string> = {
   showStockAlerts: "Alertas de estoque",
 };
 
-function extraLabel(moduleId: PermissionModuleId, flag: PermissionFlag, on: boolean) {
+function scopeLabels(moduleId: PermissionModuleId): { own: string; all: string } {
+  if (moduleId === "commissions") {
+    return { own: "Só as próprias comissões", all: "Comissões de todos" };
+  }
+  if (moduleId === "anamnesis") {
+    return { own: "Só as próprias áreas", all: "Todas as áreas" };
+  }
+  if (moduleId === "goals") {
+    return { own: "Só as próprias metas", all: "Metas de todos" };
+  }
+  if (moduleId === "checklists") {
+    return { own: "Só os próprios checklists", all: "Checklists de todos" };
+  }
+  return { own: "Só a própria agenda", all: "Agenda de todos" };
+}
+
+function extraLabel(flag: PermissionFlag, on: boolean) {
   if (flag === "hidePhones") return on ? "Telefones ocultos" : "Esconder telefones";
-  if (flag === "blockSlots") return "Bloquear horários";
-  if (flag !== "viewAll") return ACTION_LABEL[flag];
-  if (moduleId === "commissions") return on ? "Ver comissões de todos" : "Só as próprias comissões";
-  if (moduleId === "anamnesis") return on ? "Ver anamneses de todos" : "Só as próprias áreas";
-  if (moduleId === "goals") return on ? "Ver metas de todos" : "Só as próprias metas";
-  if (moduleId === "checklists") return on ? "Ver checklists de todos" : "Só os próprios checklists";
-  return on ? "Ver agenda de todos" : "Só a própria agenda";
+  return ACTION_LABEL[flag];
 }
 
 export function PermissionMatrix({
@@ -50,9 +60,8 @@ export function PermissionMatrix({
   onAdmin: (value: boolean) => void;
   onChange: (grants: PermissionGrants) => void;
 }) {
-  function toggle(moduleId: PermissionModuleId, flag: PermissionFlag) {
+  function setFlag(moduleId: PermissionModuleId, flag: PermissionFlag, nextValue: boolean) {
     const current = grants[moduleId] ?? {};
-    const nextValue = current[flag] !== true;
     const nextRow: ModuleGrants = { ...current, [flag]: nextValue };
     if (flag === "access" && !nextValue) {
       nextRow.create = false;
@@ -63,8 +72,15 @@ export function PermissionMatrix({
         nextRow[widgetFlag] = false;
       }
     }
-    if (flag !== "access" && flag !== "viewAll" && flag !== "hidePhones" && nextValue) nextRow.access = true;
+    if (flag !== "access" && flag !== "viewAll" && flag !== "hidePhones" && nextValue) {
+      nextRow.access = true;
+    }
     onChange({ ...grants, [moduleId]: nextRow });
+  }
+
+  function toggle(moduleId: PermissionModuleId, flag: PermissionFlag) {
+    const current = grants[moduleId] ?? {};
+    setFlag(moduleId, flag, current[flag] !== true);
   }
 
   return (
@@ -105,20 +121,59 @@ export function PermissionMatrix({
                   <p className="text-sm font-medium">{module.label}</p>
                   <p className="mt-0.5 text-xs text-ink-soft">{module.description}</p>
                 </div>
-                <div className="flex flex-wrap justify-end gap-1.5">
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
                   {flags.map((flag) => {
                     const on = row[flag] === true;
+                    if (flag === "viewAll") {
+                      const labels = scopeLabels(module.id);
+                      return (
+                        <div
+                          key={flag}
+                          role="group"
+                          aria-label={`Escopo de ${module.label}`}
+                          className="inline-flex rounded-full bg-sand/70 p-0.5 ring-1 ring-line"
+                        >
+                          <button
+                            type="button"
+                            aria-pressed={!on}
+                            onClick={() => setFlag(module.id, "viewAll", false)}
+                            className={cn(
+                              "rounded-full px-2.5 py-1 text-xs font-medium transition",
+                              !on
+                                ? "bg-wine text-white shadow-xs"
+                                : "text-ink-soft hover:text-ink",
+                            )}
+                          >
+                            {labels.own}
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={on}
+                            onClick={() => setFlag(module.id, "viewAll", true)}
+                            className={cn(
+                              "rounded-full px-2.5 py-1 text-xs font-medium transition",
+                              on
+                                ? "bg-wine text-white shadow-xs"
+                                : "text-ink-soft hover:text-ink",
+                            )}
+                          >
+                            {labels.all}
+                          </button>
+                        </div>
+                      );
+                    }
                     return (
                       <button
                         key={flag}
                         type="button"
+                        aria-pressed={on}
                         onClick={() => toggle(module.id, flag)}
                         className={cn(
                           "rounded-full px-3 py-1 text-xs font-medium ring-1 transition",
                           on ? "bg-wine text-white ring-wine" : "bg-white text-ink-soft ring-line hover:text-ink",
                         )}
                       >
-                        {extraLabel(module.id, flag, on)}
+                        {extraLabel(flag, on)}
                       </button>
                     );
                   })}

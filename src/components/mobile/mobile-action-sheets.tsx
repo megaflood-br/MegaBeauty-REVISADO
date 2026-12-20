@@ -136,11 +136,19 @@ function NewAppointmentSheet({
   onRefresh: () => Promise<void>;
   onToast: (message: string) => void;
 }) {
-  const initialProfessionalId = data.user.professionalId || data.professionals[0]?.id || "";
+  const selectableProfessionals = data.permissions.agendaViewAll
+    ? data.professionals
+    : data.user.professionalId
+      ? data.professionals.filter((p) => p.id === data.user.professionalId)
+      : [];
+  const initialProfessionalId =
+    data.user.professionalId && selectableProfessionals.some((p) => p.id === data.user.professionalId)
+      ? data.user.professionalId
+      : selectableProfessionals[0]?.id || "";
   const [clientId, setClientId] = useState(data.clients[0]?.id ?? "");
   const [professionalId, setProfessionalId] = useState(initialProfessionalId);
   const [serviceId, setServiceId] = useState(() => {
-    const initialProf = data.professionals.find((p) => p.id === initialProfessionalId) ?? null;
+    const initialProf = selectableProfessionals.find((p) => p.id === initialProfessionalId) ?? null;
     return filterServicesForProfessional(data.services, initialProf)[0]?.id ?? "";
   });
   const [date, setDate] = useState(defaultDate);
@@ -148,12 +156,12 @@ function NewAppointmentSheet({
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const selectedProfessional = data.professionals.find((p) => p.id === professionalId) ?? null;
+  const selectedProfessional = selectableProfessionals.find((p) => p.id === professionalId) ?? null;
   const availableServices = filterServicesForProfessional(data.services, selectedProfessional);
 
   function handleProfessionalChange(nextProfessionalId: string) {
     setProfessionalId(nextProfessionalId);
-    const nextProf = data.professionals.find((p) => p.id === nextProfessionalId) ?? null;
+    const nextProf = selectableProfessionals.find((p) => p.id === nextProfessionalId) ?? null;
     if (!professionalPerformsService(nextProf, serviceId)) {
       const nextServices = filterServicesForProfessional(data.services, nextProf);
       setServiceId(nextServices[0]?.id ?? "");
@@ -219,14 +227,19 @@ function NewAppointmentSheet({
           <select
             value={professionalId}
             onChange={(e) => handleProfessionalChange(e.target.value)}
+            disabled={!data.permissions.agendaViewAll}
             required
-            className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+            className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink disabled:opacity-75"
           >
-            {data.professionals.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.nickname || p.name}
-              </option>
-            ))}
+            {selectableProfessionals.length === 0 ? (
+              <option value="">Nenhuma profissional vinculada ao seu usuário</option>
+            ) : (
+              selectableProfessionals.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.nickname || p.name}
+                </option>
+              ))
+            )}
           </select>
         </div>
 

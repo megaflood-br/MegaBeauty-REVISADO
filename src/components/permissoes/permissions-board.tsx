@@ -379,19 +379,30 @@ function UserAccessDrawer({
           </Select>
         </Field>
         {mode === "custom" || mode === "profile" ? (
-          <PermissionMatrix
-            grants={grants}
-            admin={admin}
-            disabled={mode === "profile"}
-            onAdmin={(value) => {
-              setMode("custom");
-              setAdmin(value);
-            }}
-            onChange={(next) => {
-              setMode("custom");
-              setGrants(next);
-            }}
-          />
+          <>
+            {!admin && !user.professionalId && grants.agenda?.access && !grants.agenda?.viewAll ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                Este usuário ainda não está vinculado a uma profissional. Para que ele veja apenas a própria agenda, abra{" "}
+                <a href="/usuarios" className="font-semibold underline">
+                  Usuários
+                </a>{" "}
+                e selecione o campo <strong>Profissional vinculado</strong>.
+              </div>
+            ) : null}
+            <PermissionMatrix
+              grants={grants}
+              admin={admin}
+              disabled={mode === "profile"}
+              onAdmin={(value) => {
+                setMode("custom");
+                setAdmin(value);
+              }}
+              onChange={(next) => {
+                setMode("custom");
+                setGrants(next);
+              }}
+            />
+          </>
         ) : (
           <p className="text-sm text-ink-soft">
             {current.isAdmin

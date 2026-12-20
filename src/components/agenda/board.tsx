@@ -460,6 +460,15 @@ export function AgendaBoard({
         ) : null}
       </div>
 
+      {!canViewAll && professionals.length === 0 ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center">
+          <p className="text-sm font-semibold text-amber-950">Seu usuário ainda não está vinculado a uma profissional</p>
+          <p className="mt-1 text-xs text-amber-900">
+            Peça ao administrador para vincular seu usuário à sua profissional em <strong>Usuários</strong> para visualizar apenas a sua agenda aqui.
+          </p>
+        </div>
+      ) : null}
+
       <div className="agenda-scroll max-h-[calc(100vh-13rem)] overflow-auto rounded-2xl border border-line bg-paper">
         <div aria-hidden className="w-full" style={{ height: HEADER_H + gridHeight }} />
         <div

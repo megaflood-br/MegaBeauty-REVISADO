@@ -69,10 +69,17 @@ export function MobileAgendaTab({
     [selectedDate, data.today],
   );
 
+  const canViewAllAgenda = data.permissions.agendaViewAll;
+  const scopedAppointments = useMemo(() => {
+    if (canViewAllAgenda) return data.appointments;
+    if (!data.user.professionalId) return [];
+    return data.appointments.filter((item) => item.professionalId === data.user.professionalId);
+  }, [canViewAllAgenda, data.appointments, data.user.professionalId]);
+
   const filteredAppointments = useMemo(() => {
-    if (profFilter === "ALL") return data.appointments;
-    return data.appointments.filter((item) => item.professionalId === profFilter);
-  }, [data.appointments, profFilter]);
+    if (!canViewAllAgenda || profFilter === "ALL") return scopedAppointments;
+    return scopedAppointments.filter((item) => item.professionalId === profFilter);
+  }, [canViewAllAgenda, profFilter, scopedAppointments]);
 
   const monthLabel = useMemo(() => {
     const dt = new Date(`${selectedDate}T12:00:00Z`);
@@ -185,7 +192,7 @@ export function MobileAgendaTab({
       </section>
 
       {/* Professional filter chips */}
-      {data.professionals.length > 1 ? (
+      {canViewAllAgenda && data.professionals.length > 1 ? (
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:px-0">
           <button
             type="button"
@@ -196,10 +203,10 @@ export function MobileAgendaTab({
                 : "border border-line bg-paper text-ink"
             }`}
           >
-            Todas ({data.appointments.length})
+            Todas ({scopedAppointments.length})
           </button>
           {data.professionals.map((prof) => {
-            const count = data.appointments.filter((a) => a.professionalId === prof.id).length;
+            const count = scopedAppointments.filter((a) => a.professionalId === prof.id).length;
             const active = profFilter === prof.id;
             return (
               <button
@@ -232,6 +239,13 @@ export function MobileAgendaTab({
               className="h-20 animate-pulse rounded-2xl border border-line bg-paper/70"
             />
           ))}
+        </div>
+      ) : !canViewAllAgenda && !data.user.professionalId ? (
+        <div className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-center">
+          <p className="text-sm font-bold text-amber-950">Usuário sem profissional vinculada</p>
+          <p className="mt-1 text-xs text-amber-900">
+            Peça ao administrador para vincular seu usuário à sua profissional em Usuários para visualizar sua agenda.
+          </p>
         </div>
       ) : filteredAppointments.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-line bg-paper p-8 text-center">

@@ -88,8 +88,8 @@ export async function saveAppointment(payload: {
   if (!canAccess(access, "agenda", payload.id ? "edit" : "create")) {
     return { error: "Sem permissão para alterar a agenda." };
   }
-  if (!canViewAllAgenda(access) && access.professionalId) {
-    if (items.some((item) => item.professionalId !== access.professionalId)) {
+  if (!canViewAllAgenda(access)) {
+    if (!access.professionalId || items.some((item) => item.professionalId !== access.professionalId)) {
       return { error: "Você só pode agendar na sua própria agenda." };
     }
   }
@@ -278,7 +278,7 @@ export async function deleteAppointment(appointmentId: string) {
   if (linkedComanda?.status === "CLOSED") {
     return { error: "Não é possível excluir: a comanda já foi fechada." };
   }
-  if (!canViewAllAgenda(access) && access.professionalId && appointment.professionalId !== access.professionalId) {
+  if (!canViewAllAgenda(access) && (!access.professionalId || appointment.professionalId !== access.professionalId)) {
     return { error: "Você só pode alterar a sua própria agenda." };
   }
   if (linkedComanda) {
@@ -324,7 +324,7 @@ export async function updateAppointmentStatus(appointmentId: string, status: str
     },
   });
   if (!appointment) return { error: "Agendamento não encontrado." };
-  if (!canViewAllAgenda(access) && access.professionalId && appointment.professionalId !== access.professionalId) {
+  if (!canViewAllAgenda(access) && (!access.professionalId || appointment.professionalId !== access.professionalId)) {
     return { error: "Você só pode alterar a sua própria agenda." };
   }
 
