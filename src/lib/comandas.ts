@@ -92,3 +92,91 @@ export function aggregateStockReversal(moves: { productId: string; type: string;
   }
   return deltas;
 }
+
+export type LinkedComandaRef = {
+  id: string;
+  status: string;
+};
+
+/**
+ * Returns the active (non-cancelled) comanda linked to an appointment,
+ * checking both the grouped many-to-one link (`groupedComanda`) and the
+ * primary one-to-one link (`comanda`).
+ */
+export function resolveLinkedComanda(appointment: {
+  comanda?: LinkedComandaRef | null;
+  groupedComanda?: LinkedComandaRef | null;
+}): LinkedComandaRef | null {
+  if (appointment.groupedComanda && appointment.groupedComanda.status !== "CANCELLED") {
+    return appointment.groupedComanda;
+  }
+  if (appointment.comanda && appointment.comanda.status !== "CANCELLED") {
+    return appointment.comanda;
+  }
+  return null;
+}
+
+export type GroupableAppointmentCandidate = {
+  id: string;
+  clientId: string;
+  startAt: Date | string;
+  status: string;
+  comanda?: LinkedComandaRef | null;
+  groupedComanda?: LinkedComandaRef | null;
+};
+
+/**
+ * Selects all non-cancelled same-day appointments of the same client that do not
+ * yet belong to a comanda, ordered chronologically, and identifies any existing
+ * OPEN comanda on the same day so newly added appointments merge into it.
+ */
+export function selectAppointmentsToGroupForComanda<T extends GroupableAppointmentCandidate>(
+  sameDayAppointments: T[],
+  targetAppointmentId: string,
+): {
+  appointmentsToGroup: T[];
+  reusableOpenComandaId: string | null;
+} {
+  const sorted = [...sameDayAppointments].sort((a, b) => {
+    const ta = new Date(a.startAt).getTime();
+    const tb = new Date(b.startAt).getTime();
+    if (ta !== tb) return ta - tb;
+    return a.id.localeCompare(b.id);
+  });
+
+  const target = sorted.find((appt) => appt.id === targetAppointmentId);
+  if (!target) {
+    return { appointmentsToGroup: [], reusableOpenComandaId: null };
+  }
+
+  let reusableOpenComandaId: string | null = null;
+  const appointmentsToGroup: T[] = [];
+
+  for (const appt of sorted) {
+    if (appt.clientId !== target.clientId) continue;
+    if (appt.status === "CANCELLED") continue;
+    const activeComanda = resolveLinkedComanda(appt);
+    if (activeComanda) {
+      if (!reusableOpenComandaId && activeComanda.status === "OPEN") {
+        reusableOpenComandaId = activeComanda.id;
+      }
+      continue;
+    }
+    appointmentsToGroup.push(appt);
+  }
+
+  return { appointmentsToGroup, reusableOpenComandaId };
+}
+
+export function collectLinkedAppointmentIds(comanda: {
+  appointmentId?: string | null;
+  groupedAppointments?: { id: string }[] | null;
+}): string[] {
+  const ids = new Set<string>();
+  if (comanda.appointmentId) ids.add(comanda.appointmentId);
+  for (const appt of comanda.groupedAppointments ?? []) {
+    if (appt.id) ids.add(appt.id);
+  }
+  return [...ids];
+}
+

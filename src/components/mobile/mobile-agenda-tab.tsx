@@ -369,29 +369,63 @@ export function MobileAgendaTab({
 
             {/* Primary thumb-zone actions */}
             <div className="space-y-2.5 pt-1">
-              {data.permissions.comandas ? (
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={() => {
-                    if (selectedAppointment.comandaId) {
-                      const targetId = selectedAppointment.comandaId;
-                      onSelectAppointment(null);
-                      onOpenComanda(targetId);
-                    } else {
-                      void handleOpenComanda(selectedAppointment.id);
-                    }
-                  }}
-                  className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-wine px-4 text-sm font-bold text-white shadow-sm transition hover:bg-wine-deep active:scale-[0.98] disabled:opacity-60"
-                >
-                  <Receipt size={18} />
-                  {busyAction === "COMANDA"
-                    ? "Abrindo comanda..."
-                    : selectedAppointment.comandaId
-                      ? "Abrir comanda vinculada"
-                      : "Abrir comanda e cobrar"}
-                </button>
-              ) : null}
+              {(() => {
+                const siblingSameDay = selectedAppointment.comandaId
+                  ? []
+                  : data.appointments.filter(
+                      (a) =>
+                        a.clientId === selectedAppointment.clientId &&
+                        a.id !== selectedAppointment.id &&
+                        a.status !== "CANCELLED",
+                    );
+                const siblingUnlinked = siblingSameDay.filter((a) => !a.comandaId);
+                const siblingWithOpenComanda = siblingSameDay.some((a) => {
+                  if (!a.comandaId) return false;
+                  const c = data.comandas.find((row) => row.id === a.comandaId);
+                  return c?.status === "OPEN";
+                });
+                const totalGroupedServices =
+                  selectedAppointment.services.length +
+                  siblingUnlinked.reduce((sum, a) => sum + Math.max(1, a.services.length), 0);
+                return (
+                  <>
+                    {siblingWithOpenComanda || siblingUnlinked.length > 0 ? (
+                      <div className="rounded-2xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs text-sky-950">
+                        {siblingWithOpenComanda
+                          ? "Este cliente já tem comanda aberta hoje — este serviço será agrupado na mesma comanda."
+                          : `Mais ${siblingUnlinked.length} ${siblingUnlinked.length === 1 ? "agendamento" : "agendamentos"} deste cliente hoje serão agrupados na mesma comanda.`}
+                      </div>
+                    ) : null}
+                    {data.permissions.comandas ? (
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={() => {
+                          if (selectedAppointment.comandaId) {
+                            const targetId = selectedAppointment.comandaId;
+                            onSelectAppointment(null);
+                            onOpenComanda(targetId);
+                          } else {
+                            void handleOpenComanda(selectedAppointment.id);
+                          }
+                        }}
+                        className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-wine px-4 text-sm font-bold text-white shadow-sm transition hover:bg-wine-deep active:scale-[0.98] disabled:opacity-60"
+                      >
+                        <Receipt size={18} />
+                        {busyAction === "COMANDA"
+                          ? "Abrindo comanda..."
+                          : selectedAppointment.comandaId
+                            ? "Abrir comanda vinculada"
+                            : siblingWithOpenComanda
+                              ? "Adicionar à comanda aberta"
+                              : siblingUnlinked.length > 0
+                                ? `Abrir comanda agrupada (${totalGroupedServices} serviços)`
+                                : "Abrir comanda e cobrar"}
+                      </button>
+                    ) : null}
+                  </>
+                );
+              })()}
 
               {data.permissions.agendaEdit ? (
                 <div className="grid grid-cols-2 gap-2">

@@ -2,20 +2,23 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { ensureProfessionalCommissionRuleTable, prisma } from "@/lib/db";
+import { ensureAppointmentComandaColumn, ensureProfessionalCommissionRuleTable, prisma } from "@/lib/db";
 import { checkPlatformModule } from "@/lib/platform-modules-server";
 import { requireTenant } from "@/lib/tenant";
 import { calculateCommission } from "@/lib/commissions";
 import { nextStock, roundStockQty, unitsToStockQty } from "@/lib/stock";
 import {
   allocatePayments,
+  collectLinkedAppointmentIds,
   comandaSubtotal,
   comandaTotal,
   reopenComandaGuards,
+  resolveLinkedComanda,
+  selectAppointmentsToGroupForComanda,
 } from "@/lib/comandas";
 import { deleteComandaForTenant, reverseClosedComandaInTx } from "@/lib/comanda-reversal";
 import { parseBRLToCents, formatBRL } from "@/lib/money";
-import { calendarDate, zonedDateTime } from "@/lib/dates";
+import { calendarDate, rangeOfCalendarDate, zonedDateTime } from "@/lib/dates";
 import { PAYMENT_METHODS } from "@/lib/constants";
 import { postLedgerEntry } from "@/lib/ledger";
 import {
@@ -55,40 +58,91 @@ function revalidateComandas() {
 }
 
 export async function createComandaFromAppointment(appointmentId: string) {
+  await ensureAppointmentComandaColumn();
   const { session, access } = await requireTenant();
   const appointment = await prisma.appointment.findFirst({
     where: { id: appointmentId, tenantId: session.tenantId },
-    include: { items: { include: { service: true } }, comanda: true },
+    include: {
+      items: { include: { service: true } },
+      comanda: { select: { id: true, status: true } },
+      groupedComanda: { select: { id: true, status: true } },
+    },
   });
   if (!appointment) return { error: "Agendamento não encontrado." };
-  if (appointment.comanda) {
+
+  const existingLinked = resolveLinkedComanda(appointment);
+  if (existingLinked) {
     if (!canAccess(access, "comandas")) return { error: "Sem permissão para abrir comanda." };
-    return { ok: true as const, id: appointment.comanda.id, existing: true };
+    return { ok: true as const, id: existingLinked.id, existing: true };
   }
   if (!canAccess(access, "comandas", "create")) return { error: "Sem permissão para abrir comanda." };
 
-  const balancesMap = await loadClientActivePackageBalances(session.tenantId, appointment.clientId);
+  const apptDate = calendarDate(appointment.startAt);
+  const dayRange = rangeOfCalendarDate(apptDate);
+
+  const [sameDayAppointments, sameDayOpenComanda, balancesMap] = await Promise.all([
+    prisma.appointment.findMany({
+      where: {
+        tenantId: session.tenantId,
+        clientId: appointment.clientId,
+        status: { not: "CANCELLED" },
+        startAt: { gte: dayRange.start, lt: dayRange.end },
+      },
+      include: {
+        items: { include: { service: true } },
+        comanda: { select: { id: true, status: true } },
+        groupedComanda: { select: { id: true, status: true } },
+      },
+      orderBy: [{ startAt: "asc" }, { createdAt: "asc" }],
+    }),
+    prisma.comanda.findFirst({
+      where: {
+        tenantId: session.tenantId,
+        clientId: appointment.clientId,
+        status: "OPEN",
+        occurredAt: { gte: dayRange.start, lt: dayRange.end },
+      },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, appointmentId: true },
+    }),
+    loadClientActivePackageBalances(session.tenantId, appointment.clientId),
+  ]);
+
+  const { appointmentsToGroup, reusableOpenComandaId } = selectAppointmentsToGroupForComanda(
+    sameDayAppointments,
+    appointment.id,
+  );
+  const grouped = appointmentsToGroup.length > 0 ? appointmentsToGroup : [appointment];
   const clientBalances = balancesMap[appointment.clientId] ?? [];
   const allocatedByPkgItem: Record<string, number> = {};
 
-  const comanda = await prisma.comanda.create({
-    data: {
-      tenantId: session.tenantId,
-      number: await nextNumber(session.tenantId),
-      clientId: appointment.clientId,
-      appointmentId: appointment.id,
-      professionalId: appointment.professionalId,
-      status: "OPEN",
-      items: {
-        create: appointment.items.map((item) => {
+  const targetOpenComandaId = reusableOpenComandaId ?? sameDayOpenComanda?.id ?? null;
+
+  if (targetOpenComandaId) {
+    const existingOpen = await prisma.comanda.findFirst({
+      where: { id: targetOpenComandaId, tenantId: session.tenantId, status: "OPEN" },
+      include: { items: { select: { clientPackageItemId: true, quantity: true } } },
+    });
+    if (existingOpen) {
+      for (const existingItem of existingOpen.items) {
+        if (existingItem.clientPackageItemId) {
+          const used = Math.max(1, Math.ceil(existingItem.quantity));
+          allocatedByPkgItem[existingItem.clientPackageItemId] =
+            (allocatedByPkgItem[existingItem.clientPackageItemId] ?? 0) + used;
+        }
+      }
+
+      const itemsToAppend = grouped.flatMap((appt) =>
+        appt.items.map((item) => {
           const matched = matchAvailablePackageItem(clientBalances, "SERVICE", item.serviceId, 1, allocatedByPkgItem);
           if (matched) {
             allocatedByPkgItem[matched.id] = (allocatedByPkgItem[matched.id] ?? 0) + 1;
           }
           return {
+            comandaId: existingOpen.id,
             type: "SERVICE",
             serviceId: item.serviceId,
-            professionalId: item.professionalId ?? appointment.professionalId,
+            professionalId: item.professionalId ?? appt.professionalId,
             clientPackageItemId: matched?.id ?? null,
             description: item.service.name,
             quantity: 1,
@@ -96,28 +150,96 @@ export async function createComandaFromAppointment(appointmentId: string) {
             durationMin: item.durationMin,
           };
         }),
+      );
+
+      if (itemsToAppend.length > 0) {
+        await prisma.comandaItem.createMany({ data: itemsToAppend });
+      }
+      if (!existingOpen.appointmentId) {
+        await prisma.comanda.update({
+          where: { id: existingOpen.id },
+          data: { appointmentId: grouped[0].id },
+        });
+      }
+
+      for (const appt of grouped) {
+        const nextStatus =
+          appt.status === "PENDING" || appt.status === "AI_BOOKED" ? "CONFIRMED" : appt.status;
+        await prisma.appointment.update({
+          where: { id: appt.id },
+          data: { comandaId: existingOpen.id, status: nextStatus },
+        });
+        if (nextStatus !== appt.status) {
+          safeNotifyAppointmentStatusChange({
+            tenantId: session.tenantId,
+            appointmentId: appt.id,
+            previousStatus: appt.status,
+            nextStatus,
+          });
+        }
+      }
+
+      revalidateComandas();
+      revalidatePath(`/comandas/${existingOpen.id}`);
+      revalidatePath("/atendimento");
+      return { ok: true as const, id: existingOpen.id, existing: true, groupedCount: grouped.length };
+    }
+  }
+
+  const allItemsToCreate = grouped.flatMap((appt) =>
+    appt.items.map((item) => {
+      const matched = matchAvailablePackageItem(clientBalances, "SERVICE", item.serviceId, 1, allocatedByPkgItem);
+      if (matched) {
+        allocatedByPkgItem[matched.id] = (allocatedByPkgItem[matched.id] ?? 0) + 1;
+      }
+      return {
+        type: "SERVICE",
+        serviceId: item.serviceId,
+        professionalId: item.professionalId ?? appt.professionalId,
+        clientPackageItemId: matched?.id ?? null,
+        description: item.service.name,
+        quantity: 1,
+        priceCents: matched ? 0 : item.priceCents,
+        durationMin: item.durationMin,
+      };
+    }),
+  );
+
+  const primaryAppointment = grouped[0] ?? appointment;
+  const comanda = await prisma.comanda.create({
+    data: {
+      tenantId: session.tenantId,
+      number: await nextNumber(session.tenantId),
+      clientId: appointment.clientId,
+      appointmentId: primaryAppointment.id,
+      professionalId: primaryAppointment.professionalId,
+      status: "OPEN",
+      items: {
+        create: allItemsToCreate,
       },
     },
   });
 
-  const nextStatus =
-    appointment.status === "PENDING" || appointment.status === "AI_BOOKED" ? "CONFIRMED" : appointment.status;
-  await prisma.appointment.update({
-    where: { id: appointment.id },
-    data: { status: nextStatus },
-  });
-  if (nextStatus !== appointment.status) {
-    safeNotifyAppointmentStatusChange({
-      tenantId: session.tenantId,
-      appointmentId: appointment.id,
-      previousStatus: appointment.status,
-      nextStatus,
+  for (const appt of grouped) {
+    const nextStatus =
+      appt.status === "PENDING" || appt.status === "AI_BOOKED" ? "CONFIRMED" : appt.status;
+    await prisma.appointment.update({
+      where: { id: appt.id },
+      data: { comandaId: comanda.id, status: nextStatus },
     });
+    if (nextStatus !== appt.status) {
+      safeNotifyAppointmentStatusChange({
+        tenantId: session.tenantId,
+        appointmentId: appt.id,
+        previousStatus: appt.status,
+        nextStatus,
+      });
+    }
   }
 
   revalidateComandas();
   revalidatePath("/atendimento");
-  return { ok: true as const, id: comanda.id, existing: false };
+  return { ok: true as const, id: comanda.id, existing: false, groupedCount: grouped.length };
 }
 
 export async function upsertComanda(formData: FormData) {
@@ -546,6 +668,7 @@ async function finalizeOpenComanda(
         },
       },
       appointment: { include: { commissions: true } },
+      groupedAppointments: { select: { id: true, status: true } },
     },
   });
   if (!comanda) return { error: "Comanda não encontrada." };
@@ -889,22 +1012,25 @@ async function finalizeOpenComanda(
     }
   }
 
-  if (comanda.appointmentId) {
-    const prevAppointment = await prisma.appointment.findFirst({
-      where: { id: comanda.appointmentId, tenantId },
-      select: { status: true },
+  const linkedAppointmentIds = collectLinkedAppointmentIds(comanda);
+  if (linkedAppointmentIds.length > 0) {
+    const prevAppointments = await prisma.appointment.findMany({
+      where: { id: { in: linkedAppointmentIds }, tenantId },
+      select: { id: true, status: true },
     });
-    await prisma.appointment.update({
-      where: { id: comanda.appointmentId },
+    await prisma.appointment.updateMany({
+      where: { id: { in: linkedAppointmentIds }, tenantId },
       data: { status: "COMPLETED" },
     });
-    if (prevAppointment && prevAppointment.status !== "COMPLETED") {
-      safeNotifyAppointmentStatusChange({
-        tenantId,
-        appointmentId: comanda.appointmentId,
-        previousStatus: prevAppointment.status,
-        nextStatus: "COMPLETED",
-      });
+    for (const prevAppt of prevAppointments) {
+      if (prevAppt.status !== "COMPLETED") {
+        safeNotifyAppointmentStatusChange({
+          tenantId,
+          appointmentId: prevAppt.id,
+          previousStatus: prevAppt.status,
+          nextStatus: "COMPLETED",
+        });
+      }
     }
   }
 
@@ -1008,6 +1134,7 @@ export async function reopenComanda(comandaId: string) {
       include: {
         client: true,
         appointment: { select: { id: true, status: true } },
+        groupedAppointments: { select: { id: true, status: true } },
         commissions: { select: { id: true, status: true } },
         invoices: { select: { id: true, status: true } },
         stockMoves: { select: { id: true, productId: true, type: true, quantity: true } },

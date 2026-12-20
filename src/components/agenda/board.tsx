@@ -648,6 +648,7 @@ export function AgendaBoard({
           defaultProfessionalId={draft.professionalId}
           defaultTime={draft.time}
           appointment={null}
+          dayAppointments={appointments}
           clients={clients}
           professionals={professionals}
           services={services}
@@ -669,6 +670,7 @@ export function AgendaBoard({
           defaultProfessionalId={selected.professionalId}
           defaultTime={formatTime(new Date(selected.startAt))}
           appointment={selected}
+          dayAppointments={appointments}
           clients={clients}
           professionals={professionals}
           services={services}

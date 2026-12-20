@@ -10,6 +10,7 @@ const globalForPrisma = globalThis as unknown as {
   commissionRuleTableReady?: Promise<void>;
   planModulesColumnReady?: Promise<void>;
   agendaColorsColumnsReady?: Promise<void>;
+  appointmentComandaColumnReady?: Promise<void>;
 };
 
 function resolveDatabaseUrl() {
@@ -138,6 +139,7 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
       tenantFields?.some((field) => field.name === "platformModulesJson") &&
       tenantFields?.some((field) => field.name === "agendaColorsJson") &&
       appointmentFields?.some((field) => field.name === "colorId") &&
+      appointmentFields?.some((field) => field.name === "comandaId") &&
       professionalFields?.some((field) => field.name === "commissionSettingsJson") &&
       tenantFields?.some((field) => field.name === "metaAppId") &&
       tenantFields?.some((field) => field.name === "instagramUserId"),
@@ -300,6 +302,33 @@ export async function ensureAgendaColorColumns(): Promise<void> {
 }
 
 /**
+ * Ensures `Appointment.comandaId` column and index exist on existing SQLite
+ * production databases so multiple same-day appointments can share one comanda.
+ */
+export async function ensureAppointmentComandaColumn(): Promise<void> {
+  if (!resolveDatabaseUrl().startsWith("file:")) return;
+  if (!globalForPrisma.appointmentComandaColumnReady) {
+    globalForPrisma.appointmentComandaColumnReady = (async () => {
+      const apptCols = await unscopedPrisma.$queryRawUnsafe<{ name: string }[]>(
+        `PRAGMA table_info("Appointment")`,
+      );
+      if (apptCols.length > 0 && !apptCols.some((c) => c.name === "comandaId")) {
+        await unscopedPrisma.$executeRawUnsafe(
+          `ALTER TABLE "Appointment" ADD COLUMN "comandaId" TEXT`,
+        );
+      }
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "Appointment_comandaId_idx" ON "Appointment"("comandaId")`,
+      );
+    })().catch((err) => {
+      globalForPrisma.appointmentComandaColumnReady = undefined;
+      console.error("[db] Failed to ensure Appointment.comandaId column:", err);
+    });
+  }
+  await globalForPrisma.appointmentComandaColumnReady;
+}
+
+/**
  * Runs all idempotent runtime SQLite schema guards once per server process
  * so production deployments booted without `prisma db push` never fail with P2021/P2022.
  */
@@ -308,6 +337,7 @@ export async function ensureRuntimeSchema(): Promise<void> {
     ensureProfessionalCommissionRuleTable(),
     ensurePlatformPlanModulesColumn(),
     ensureAgendaColorColumns(),
+    ensureAppointmentComandaColumn(),
   ]);
 }
 

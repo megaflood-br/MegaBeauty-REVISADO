@@ -131,6 +131,12 @@ export async function resetTenantData(input: {
               data: { comandaId: null },
             });
           }
+          if (!has("agenda")) {
+            await tx.appointment.updateMany({
+              where: { tenantId, comandaId: { not: null } },
+              data: { comandaId: null },
+            });
+          }
           const r = await tx.comanda.deleteMany({ where: { tenantId } });
           totalDeleted += r.count;
         }

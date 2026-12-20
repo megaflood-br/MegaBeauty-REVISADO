@@ -1,5 +1,5 @@
 import { getSession, readSessionToken, type SessionUser } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { ensureAppointmentComandaColumn, prisma } from "@/lib/db";
 import { loadAccess } from "@/lib/access";
 import {
   calendarDate,
@@ -10,7 +10,7 @@ import {
   zonedDateTime,
   shiftCalendarDate,
 } from "@/lib/dates";
-import { comandaTotal } from "@/lib/comandas";
+import { comandaTotal, resolveLinkedComanda } from "@/lib/comandas";
 import {
   buildQuickReplies,
   computeClientChatInsights,
@@ -297,6 +297,7 @@ export async function loadMobileBootstrapData(input: {
   modules: PlatformModulesConfig;
   dateParam?: string | null;
 }): Promise<MobileBootstrapPayload> {
+  await ensureAppointmentComandaColumn();
   const { session, tenant, access, modules } = input;
   const tenantId = tenant.id;
   const hidePhones = shouldHidePhones(access);
@@ -368,7 +369,8 @@ export async function loadMobileBootstrapData(input: {
       include: {
         client: { select: { id: true, name: true, phone: true } },
         professional: { select: { id: true, name: true, nickname: true, color: true } },
-        comanda: { select: { id: true } },
+        comanda: { select: { id: true, status: true } },
+        groupedComanda: { select: { id: true, status: true } },
         items: { include: { service: { select: { id: true, name: true } } } },
       },
       orderBy: { startAt: "asc" },
@@ -525,7 +527,7 @@ export async function loadMobileBootstrapData(input: {
     professionalId: row.professionalId,
     professionalName: row.professional.nickname || row.professional.name,
     professionalColor: row.professional.color,
-    comandaId: row.comanda?.id ?? null,
+    comandaId: resolveLinkedComanda(row)?.id ?? null,
     services: row.items.map((item) => ({
       id: item.service.id,
       name: item.service.name,

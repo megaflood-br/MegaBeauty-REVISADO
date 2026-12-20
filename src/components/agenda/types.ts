@@ -38,6 +38,7 @@ export type AgendaAppointment = {
   notes: string | null;
   professionalId: string;
   comandaId: string | null;
+  comandaStatus?: string | null;
   client: { id: string; name: string; phone: string };
   items: {
     serviceId: string;

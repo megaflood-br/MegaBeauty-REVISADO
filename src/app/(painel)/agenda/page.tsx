@@ -1,6 +1,7 @@
-import { prisma } from "@/lib/db";
+import { ensureAppointmentComandaColumn, prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
 import { calendarDate, parseDateParam, rangeOfCalendarDate } from "@/lib/dates";
+import { resolveLinkedComanda } from "@/lib/comandas";
 import { AgendaBoard } from "@/components/agenda/board";
 import type {
   AgendaAppointment,
@@ -21,6 +22,7 @@ export default async function AgendaPage({
 }: {
   searchParams: Promise<{ date?: string }>;
 }) {
+  await ensureAppointmentComandaColumn();
   const { session, tenant, access } = await requireTenant();
   const params = await searchParams;
   const date = parseDateParam(typeof params.date === "string" ? params.date : null);
@@ -47,7 +49,12 @@ export default async function AgendaPage({
     }),
     prisma.appointment.findMany({
       where: { tenantId: session.tenantId, startAt: { gte: start, lt: end }, ...professionalFilter },
-      include: { client: true, items: { include: { service: true } }, comanda: true },
+      include: {
+        client: true,
+        items: { include: { service: true } },
+        comanda: { select: { id: true, status: true } },
+        groupedComanda: { select: { id: true, status: true } },
+      },
       orderBy: { startAt: "asc" },
     }),
     prisma.scheduleBlock.findMany({
@@ -150,26 +157,30 @@ export default async function AgendaPage({
       }),
   }));
 
-  const mapped: AgendaAppointment[] = appointments.map((a) => ({
-    id: a.id,
-    startAt: a.startAt.toISOString(),
-    endAt: a.endAt.toISOString(),
-    status: a.status as AppointmentStatus,
-    colorId: a.colorId ?? null,
-    source: a.source,
-    notes: a.notes,
-    professionalId: a.professionalId,
-    comandaId: a.comanda?.id ?? null,
-    client: { id: a.client.id, name: a.client.name, phone: redactPhone(a.client.phone, hidePhones) },
-    items: a.items.map((item) => ({
-      serviceId: item.serviceId,
-      professionalId: item.professionalId,
-      startAt: item.startAt?.toISOString() ?? null,
-      durationMin: item.durationMin,
-      priceCents: item.priceCents,
-      service: { name: item.service.name, color: item.service.color },
-    })),
-  }));
+  const mapped: AgendaAppointment[] = appointments.map((a) => {
+    const linkedComanda = resolveLinkedComanda(a);
+    return {
+      id: a.id,
+      startAt: a.startAt.toISOString(),
+      endAt: a.endAt.toISOString(),
+      status: a.status as AppointmentStatus,
+      colorId: a.colorId ?? null,
+      source: a.source,
+      notes: a.notes,
+      professionalId: a.professionalId,
+      comandaId: linkedComanda?.id ?? null,
+      comandaStatus: linkedComanda?.status ?? null,
+      client: { id: a.client.id, name: a.client.name, phone: redactPhone(a.client.phone, hidePhones) },
+      items: a.items.map((item) => ({
+        serviceId: item.serviceId,
+        professionalId: item.professionalId,
+        startAt: item.startAt?.toISOString() ?? null,
+        durationMin: item.durationMin,
+        priceCents: item.priceCents,
+        service: { name: item.service.name, color: item.service.color },
+      })),
+    };
+  });
 
   const mappedBlocks: AgendaScheduleBlock[] = scheduleBlocks.map((b) => ({
     id: b.id,

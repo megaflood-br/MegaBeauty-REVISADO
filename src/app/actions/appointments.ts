@@ -2,11 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { addMinutes } from "date-fns";
-import { ensureProfessionalCommissionRuleTable, prisma } from "@/lib/db";
+import { ensureAppointmentComandaColumn, ensureProfessionalCommissionRuleTable, prisma } from "@/lib/db";
 import { checkPlatformModule } from "@/lib/platform-modules-server";
 import { requireTenant } from "@/lib/tenant";
 import { canAccess, canBlockAgendaSlots, canViewAllAgenda } from "@/lib/permissions";
 import { hasConflict, professionalPerformsService, validateScheduleBlockWindow } from "@/lib/appointments";
+import { resolveLinkedComanda } from "@/lib/comandas";
 import { calculateCommission } from "@/lib/commissions";
 import { nextStock, roundStockQty } from "@/lib/stock";
 import { atTime, calendarDate, formatTime } from "@/lib/dates";
@@ -262,21 +263,42 @@ export async function saveAppointment(payload: {
 }
 
 export async function deleteAppointment(appointmentId: string) {
+  await ensureAppointmentComandaColumn();
   const { session, access } = await requireTenant();
   if (!canAccess(access, "agenda", "remove")) return { error: "Sem permissão para excluir agendamentos." };
   const appointment = await prisma.appointment.findFirst({
     where: { id: appointmentId, tenantId: session.tenantId },
-    include: { comanda: true },
+    include: {
+      comanda: { select: { id: true, status: true, appointmentId: true } },
+      groupedComanda: { select: { id: true, status: true, appointmentId: true } },
+    },
   });
   if (!appointment) return { error: "Agendamento não encontrado." };
-  if (appointment.comanda?.status === "CLOSED") {
+  const linkedComanda = resolveLinkedComanda(appointment);
+  if (linkedComanda?.status === "CLOSED") {
     return { error: "Não é possível excluir: a comanda já foi fechada." };
   }
   if (!canViewAllAgenda(access) && access.professionalId && appointment.professionalId !== access.professionalId) {
     return { error: "Você só pode alterar a sua própria agenda." };
   }
-  if (appointment.comanda) {
-    await prisma.comanda.delete({ where: { id: appointment.comanda.id } });
+  if (linkedComanda) {
+    const remainingLinked = await prisma.appointment.findMany({
+      where: {
+        tenantId: session.tenantId,
+        id: { not: appointment.id },
+        OR: [{ comandaId: linkedComanda.id }, { comanda: { id: linkedComanda.id } }],
+      },
+      orderBy: { startAt: "asc" },
+      select: { id: true },
+    });
+    if (remainingLinked.length === 0) {
+      await prisma.comanda.delete({ where: { id: linkedComanda.id } });
+    } else if (appointment.comanda?.id === linkedComanda.id) {
+      await prisma.comanda.update({
+        where: { id: linkedComanda.id },
+        data: { appointmentId: remainingLinked[0].id },
+      });
+    }
   }
   await prisma.appointment.delete({ where: { id: appointment.id } });
   revalidatePath("/agenda");
@@ -285,6 +307,7 @@ export async function deleteAppointment(appointmentId: string) {
 }
 
 export async function updateAppointmentStatus(appointmentId: string, status: string) {
+  await ensureAppointmentComandaColumn();
   const { session, access } = await requireTenant();
   if (!canAccess(access, "agenda", "edit")) return { error: "Sem permissão para alterar a agenda." };
   if (!APPOINTMENT_STATUSES.includes(status as AppointmentStatus)) {
@@ -296,7 +319,8 @@ export async function updateAppointmentStatus(appointmentId: string, status: str
       items: { include: { service: { include: { products: true } } } },
       professional: true,
       commissions: true,
-      comanda: true,
+      comanda: { select: { id: true, status: true } },
+      groupedComanda: { select: { id: true, status: true } },
     },
   });
   if (!appointment) return { error: "Agendamento não encontrado." };
@@ -309,7 +333,8 @@ export async function updateAppointmentStatus(appointmentId: string, status: str
     data: { status },
   });
 
-  if (status === "COMPLETED" && appointment.commissions.length === 0 && appointment.comanda?.status !== "CLOSED") {
+  const linkedComanda = resolveLinkedComanda(appointment);
+  if (status === "COMPLETED" && appointment.commissions.length === 0 && linkedComanda?.status !== "CLOSED") {
     const priceCents = appointment.items.reduce((sum, item) => sum + item.priceCents, 0);
     if (appointment.professional.receivesCommission) {
       await ensureProfessionalCommissionRuleTable();

@@ -43,13 +43,25 @@ export async function deleteTenantClients(tenantId: string, clientIds: string[])
     const comandas = await prisma.comanda.findMany({
       where: {
         tenantId,
-        OR: [{ clientId: { in: ids } }, ...(appointmentIds.length ? [{ appointmentId: { in: appointmentIds } }] : [])],
+        OR: [
+          { clientId: { in: ids } },
+          ...(appointmentIds.length
+            ? [
+                { appointmentId: { in: appointmentIds } },
+                { groupedAppointments: { some: { id: { in: appointmentIds } } } },
+              ]
+            : []),
+        ],
       },
       select: { id: true },
     });
     const comandaIds = comandas.map((row) => row.id);
 
     if (comandaIds.length) {
+      await prisma.appointment.updateMany({
+        where: { tenantId, comandaId: { in: comandaIds } },
+        data: { comandaId: null },
+      });
       await prisma.transaction.deleteMany({ where: { comandaId: { in: comandaIds } } });
       await prisma.commission.deleteMany({ where: { comandaId: { in: comandaIds } } });
       await prisma.stockMovement.deleteMany({ where: { comandaId: { in: comandaIds } } });

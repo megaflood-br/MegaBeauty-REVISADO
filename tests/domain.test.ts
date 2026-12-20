@@ -47,11 +47,14 @@ import { slugify, formatPhoneBR, displayPhoneBR, HIDDEN_PHONE_LABEL } from "@/li
 import {
   aggregateStockReversal,
   allocatePayments,
+  collectLinkedAppointmentIds,
   comandaTotal,
   computeReopenedBalances,
   deleteComandaGuards,
   paymentChange,
   reopenComandaGuards,
+  resolveLinkedComanda,
+  selectAppointmentsToGroupForComanda,
 } from "@/lib/comandas";
 import { centsToPoints, defaultCashbackConfig, earnCashbackCents, maxRedeemCents, pointsToCents } from "@/lib/cashback";
 import { parseSettingsTab, settingsPath } from "@/lib/settings";
@@ -4310,3 +4313,90 @@ describe("serviços por profissional no agendamento", () => {
     expect(filterServicesForProfessional(catalog, null)).toHaveLength(4);
   });
 });
+
+describe("agrupamento de agendamentos do mesmo cliente na comanda", () => {
+  it("agrupa todos os agendamentos abertos do mesmo cliente no dia em ordem cronológica", () => {
+    const dayAppointments = [
+      {
+        id: "appt-corte",
+        clientId: "cli-carlos",
+        startAt: "2026-12-20T13:00:00.000Z",
+        status: "CONFIRMED",
+        comanda: null,
+        groupedComanda: null,
+      },
+      {
+        id: "appt-manicure",
+        clientId: "cli-carlos",
+        startAt: "2026-12-20T12:00:00.000Z",
+        status: "CONFIRMED",
+        comanda: null,
+        groupedComanda: null,
+      },
+      {
+        id: "appt-outro-cliente",
+        clientId: "cli-maria",
+        startAt: "2026-12-20T12:30:00.000Z",
+        status: "CONFIRMED",
+        comanda: null,
+        groupedComanda: null,
+      },
+      {
+        id: "appt-cancelado",
+        clientId: "cli-carlos",
+        startAt: "2026-12-20T14:00:00.000Z",
+        status: "CANCELLED",
+        comanda: null,
+        groupedComanda: null,
+      },
+    ];
+
+    const grouped = selectAppointmentsToGroupForComanda(dayAppointments, "appt-corte");
+    expect(grouped.appointmentsToGroup.map((a) => a.id)).toEqual(["appt-manicure", "appt-corte"]);
+    expect(grouped.reusableOpenComandaId).toBeNull();
+  });
+
+  it("reaproveita comanda OPEN existente no dia e ignora agendamentos já faturados (CLOSED)", () => {
+    const dayAppointments = [
+      {
+        id: "appt-manha-fechado",
+        clientId: "cli-carlos",
+        startAt: "2026-12-20T11:00:00.000Z",
+        status: "COMPLETED",
+        comanda: { id: "cmd-closed", status: "CLOSED" },
+        groupedComanda: { id: "cmd-closed", status: "CLOSED" },
+      },
+      {
+        id: "appt-tarde-aberto",
+        clientId: "cli-carlos",
+        startAt: "2026-12-20T14:00:00.000Z",
+        status: "CONFIRMED",
+        comanda: null,
+        groupedComanda: { id: "cmd-open", status: "OPEN" },
+      },
+      {
+        id: "appt-tarde-novo",
+        clientId: "cli-carlos",
+        startAt: "2026-12-20T15:00:00.000Z",
+        status: "PENDING",
+        comanda: { id: "cmd-cancelled", status: "CANCELLED" },
+        groupedComanda: null,
+      },
+    ];
+
+    expect(resolveLinkedComanda(dayAppointments[2])).toBeNull();
+    expect(resolveLinkedComanda(dayAppointments[1])).toEqual({ id: "cmd-open", status: "OPEN" });
+
+    const result = selectAppointmentsToGroupForComanda(dayAppointments, "appt-tarde-novo");
+    expect(result.appointmentsToGroup.map((a) => a.id)).toEqual(["appt-tarde-novo"]);
+    expect(result.reusableOpenComandaId).toBe("cmd-open");
+
+    expect(
+      collectLinkedAppointmentIds({
+        appointmentId: "appt-manicure",
+        groupedAppointments: [{ id: "appt-manicure" }, { id: "appt-corte" }],
+      }),
+    ).toEqual(["appt-manicure", "appt-corte"]);
+  });
+});
+

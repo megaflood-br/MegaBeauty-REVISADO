@@ -14,6 +14,7 @@ export type ComandaReversalRecord = {
   appointmentId: string | null;
   client: { id: string; creditCents: number; cashbackCents: number } | null;
   appointment: { id: string; status: string } | null;
+  groupedAppointments?: { id: string; status: string }[];
   stockMoves: { id: string; productId: string; type: string; quantity: number }[];
   packageUsages: {
     clientPackageId: string;
@@ -126,9 +127,18 @@ export async function reverseClosedComandaInTx(
     });
   }
 
+  const completedApptIds = new Set<string>();
   if (comanda.appointmentId && comanda.appointment?.status === "COMPLETED") {
-    await tx.appointment.update({
-      where: { id: comanda.appointmentId },
+    completedApptIds.add(comanda.appointmentId);
+  }
+  for (const groupedAppt of comanda.groupedAppointments ?? []) {
+    if (groupedAppt.status === "COMPLETED") {
+      completedApptIds.add(groupedAppt.id);
+    }
+  }
+  if (completedApptIds.size > 0) {
+    await tx.appointment.updateMany({
+      where: { id: { in: [...completedApptIds] }, tenantId },
       data: { status: "CONFIRMED" },
     });
   }
@@ -144,6 +154,7 @@ export async function deleteComandaForTenant(tenantId: string, comandaId: string
       include: {
         client: true,
         appointment: { select: { id: true, status: true } },
+        groupedAppointments: { select: { id: true, status: true } },
         commissions: { select: { id: true, status: true } },
         invoices: { select: { id: true, status: true } },
         stockMoves: { select: { id: true, productId: true, type: true, quantity: true } },
@@ -177,6 +188,11 @@ export async function deleteComandaForTenant(tenantId: string, comandaId: string
     if (claimed.count === 0) {
       return { error: "Esta comanda já foi excluída." } as const;
     }
+
+    await tx.appointment.updateMany({
+      where: { tenantId, comandaId: comanda.id },
+      data: { comandaId: null },
+    });
 
     if (comanda.status === "CLOSED") {
       await reverseClosedComandaInTx(tx, tenantId, comanda);

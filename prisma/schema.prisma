@@ -518,14 +518,17 @@ model Appointment {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  items        AppointmentItem[]
-  commissions  Commission[]
-  transactions Transaction[]
-  stockMoves   StockMovement[]
-  comanda      Comanda?
+  items          AppointmentItem[]
+  commissions    Commission[]
+  transactions   Transaction[]
+  stockMoves     StockMovement[]
+  comanda        Comanda?
+  comandaId      String?
+  groupedComanda Comanda? @relation("GroupedComandaAppointments", fields: [comandaId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, startAt])
   @@index([professionalId, startAt])
+  @@index([comandaId])
 }
 
 model AppointmentItem {
@@ -580,12 +583,13 @@ model Comanda {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  items         ComandaItem[]
-  transactions  Transaction[]
-  commissions   Commission[]
-  stockMoves    StockMovement[]
-  invoices      FiscalInvoice[]
-  packageUsages ClientPackageUsage[]
+  items               ComandaItem[]
+  transactions        Transaction[]
+  commissions         Commission[]
+  stockMoves          StockMovement[]
+  invoices            FiscalInvoice[]
+  packageUsages       ClientPackageUsage[]
+  groupedAppointments Appointment[] @relation("GroupedComandaAppointments")
 
   @@unique([tenantId, number])
   @@index([tenantId, status])

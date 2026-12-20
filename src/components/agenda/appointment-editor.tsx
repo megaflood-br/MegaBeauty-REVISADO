@@ -38,6 +38,7 @@ export function AppointmentEditor({
   defaultProfessionalId,
   defaultTime,
   appointment,
+  dayAppointments = [],
   clients,
   professionals,
   services,
@@ -55,6 +56,7 @@ export function AppointmentEditor({
   defaultProfessionalId: string;
   defaultTime: string;
   appointment: AgendaAppointment | null;
+  dayAppointments?: AgendaAppointment[];
   clients: AgendaClient[];
   professionals: AgendaProfessional[];
   services: AgendaService[];
@@ -97,6 +99,26 @@ export function AppointmentEditor({
     () => new Map(professionals.map((p) => [p.id, p])),
     [professionals],
   );
+
+  const sameDayComandaGrouping = useMemo(() => {
+    if (!clientId || apptDate !== date || appointment?.comandaId) {
+      return { otherUnlinked: [] as AgendaAppointment[], existingOpenComandaId: null as string | null };
+    }
+    const siblings = dayAppointments.filter(
+      (a) => a.client.id === clientId && a.id !== appointment?.id && a.status !== "CANCELLED",
+    );
+    const otherUnlinked = siblings.filter((a) => !a.comandaId);
+    const existingOpen = siblings.find((a) => a.comandaId && a.comandaStatus === "OPEN") ?? null;
+    return {
+      otherUnlinked,
+      existingOpenComandaId: existingOpen?.comandaId ?? null,
+    };
+  }, [appointment?.comandaId, appointment?.id, apptDate, clientId, date, dayAppointments]);
+
+  const currentValidServicesCount = items.filter((item) => item.serviceId).length;
+  const groupedServicesTotal =
+    currentValidServicesCount +
+    sameDayComandaGrouping.otherUnlinked.reduce((sum, appt) => sum + Math.max(1, appt.items.length), 0);
 
   function updateRow(key: string, patch: Partial<ItemRow>) {
     setItems((rows) =>
@@ -458,6 +480,31 @@ export function AppointmentEditor({
                 </button>
               </div>
             </div>
+            {sameDayComandaGrouping.existingOpenComandaId || sameDayComandaGrouping.otherUnlinked.length > 0 ? (
+              <div className="mt-4 rounded-lg border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs text-sky-950">
+                {sameDayComandaGrouping.existingOpenComandaId ? (
+                  <p>
+                    <strong>Comanda agrupada:</strong> {client?.name ?? "Este cliente"} já possui uma comanda em aberto
+                    neste dia. Ao clicar em <strong>Adicionar à comanda</strong>, os serviços deste agendamento serão
+                    agrupados na comanda existente.
+                  </p>
+                ) : (
+                  <p>
+                    <strong>Comanda agrupada:</strong> {client?.name ?? "Este cliente"} possui mais{" "}
+                    {sameDayComandaGrouping.otherUnlinked.length}{" "}
+                    {sameDayComandaGrouping.otherUnlinked.length === 1 ? "agendamento" : "agendamentos"} neste dia (
+                    {sameDayComandaGrouping.otherUnlinked
+                      .map((appt) => {
+                        const profName = professionalById.get(appt.professionalId)?.name;
+                        const names = appt.items.map((i) => i.service.name).join(" + ") || "Serviço";
+                        return `${names} · ${formatTime(new Date(appt.startAt))}${profName ? ` · ${profName}` : ""}`;
+                      })
+                      .join("; ")}
+                    ). Ao criar a comanda, todos os serviços do dia serão agrupados em uma única comanda.
+                  </p>
+                )}
+              </div>
+            ) : null}
             {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
           </div>
 
@@ -506,7 +553,13 @@ export function AppointmentEditor({
                   save(true);
                 }}
               >
-                {appointment?.comandaId ? "Abrir comanda" : "Criar comanda"}
+                {appointment?.comandaId
+                  ? "Abrir comanda"
+                  : sameDayComandaGrouping.existingOpenComandaId
+                    ? "Adicionar à comanda"
+                    : sameDayComandaGrouping.otherUnlinked.length > 0
+                      ? `Criar comanda agrupada (${groupedServicesTotal} serviços)`
+                      : "Criar comanda"}
               </Button>
             ) : null}
           </div>
