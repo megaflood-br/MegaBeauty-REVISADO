@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CalendarPlus, Receipt, UserPlus } from "lucide-react";
 import type { MobileBootstrapPayload } from "@/lib/mobile-api-server";
 import { saveAppointment } from "@/app/actions/appointments";
+import { filterServicesForProfessional, professionalPerformsService } from "@/lib/appointments";
 import { formatBRL } from "@/lib/money";
 import { MobileBottomSheet } from "@/components/mobile/mobile-sheet";
 
@@ -135,15 +136,29 @@ function NewAppointmentSheet({
   onRefresh: () => Promise<void>;
   onToast: (message: string) => void;
 }) {
+  const initialProfessionalId = data.user.professionalId || data.professionals[0]?.id || "";
   const [clientId, setClientId] = useState(data.clients[0]?.id ?? "");
-  const [professionalId, setProfessionalId] = useState(
-    data.user.professionalId || data.professionals[0]?.id || "",
-  );
-  const [serviceId, setServiceId] = useState(data.services[0]?.id ?? "");
+  const [professionalId, setProfessionalId] = useState(initialProfessionalId);
+  const [serviceId, setServiceId] = useState(() => {
+    const initialProf = data.professionals.find((p) => p.id === initialProfessionalId) ?? null;
+    return filterServicesForProfessional(data.services, initialProf)[0]?.id ?? "";
+  });
   const [date, setDate] = useState(defaultDate);
   const [time, setTime] = useState("10:00");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const selectedProfessional = data.professionals.find((p) => p.id === professionalId) ?? null;
+  const availableServices = filterServicesForProfessional(data.services, selectedProfessional);
+
+  function handleProfessionalChange(nextProfessionalId: string) {
+    setProfessionalId(nextProfessionalId);
+    const nextProf = data.professionals.find((p) => p.id === nextProfessionalId) ?? null;
+    if (!professionalPerformsService(nextProf, serviceId)) {
+      const nextServices = filterServicesForProfessional(data.services, nextProf);
+      setServiceId(nextServices[0]?.id ?? "");
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -200,26 +215,10 @@ function NewAppointmentSheet({
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-semibold text-ink-soft">Serviço</label>
-          <select
-            value={serviceId}
-            onChange={(e) => setServiceId(e.target.value)}
-            required
-            className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
-          >
-            {data.services.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.durationMin}m) — {formatBRL(s.priceCents)}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
           <label className="mb-1 block text-xs font-semibold text-ink-soft">Profissional</label>
           <select
             value={professionalId}
-            onChange={(e) => setProfessionalId(e.target.value)}
+            onChange={(e) => handleProfessionalChange(e.target.value)}
             required
             className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
           >
@@ -228,6 +227,26 @@ function NewAppointmentSheet({
                 {p.nickname || p.name}
               </option>
             ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-ink-soft">Serviço</label>
+          <select
+            value={serviceId}
+            onChange={(e) => setServiceId(e.target.value)}
+            required
+            className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
+          >
+            {availableServices.length === 0 ? (
+              <option value="">Nenhum serviço vinculado a este profissional</option>
+            ) : (
+              availableServices.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.durationMin}m) — {formatBRL(s.priceCents)}
+                </option>
+              ))
+            )}
           </select>
         </div>
 

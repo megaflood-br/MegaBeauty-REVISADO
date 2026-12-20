@@ -40,6 +40,9 @@ export default async function AgendaPage({
         generateAgenda: true,
         ...(scopedProfessionalId ? { id: scopedProfessionalId } : {}),
       },
+      include: {
+        serviceLinks: { select: { serviceId: true } },
+      },
       orderBy: { name: "asc" },
     }),
     prisma.appointment.findMany({
@@ -183,7 +186,15 @@ export default async function AgendaPage({
       openTime={tenant.openTime}
       closeTime={tenant.closeTime}
       slotMinutes={tenant.slotMinutes}
-      professionals={professionals}
+      professionals={professionals.map((p) => ({
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        specialty: p.specialty,
+        workStart: p.workStart,
+        workEnd: p.workEnd,
+        serviceIds: p.serviceLinks.map((link) => link.serviceId),
+      }))}
       appointments={mapped}
       pendingOnlineRequests={pendingOnlineRequests}
       blocks={modules.agendaBlocks ? mappedBlocks : []}

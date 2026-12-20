@@ -6,7 +6,7 @@ import { ensureProfessionalCommissionRuleTable, prisma } from "@/lib/db";
 import { checkPlatformModule } from "@/lib/platform-modules-server";
 import { requireTenant } from "@/lib/tenant";
 import { canAccess, canBlockAgendaSlots, canViewAllAgenda } from "@/lib/permissions";
-import { hasConflict, validateScheduleBlockWindow } from "@/lib/appointments";
+import { hasConflict, professionalPerformsService, validateScheduleBlockWindow } from "@/lib/appointments";
 import { calculateCommission } from "@/lib/commissions";
 import { nextStock, roundStockQty } from "@/lib/stock";
 import { atTime, calendarDate, formatTime } from "@/lib/dates";
@@ -93,10 +93,38 @@ export async function saveAppointment(payload: {
     }
   }
 
-  const services = await prisma.service.findMany({
-    where: { tenantId: session.tenantId, id: { in: items.map((i) => i.serviceId) } },
-  });
+  const uniqueProfIds = Array.from(new Set(items.map((i) => i.professionalId)));
+  const [services, professionals, existingAppointment] = await Promise.all([
+    prisma.service.findMany({
+      where: { tenantId: session.tenantId, id: { in: items.map((i) => i.serviceId) } },
+    }),
+    prisma.professional.findMany({
+      where: { tenantId: session.tenantId, id: { in: uniqueProfIds } },
+      select: {
+        id: true,
+        name: true,
+        nickname: true,
+        serviceLinks: { select: { serviceId: true } },
+      },
+    }),
+    payload.id
+      ? prisma.appointment.findFirst({
+          where: { id: payload.id, tenantId: session.tenantId },
+          include: { items: { select: { professionalId: true, serviceId: true } } },
+        })
+      : Promise.resolve(null),
+  ]);
   const byId = new Map(services.map((s) => [s.id, s]));
+  const profById = new Map(
+    professionals.map((p) => [
+      p.id,
+      {
+        id: p.id,
+        name: p.nickname || p.name,
+        serviceIds: p.serviceLinks.map((link) => link.serviceId),
+      },
+    ]),
+  );
 
   const resolved = items.map((item) => {
     const service = byId.get(item.serviceId);
@@ -106,6 +134,20 @@ export async function saveAppointment(payload: {
   });
 
   if (resolved.some((item) => !item.service)) return { error: "Serviço inválido." };
+
+  const legacyPairs = new Set(
+    (existingAppointment?.items ?? []).map(
+      (item) => `${item.professionalId ?? existingAppointment?.professionalId ?? ""}:${item.serviceId}`,
+    ),
+  );
+  for (const item of resolved) {
+    const prof = profById.get(item.professionalId);
+    if (!prof) return { error: "Profissional inválido." };
+    const pairKey = `${item.professionalId}:${item.serviceId}`;
+    if (!legacyPairs.has(pairKey) && !professionalPerformsService(prof, item.serviceId)) {
+      return { error: `${prof.name} não realiza o serviço "${item.service!.name}".` };
+    }
+  }
 
   for (const item of resolved) {
     const [busy, blocks] = await Promise.all([

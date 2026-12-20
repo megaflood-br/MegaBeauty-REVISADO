@@ -182,6 +182,7 @@ export type MobileBootstrapPayload = {
     nickname: string | null;
     color: string;
     specialty: string | null;
+    serviceIds: string[];
   }[];
   services: {
     id: string;
@@ -334,7 +335,14 @@ export async function loadMobileBootstrapData(input: {
     prisma.professional.findMany({
       where: { tenantId, active: true },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-      select: { id: true, name: true, nickname: true, color: true, specialty: true },
+      select: {
+        id: true,
+        name: true,
+        nickname: true,
+        color: true,
+        specialty: true,
+        serviceLinks: { select: { serviceId: true } },
+      },
     }),
     prisma.service.findMany({
       where: { tenantId, active: true },
@@ -651,7 +659,14 @@ export async function loadMobileBootstrapData(input: {
       support: canAccess(access, "support"),
     },
     stats,
-    professionals,
+    professionals: professionals.map((p) => ({
+      id: p.id,
+      name: p.name,
+      nickname: p.nickname,
+      color: p.color,
+      specialty: p.specialty,
+      serviceIds: p.serviceLinks.map((link) => link.serviceId),
+    })),
     services: services.map((s) => ({
       id: s.id,
       name: s.name,

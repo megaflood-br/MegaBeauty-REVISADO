@@ -25,6 +25,7 @@ export type AgendaProfessional = {
   specialty: string | null;
   workStart: string;
   workEnd: string;
+  serviceIds?: string[];
 };
 
 export type AgendaAppointment = {

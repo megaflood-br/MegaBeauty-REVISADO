@@ -15,7 +15,12 @@ import {
   serializeProfessionalCommissionSettings,
   sumCommissions,
 } from "@/lib/commissions";
-import { hasConflict, validateScheduleBlockWindow } from "@/lib/appointments";
+import {
+  filterServicesForProfessional,
+  hasConflict,
+  professionalPerformsService,
+  validateScheduleBlockWindow,
+} from "@/lib/appointments";
 import {
   costPerOutputUnitCents,
   formatEquivalentUnits,
@@ -4273,5 +4278,35 @@ describe("limpeza de dados do salão", () => {
   });
 });
 
+describe("serviços por profissional no agendamento", () => {
+  const catalog = [
+    { id: "srv-manicure", name: "Esmaltação Mãos" },
+    { id: "srv-pedicure", name: "Pedicure" },
+    { id: "srv-corte", name: "Corte" },
+    { id: "srv-botox", name: "Botox" },
+  ];
 
+  it("filtra apenas os serviços vinculados ao profissional selecionado", () => {
+    const manicure = { serviceIds: ["srv-manicure", "srv-pedicure"] };
+    expect(filterServicesForProfessional(catalog, manicure).map((s) => s.id)).toEqual([
+      "srv-manicure",
+      "srv-pedicure",
+    ]);
+    expect(professionalPerformsService(manicure, "srv-manicure")).toBe(true);
+    expect(professionalPerformsService(manicure, "srv-botox")).toBe(false);
+    expect(professionalPerformsService(manicure, "")).toBe(false);
+  });
 
+  it("mantém o serviço atual visível ao editar agendamento antigo e libera todos se o profissional não tiver vínculos", () => {
+    const manicure = { serviceIds: ["srv-manicure"] };
+    expect(filterServicesForProfessional(catalog, manicure, "srv-corte").map((s) => s.id)).toEqual([
+      "srv-manicure",
+      "srv-corte",
+    ]);
+
+    const unconfigured = { serviceIds: [] };
+    expect(filterServicesForProfessional(catalog, unconfigured)).toHaveLength(4);
+    expect(professionalPerformsService(unconfigured, "srv-botox")).toBe(true);
+    expect(filterServicesForProfessional(catalog, null)).toHaveLength(4);
+  });
+});

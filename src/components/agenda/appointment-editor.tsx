@@ -15,6 +15,7 @@ import {
   type AgendaColorsConfig,
 } from "@/lib/agenda-colors";
 import { formatTime, minutesToLabel } from "@/lib/dates";
+import { filterServicesForProfessional, professionalPerformsService } from "@/lib/appointments";
 import { formatBRL } from "@/lib/money";
 import { displayPhoneBR, initials } from "@/lib/utils";
 import type { AgendaAppointment, AgendaClient, AgendaProfessional, AgendaService } from "@/components/agenda/types";
@@ -92,12 +93,22 @@ export function AppointmentEditor({
 
   const client = clients.find((c) => c.id === clientId);
   const serviceById = useMemo(() => new Map(services.map((s) => [s.id, s])), [services]);
+  const professionalById = useMemo(
+    () => new Map(professionals.map((p) => [p.id, p])),
+    [professionals],
+  );
 
   function updateRow(key: string, patch: Partial<ItemRow>) {
     setItems((rows) =>
       rows.map((row) => {
         if (row.key !== key) return row;
         const next = { ...row, ...patch };
+        if (patch.professionalId !== undefined && next.serviceId) {
+          const nextProf = professionalById.get(patch.professionalId);
+          if (!professionalPerformsService(nextProf, next.serviceId)) {
+            next.serviceId = "";
+          }
+        }
         if (patch.serviceId) {
           const service = serviceById.get(patch.serviceId);
           if (service) next.durationMin = service.durationMin;
@@ -377,20 +388,27 @@ export function AppointmentEditor({
                 <span />
               </div>
               <div className="mt-2 space-y-2">
-                {items.map((row) => (
-                  <div key={row.key} className="grid gap-2 md:grid-cols-[1.4fr_1.2fr_0.8fr_0.8fr_40px]">
-                    <SearchSelect
-                      placeholder="Buscar serviço..."
-                      value={row.serviceId}
-                      onChange={(serviceId) => updateRow(row.key, { serviceId })}
-                      options={services.map((s) => ({ value: s.id, label: s.name }))}
-                    />
-                    <SearchSelect
-                      placeholder="Buscar profissional..."
-                      value={row.professionalId}
-                      onChange={(professionalId) => updateRow(row.key, { professionalId })}
-                      options={professionals.map((p) => ({ value: p.id, label: p.name }))}
-                    />
+                {items.map((row) => {
+                  const rowProfessional = professionalById.get(row.professionalId);
+                  const rowServices = filterServicesForProfessional(
+                    services,
+                    rowProfessional,
+                    row.serviceId,
+                  );
+                  return (
+                    <div key={row.key} className="grid gap-2 md:grid-cols-[1.4fr_1.2fr_0.8fr_0.8fr_40px]">
+                      <SearchSelect
+                        placeholder="Buscar serviço..."
+                        value={row.serviceId}
+                        onChange={(serviceId) => updateRow(row.key, { serviceId })}
+                        options={rowServices.map((s) => ({ value: s.id, label: s.name }))}
+                      />
+                      <SearchSelect
+                        placeholder="Buscar profissional..."
+                        value={row.professionalId}
+                        onChange={(professionalId) => updateRow(row.key, { professionalId })}
+                        options={professionals.map((p) => ({ value: p.id, label: p.name }))}
+                      />
                     <Select value={row.time} onChange={(e) => updateRow(row.key, { time: e.target.value })}>
                       {slots.map((slot) => (
                         <option key={slot} value={slot}>
@@ -408,20 +426,21 @@ export function AppointmentEditor({
                         </option>
                       ))}
                     </Select>
-                    <button
-                      type="button"
-                      className="flex h-11 items-center justify-center text-red-600"
-                      onClick={() => {
-                        void confirm({ title: "Remover este serviço do horário?", confirmLabel: "Remover" }).then((ok) => {
-                          if (ok) setItems((rows) => (rows.length === 1 ? rows : rows.filter((r) => r.key !== row.key)));
-                        });
-                      }}
-                      aria-label="Remover item"
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                ))}
+                      <button
+                        type="button"
+                        className="flex h-11 items-center justify-center text-red-600"
+                        onClick={() => {
+                          void confirm({ title: "Remover este serviço do horário?", confirmLabel: "Remover" }).then((ok) => {
+                            if (ok) setItems((rows) => (rows.length === 1 ? rows : rows.filter((r) => r.key !== row.key)));
+                          });
+                        }}
+                        aria-label="Remover item"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  );
+                })}
                 <button
                   type="button"
                   className="text-sm font-medium text-wine"

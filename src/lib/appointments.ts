@@ -45,3 +45,31 @@ export function validateScheduleBlockWindow(input: {
   }
   return { ok: true, startMin, endMin, durationMin: endMin - startMin };
 }
+
+/**
+ * Returns only services performed by the given professional.
+ * If the professional has no linked services (`serviceIds` empty/undefined),
+ * all active services remain available.
+ */
+export function filterServicesForProfessional<T extends { id: string }>(
+  services: T[],
+  professional?: { serviceIds?: string[] | null } | null,
+  keepServiceId?: string | null,
+): T[] {
+  const linked = professional?.serviceIds;
+  if (!linked || linked.length === 0) return services;
+  const allowed = new Set(linked);
+  return services.filter(
+    (service) => allowed.has(service.id) || (keepServiceId ? service.id === keepServiceId : false),
+  );
+}
+
+export function professionalPerformsService(
+  professional: { serviceIds?: string[] | null } | null | undefined,
+  serviceId: string,
+): boolean {
+  if (!serviceId) return false;
+  const linked = professional?.serviceIds;
+  if (!linked || linked.length === 0) return true;
+  return linked.includes(serviceId);
+}
