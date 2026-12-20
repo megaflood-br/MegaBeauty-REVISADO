@@ -2,11 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
-import { Badge, Button, Card, Field, Input, Select } from "@/components/ui";
-import { closeComanda } from "@/app/actions/comandas";
+import { Badge, Button, Card } from "@/components/ui";
 import { emitComandaInvoice } from "@/app/actions/fiscal";
 import { displayPhoneBR, formAction } from "@/lib/utils";
 import { formatBRL } from "@/lib/money";
+import { formatStockQty, roundStockQty } from "@/lib/stock";
 import { comandaSubtotal, comandaTotal, itemLineTotal } from "@/lib/comandas";
 import { COMANDA_STATUS_COLOR, COMANDA_STATUS_LABEL, type ComandaStatus } from "@/lib/constants";
 import { loadFinanceCatalog } from "@/lib/finance-catalog";
@@ -19,11 +19,12 @@ import { loadClientActivePackageBalances } from "@/lib/packages";
 import { ReopenComandaButton } from "@/components/comandas/reopen-comanda-button";
 import { DeleteComandaButton } from "@/components/comandas/delete-comanda-button";
 import {
+  CloseComandaForm,
   ComandaAddItemCards,
   ComandaItemPriceCell,
   RemoveComandaItemButton,
 } from "@/components/comandas/comanda-detail-controls";
-import { Package } from "lucide-react";
+import { FlaskConical, Package } from "lucide-react";
 
 export default async function ComandaPage({ params }: { params: Promise<{ id: string }> }) {
   const { session, access } = await requireTenant();
@@ -38,8 +39,21 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
         items: {
           include: {
             professional: true,
+            service: {
+              include: {
+                products: {
+                  include: {
+                    product: { select: { id: true, name: true, unit: true } },
+                  },
+                },
+              },
+            },
             clientPackageItem: { include: { clientPackage: { select: { number: true, name: true } } } },
           },
+        },
+        stockMoves: {
+          include: { product: { select: { id: true, name: true, unit: true } } },
+          orderBy: { createdAt: "desc" },
         },
       },
     }),
@@ -71,6 +85,24 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
     creditCents: comanda.creditCents,
     cashbackCents: comanda.cashbackCents,
   });
+
+  const plannedConsumptions = (() => {
+    const map = new Map<string, { name: string; unit: string; quantity: number }>();
+    for (const item of comanda.items) {
+      if (!item.service?.products?.length) continue;
+      for (const usage of item.service.products) {
+        const qty = roundStockQty(usage.quantity * (Number(item.quantity) || 1));
+        if (qty <= 0) continue;
+        const prev = map.get(usage.productId);
+        map.set(usage.productId, {
+          name: usage.product.name,
+          unit: usage.product.unit,
+          quantity: roundStockQty((prev?.quantity ?? 0) + qty),
+        });
+      }
+    }
+    return [...map.values()];
+  })();
 
   return (
     <div className="space-y-6">
@@ -196,37 +228,19 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
             <div className="font-display text-3xl">{formatBRL(total)}</div>
           </div>
           {open && canEdit ? (
-            <form action={formAction(closeComanda)} className="flex flex-wrap items-end gap-3">
-              <input type="hidden" name="comandaId" value={comanda.id} />
-              {total > 0 ? (
-                <>
-                  <Field label="Desconto">
-                    <Input name="discount" defaultValue={(comanda.discountCents / 100).toFixed(2).replace(".", ",")} />
-                  </Field>
-                  <Field label="Pagamento">
-                    <Select
-                      name="paymentMethodId"
-                      defaultValue={
-                        catalog.methods.find((m) => m.code === "PIX" && m.active)?.id ??
-                        catalog.methods.find((m) => m.active)?.id ??
-                        ""
-                      }
-                    >
-                      {catalog.methods
-                        .filter((m) => m.active)
-                        .map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.name} · {m.accountName}
-                          </option>
-                        ))}
-                    </Select>
-                  </Field>
-                </>
-              ) : (
-                <input type="hidden" name="method" value="PACKAGE" />
-              )}
-              <Button variant="success">{total === 0 ? "Fechar e dar baixa no pacote" : "Fechar comanda"}</Button>
-            </form>
+            <CloseComandaForm
+              comandaId={comanda.id}
+              totalCents={total}
+              defaultDiscountCents={comanda.discountCents}
+              methods={catalog.methods
+                .filter((m) => m.active)
+                .map((m) => ({
+                  id: m.id,
+                  code: m.code,
+                  name: m.name,
+                  accountName: m.accountName,
+                }))}
+            />
           ) : null}
           {closed ? (
             <div className="flex flex-wrap items-center gap-3">
@@ -253,6 +267,28 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
             <p className="text-sm text-ink-soft">Esta comanda foi excluída e não entra nos totais do caixa.</p>
           ) : null}
         </div>
+        {open && plannedConsumptions.length > 0 ? (
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs text-ink-soft">
+            <FlaskConical size={14} className="shrink-0 text-blue-600" />
+            <span className="font-medium text-ink">Baixa automática ao fechar:</span>
+            {plannedConsumptions.map((row) => (
+              <span key={row.name} className="rounded-md bg-slate-100 px-2 py-0.5 text-ink">
+                {row.name} ({formatStockQty(row.quantity, row.unit)})
+              </span>
+            ))}
+          </div>
+        ) : null}
+        {closed && comanda.stockMoves.length > 0 ? (
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs text-ink-soft">
+            <FlaskConical size={14} className="shrink-0 text-emerald-600" />
+            <span className="font-medium text-ink">Baixas de estoque realizadas:</span>
+            {comanda.stockMoves.map((move) => (
+              <span key={move.id} className="rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-800">
+                {move.product.name} (−{formatStockQty(move.quantity, move.product.unit)})
+              </span>
+            ))}
+          </div>
+        ) : null}
       </Card>
     </div>
   );

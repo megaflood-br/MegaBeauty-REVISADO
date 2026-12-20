@@ -22,6 +22,12 @@ import {
   parseWorkDays,
   serializeWorkDays,
 } from "@/lib/work-days";
+import {
+  COMMISSION_DEDUCTION_MODE_OPTIONS,
+  defaultProfessionalCommissionSettings,
+  formatAdminFeePct,
+  type CommissionDeductionMode,
+} from "@/lib/commissions";
 
 const TABS = [
   { id: "cadastro", label: "Cadastro" },
@@ -71,6 +77,17 @@ export function ProfessionalDrawer({
       clientKey: rule.id ?? `rule-${idx}-${rule.serviceId ?? rule.productId ?? idx}`,
     })),
   );
+  const initialCommissionSettings =
+    professional?.commissionSettings ?? defaultProfessionalCommissionSettings();
+  const [discountConsumedProducts, setDiscountConsumedProducts] =
+    useState<CommissionDeductionMode>(initialCommissionSettings.discountConsumedProducts);
+  const [discountCardFee, setDiscountCardFee] =
+    useState<CommissionDeductionMode>(initialCommissionSettings.discountCardFee);
+  const [discountExtraCost, setDiscountExtraCost] =
+    useState<CommissionDeductionMode>(initialCommissionSettings.discountExtraCost);
+  const [adminFeePctText, setAdminFeePctText] = useState<string>(
+    formatAdminFeePct(initialCommissionSettings.adminFeeBps),
+  );
   const [active, setActive] = useState(professional?.active ?? true);
   const [onlineBooking, setOnlineBooking] = useState(professional?.onlineBooking ?? true);
   const [generateAgenda, setGenerateAgenda] = useState(professional?.generateAgenda ?? true);
@@ -100,6 +117,11 @@ export function ProfessionalDrawer({
     formData.set("isStockist", isStockist ? "1" : "0");
     formData.set("salonPartner", salonPartner ? "1" : "0");
     formData.set("commissionPct", String(defaultCommissionPct));
+    formData.set("hasCommissionSettings", "1");
+    formData.set("discountConsumedProducts", discountConsumedProducts);
+    formData.set("discountCardFee", discountCardFee);
+    formData.set("discountExtraCost", discountExtraCost);
+    formData.set("adminFeePct", adminFeePctText);
     formData.set(
       "commissionRulesJson",
       JSON.stringify(
@@ -510,23 +532,107 @@ export function ProfessionalDrawer({
                   ))}
               </div>
 
-              <div className={tab === "comissoes" ? "grid max-w-md gap-3" : "hidden"}>
-                <Field label="Comissão padrão (%)">
-                  <Input
-                    name="commissionPct"
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={defaultCommissionPct}
-                    onChange={(e) => {
-                      const next = Number(e.target.value);
-                      setDefaultCommissionPct(Number.isFinite(next) ? Math.min(100, Math.max(0, next)) : 0);
-                    }}
-                  />
-                </Field>
-                <p className="text-sm text-ink-soft">
-                  Usada quando o serviço não tem comissão própria. Só vale se “Recebe comissão” estiver ativo.
-                </p>
+              <div className={tab === "comissoes" ? "grid max-w-xl gap-5" : "hidden"}>
+                <div className="grid max-w-md gap-3">
+                  <Field label="Comissão padrão (%)">
+                    <Input
+                      name="commissionPct"
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={defaultCommissionPct}
+                      onChange={(e) => {
+                        const next = Number(e.target.value);
+                        setDefaultCommissionPct(Number.isFinite(next) ? Math.min(100, Math.max(0, next)) : 0);
+                      }}
+                    />
+                  </Field>
+                  <p className="text-sm text-ink-soft">
+                    Usada quando o serviço não tem comissão própria. Só vale se “Recebe comissão” estiver ativo.
+                  </p>
+                </div>
+
+                <div className="space-y-4 rounded-xl border border-line bg-slate-50/70 p-4">
+                  <div>
+                    <div className="text-sm font-semibold text-ink">Descontos aplicados na comissão</div>
+                    <p className="mt-0.5 text-xs text-ink-soft">
+                      Escolha quais custos e taxas são abatidos do valor disponível ao fechar comandas para este profissional.
+                    </p>
+                  </div>
+
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <Field label="Produtos consumidos nos procedimentos">
+                      <Select
+                        name="discountConsumedProducts"
+                        value={discountConsumedProducts}
+                        onChange={(e) => setDiscountConsumedProducts(e.target.value as CommissionDeductionMode)}
+                      >
+                        {COMMISSION_DEDUCTION_MODE_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </Select>
+                      <span className="text-[11px] text-ink-soft">
+                        Custo dos insumos vinculados ao serviço (respeitando rendimento por frasco).
+                      </span>
+                    </Field>
+
+                    <Field label="Taxas bancárias / cartão">
+                      <Select
+                        name="discountCardFee"
+                        value={discountCardFee}
+                        onChange={(e) => setDiscountCardFee(e.target.value as CommissionDeductionMode)}
+                      >
+                        {COMMISSION_DEDUCTION_MODE_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </Select>
+                      <span className="text-[11px] text-ink-soft">
+                        Usa a taxa cadastrada na forma de pagamento da comanda (crédito, débito, PIX etc.).
+                      </span>
+                    </Field>
+
+                    <Field label="Custo adicional do serviço">
+                      <Select
+                        name="discountExtraCost"
+                        value={discountExtraCost}
+                        onChange={(e) => setDiscountExtraCost(e.target.value as CommissionDeductionMode)}
+                      >
+                        {COMMISSION_DEDUCTION_MODE_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </Select>
+                      <span className="text-[11px] text-ink-soft">
+                        Valor extra configurado no cadastro do serviço ou produto.
+                      </span>
+                    </Field>
+
+                    <Field label="Taxa administrativa / imposto (%)">
+                      <div className="relative">
+                        <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-ink-soft">
+                          %
+                        </span>
+                        <Input
+                          name="adminFeePct"
+                          inputMode="decimal"
+                          placeholder="0,00"
+                          className="pl-9"
+                          value={adminFeePctText}
+                          onChange={(e) => setAdminFeePctText(e.target.value.replace(/[^0-9.,]/g, ""))}
+                        />
+                      </div>
+                      <span className="text-[11px] text-ink-soft">
+                        Percentual fixo abatido sobre a comissão (impostos, taxa do salão etc.).
+                      </span>
+                    </Field>
+                  </div>
+                </div>
+
                 <div className="pt-1">
                   <button
                     type="button"

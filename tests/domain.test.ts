@@ -2,8 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   calculateAssistantCommission,
   calculateCommission,
+  computeCommissionDeductions,
   consumedProductCents,
   availableCommission,
+  formatAdminFeePct,
+  parseAdminFeePctToBps,
+  parseProfessionalCommissionSettings,
+  proratePaymentFeeCents,
+  resolveCommissionRecordFinancials,
+  serializeProfessionalCommissionSettings,
   sumCommissions,
 } from "@/lib/commissions";
 import { hasConflict, validateScheduleBlockWindow } from "@/lib/appointments";
@@ -3973,6 +3980,149 @@ describe("rendimento e controle fracionado de estoque (aplicações / ml / g)", 
     expect(consumedProductCents([{ quantity: 2, costCents: 800, unitEquals: 8 }])).toBe(200);
     // Retrocompatível quando unitEquals não é informado
     expect(consumedProductCents([{ quantity: 2, costCents: 800 }])).toBe(1600);
+  });
+});
+
+describe("descontos configuráveis na comissão dos colaboradores", () => {
+  it("serializa e interpreta configurações de desconto com defaults seguros", () => {
+    const defaults = parseProfessionalCommissionSettings(null);
+    expect(defaults).toEqual({
+      discountConsumedProducts: "FULL",
+      discountCardFee: "NONE",
+      discountExtraCost: "FULL",
+      adminFeeBps: 0,
+    });
+
+    expect(parseAdminFeePctToBps("2,5%")).toBe(250);
+    expect(parseAdminFeePctToBps("6")).toBe(600);
+    expect(formatAdminFeePct(250)).toBe("2,50");
+
+    const json = serializeProfessionalCommissionSettings({
+      discountConsumedProducts: "PROPORTIONAL",
+      discountCardFee: "FULL",
+      discountExtraCost: "NONE",
+      adminFeeBps: 500,
+    });
+    expect(parseProfessionalCommissionSettings(json)).toEqual({
+      discountConsumedProducts: "PROPORTIONAL",
+      discountCardFee: "FULL",
+      discountExtraCost: "NONE",
+      adminFeeBps: 500,
+    });
+  });
+
+  it("calcula descontos de produtos consumidos, taxa bancária/cartão, custo adicional e taxa administrativa", () => {
+    const none = computeCommissionDeductions({
+      amountCents: 5000,
+      percent: 50,
+      itemNetCents: 10000,
+      rawConsumedCents: 1000,
+      rawExtraCostCents: 600,
+      rawPaymentFeeCents: 400,
+      settings: {
+        discountConsumedProducts: "NONE",
+        discountCardFee: "NONE",
+        discountExtraCost: "NONE",
+        adminFeeBps: 0,
+      },
+    });
+    expect(none.consumedCents).toBe(0);
+    expect(none.extraCostCents).toBe(0);
+    expect(none.feeCents).toBe(0);
+    expect(none.availableCents).toBe(5000);
+
+    const proportional = computeCommissionDeductions({
+      amountCents: 5000,
+      percent: 50,
+      itemNetCents: 10000,
+      rawConsumedCents: 1000,
+      rawExtraCostCents: 600,
+      rawPaymentFeeCents: 400,
+      settings: {
+        discountConsumedProducts: "PROPORTIONAL",
+        discountCardFee: "PROPORTIONAL",
+        discountExtraCost: "PROPORTIONAL",
+        adminFeeBps: 400,
+      },
+    });
+    expect(proportional.consumedCents).toBe(500);
+    expect(proportional.extraCostCents).toBe(300);
+    expect(proportional.cardFeeCents).toBe(200);
+    expect(proportional.adminFeeCents).toBe(200);
+    expect(proportional.feeCents).toBe(400);
+    expect(proportional.feePct).toBe(4);
+    expect(proportional.availableCents).toBe(3800);
+
+    const full = computeCommissionDeductions({
+      amountCents: 5000,
+      percent: 50,
+      itemNetCents: 10000,
+      rawConsumedCents: 1000,
+      rawExtraCostCents: 600,
+      rawPaymentFeeCents: 400,
+      settings: {
+        discountConsumedProducts: "FULL",
+        discountCardFee: "FULL",
+        discountExtraCost: "FULL",
+        adminFeeBps: 0,
+      },
+    });
+    expect(full.consumedCents).toBe(1000);
+    expect(full.extraCostCents).toBe(600);
+    expect(full.feeCents).toBe(400);
+    expect(full.availableCents).toBe(3000);
+  });
+
+  it("rateia taxa de pagamento entre itens da comanda e resolve financeiro completo", () => {
+    expect(
+      proratePaymentFeeCents({
+        itemNetCents: 10000,
+        orderItemsTotalCents: 20000,
+        totalPaymentFeeCents: 600,
+      }),
+    ).toBe(300);
+
+    const fin = resolveCommissionRecordFinancials({
+      id: "comm-1",
+      professionalId: "prof-1",
+      amountCents: 5000,
+      percent: 50,
+      professional: {
+        commissionSettingsJson: serializeProfessionalCommissionSettings({
+          discountConsumedProducts: "FULL",
+          discountCardFee: "PROPORTIONAL",
+          discountExtraCost: "NONE",
+          adminFeeBps: 200,
+        }),
+      },
+      comanda: {
+        items: [
+          {
+            id: "item-1",
+            type: "SERVICE",
+            description: "Manicure",
+            quantity: 2,
+            priceCents: 5000,
+            discountCents: 0,
+            professionalId: "prof-1",
+            service: {
+              name: "Manicure",
+              extraCostCents: 300,
+              commissionPct: 50,
+              products: [{ quantity: 1, product: { costCents: 800, unitEquals: 8 } }],
+            },
+          },
+        ],
+        transactions: [{ type: "INCOME", feeCents: 400, amountCents: 10000 }],
+      },
+    });
+
+    expect(fin.consumedCents).toBe(200);
+    expect(fin.extraCostCents).toBe(0);
+    expect(fin.cardFeeCents).toBe(200);
+    expect(fin.adminFeeCents).toBe(100);
+    expect(fin.feeCents).toBe(300);
+    expect(fin.availableCents).toBe(4500);
   });
 });
 

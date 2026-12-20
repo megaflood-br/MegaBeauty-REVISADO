@@ -3,10 +3,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Pencil, Trash2, X } from "lucide-react";
-import { Button, Card, Field, Input } from "@/components/ui";
+import { Button, Card, Field, Input, Select } from "@/components/ui";
 import { SearchSelect } from "@/components/search-select";
 import { ConfirmDeleteButton } from "@/components/confirm-delete-button";
-import { addComandaItem, removeComandaItemForm, updateComandaItemPrice } from "@/app/actions/comandas";
+import {
+  addComandaItem,
+  closeComanda,
+  removeComandaItemForm,
+  updateComandaItemPrice,
+} from "@/app/actions/comandas";
 import { formatBRL } from "@/lib/money";
 
 function centsToInput(cents: number) {
@@ -355,5 +360,88 @@ export function ComandaAddItemCards({
         </form>
       </Card>
     </div>
+  );
+}
+
+export function CloseComandaForm({
+  comandaId,
+  totalCents,
+  defaultDiscountCents,
+  methods,
+}: {
+  comandaId: string;
+  totalCents: number;
+  defaultDiscountCents: number;
+  methods: { id: string; code: string; name: string; accountName: string }[];
+}) {
+  const router = useRouter();
+  const defaultMethodId =
+    methods.find((m) => m.code === "PIX")?.id ?? methods[0]?.id ?? "";
+  const [discount, setDiscount] = useState(centsToInput(defaultDiscountCents));
+  const [paymentMethodId, setPaymentMethodId] = useState(defaultMethodId);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setPending(true);
+    try {
+      const fd = new FormData();
+      fd.set("comandaId", comandaId);
+      if (totalCents > 0) {
+        fd.set("discount", discount);
+        if (paymentMethodId) fd.set("paymentMethodId", paymentMethodId);
+      } else {
+        fd.set("method", "PACKAGE");
+      }
+      const res = await closeComanda(fd);
+      if (res && "error" in res && res.error) {
+        setError(res.error);
+        return;
+      }
+      router.refresh();
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col items-end gap-2">
+      <div className="flex flex-wrap items-end gap-3">
+        {totalCents > 0 ? (
+          <>
+            <Field label="Desconto">
+              <Input
+                name="discount"
+                value={discount}
+                onChange={(e) => setDiscount(e.target.value)}
+              />
+            </Field>
+            <Field label="Pagamento">
+              <Select
+                name="paymentMethodId"
+                value={paymentMethodId}
+                onChange={(e) => setPaymentMethodId(e.target.value)}
+              >
+                {methods.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} · {m.accountName}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </>
+        ) : null}
+        <Button type="submit" variant="success" disabled={pending}>
+          {pending
+            ? "Fechando..."
+            : totalCents === 0
+              ? "Fechar e dar baixa no pacote"
+              : "Fechar comanda"}
+        </Button>
+      </div>
+      {error ? <p className="text-xs text-red-600">{error}</p> : null}
+    </form>
   );
 }

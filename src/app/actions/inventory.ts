@@ -69,17 +69,30 @@ export async function upsertProduct(formData: FormData) {
     return { error: "Imagem muito grande. Use uma foto menor." };
   }
 
-  const serviceIds = formData.getAll("linkedServiceId").map(String);
+  const shouldSyncLinkedServices =
+    formData.get("hasLinkedServices") === "1" || formData.has("linkedServiceId");
+  const serviceIds = formData.getAll("linkedServiceId").map((v) => String(v).trim());
   const serviceQtys = formData.getAll("linkedQty").map(String);
-  const services = serviceIds
-    .map((serviceId, index) => {
-      const qty = roundStockQty(toNumber(serviceQtys[index] ?? "1", 1));
-      return {
-        serviceId,
-        quantity: qty > 0 ? qty : 1,
-      };
-    })
-    .filter((row) => row.serviceId);
+  const serviceQtyById = new Map<string, number>();
+  for (let index = 0; index < serviceIds.length; index++) {
+    const serviceId = serviceIds[index];
+    if (!serviceId) continue;
+    const qty = roundStockQty(toNumber(serviceQtys[index] ?? "1", 1));
+    serviceQtyById.set(serviceId, qty > 0 ? qty : 1);
+  }
+  const validServiceIds = serviceQtyById.size
+    ? new Set(
+        (
+          await prisma.service.findMany({
+            where: { tenantId: session.tenantId, id: { in: [...serviceQtyById.keys()] } },
+            select: { id: true },
+          })
+        ).map((s) => s.id),
+      )
+    : new Set<string>();
+  const services = [...serviceQtyById.entries()]
+    .filter(([serviceId]) => validServiceIds.has(serviceId))
+    .map(([serviceId, quantity]) => ({ serviceId, quantity }));
 
   const data = {
     name,
@@ -128,11 +141,13 @@ export async function upsertProduct(formData: FormData) {
           },
         });
       }
-      await prisma.serviceProduct.deleteMany({ where: { productId: id } });
-      if (services.length) {
-        await prisma.serviceProduct.createMany({
-          data: services.map((row) => ({ productId: id, serviceId: row.serviceId, quantity: row.quantity })),
-        });
+      if (shouldSyncLinkedServices) {
+        await prisma.serviceProduct.deleteMany({ where: { productId: id } });
+        if (services.length) {
+          await prisma.serviceProduct.createMany({
+            data: services.map((row) => ({ productId: id, serviceId: row.serviceId, quantity: row.quantity })),
+          });
+        }
       }
     } else {
       const created = await prisma.product.create({
@@ -161,6 +176,8 @@ export async function upsertProduct(formData: FormData) {
   }
   revalidatePath("/estoque");
   revalidatePath("/servicos");
+  revalidatePath("/comandas");
+  revalidatePath("/comissoes");
   return { ok: true };
 }
 

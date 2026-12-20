@@ -45,17 +45,30 @@ export async function upsertService(formData: FormData) {
     return { error: "Imagem muito grande. Use uma foto menor." };
   }
 
-  const productIds = formData.getAll("consumedProductId").map(String);
+  const shouldSyncConsumedProducts =
+    formData.get("hasConsumedProducts") === "1" || formData.has("consumedProductId");
+  const productIds = formData.getAll("consumedProductId").map((v) => String(v).trim());
   const productQtys = formData.getAll("consumedQty").map(String);
-  const products = productIds
-    .map((productId, index) => {
-      const parsed = Number(String(productQtys[index] ?? "1").replace(",", "."));
-      return {
-        productId,
-        quantity: Number.isFinite(parsed) && parsed > 0 ? roundStockQty(parsed) : 1,
-      };
-    })
-    .filter((row) => row.productId);
+  const productQtyById = new Map<string, number>();
+  for (let index = 0; index < productIds.length; index++) {
+    const productId = productIds[index];
+    if (!productId) continue;
+    const parsed = Number(String(productQtys[index] ?? "1").replace(",", "."));
+    productQtyById.set(productId, Number.isFinite(parsed) && parsed > 0 ? roundStockQty(parsed) : 1);
+  }
+  const validProductIds = productQtyById.size
+    ? new Set(
+        (
+          await prisma.product.findMany({
+            where: { tenantId: session.tenantId, id: { in: [...productQtyById.keys()] } },
+            select: { id: true },
+          })
+        ).map((p) => p.id),
+      )
+    : new Set<string>();
+  const products = [...productQtyById.entries()]
+    .filter(([productId]) => validProductIds.has(productId))
+    .map(([productId, quantity]) => ({ productId, quantity }));
 
   const data = {
     name,
@@ -83,11 +96,13 @@ export async function upsertService(formData: FormData) {
       const existing = await prisma.service.findFirst({ where: { id, tenantId: session.tenantId } });
       if (!existing) return { error: "Serviço não encontrado." };
       await prisma.service.update({ where: { id }, data });
-      await prisma.serviceProduct.deleteMany({ where: { serviceId: id } });
-      if (products.length) {
-        await prisma.serviceProduct.createMany({
-          data: products.map((row) => ({ serviceId: id, productId: row.productId, quantity: row.quantity })),
-        });
+      if (shouldSyncConsumedProducts) {
+        await prisma.serviceProduct.deleteMany({ where: { serviceId: id } });
+        if (products.length) {
+          await prisma.serviceProduct.createMany({
+            data: products.map((row) => ({ serviceId: id, productId: row.productId, quantity: row.quantity })),
+          });
+        }
       }
     } else {
       const created = await prisma.service.create({
@@ -104,7 +119,10 @@ export async function upsertService(formData: FormData) {
     return { error: "Não foi possível salvar o serviço. Confira os campos e tente de novo." };
   }
   revalidatePath("/servicos");
+  revalidatePath("/estoque");
   revalidatePath("/agenda");
+  revalidatePath("/comandas");
+  revalidatePath("/comissoes");
   return { ok: true };
 }
 

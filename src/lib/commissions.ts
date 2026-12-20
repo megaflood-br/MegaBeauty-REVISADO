@@ -156,3 +156,379 @@ export function availableCommission(params: {
     Math.max(0, params.feeCents ?? 0)
   );
 }
+
+export type CommissionDeductionMode = "NONE" | "PROPORTIONAL" | "FULL";
+
+export type ProfessionalCommissionSettings = {
+  /** Desconto dos produtos consumidos nos procedimentos */
+  discountConsumedProducts: CommissionDeductionMode;
+  /** Desconto das taxas bancárias / maquininha de cartão */
+  discountCardFee: CommissionDeductionMode;
+  /** Desconto do custo adicional do serviço */
+  discountExtraCost: CommissionDeductionMode;
+  /** Taxa administrativa / imposto sobre a comissão em basis points (ex.: 250 = 2,50%) */
+  adminFeeBps: number;
+};
+
+export const COMMISSION_DEDUCTION_MODE_OPTIONS: {
+  value: CommissionDeductionMode;
+  label: string;
+  shortLabel: string;
+}[] = [
+  { value: "NONE", label: "Não descontar", shortLabel: "Não descontar" },
+  { value: "PROPORTIONAL", label: "Proporcional à comissão", shortLabel: "Proporcional" },
+  { value: "FULL", label: "Descontar 100%", shortLabel: "100%" },
+];
+
+export function defaultProfessionalCommissionSettings(): ProfessionalCommissionSettings {
+  return {
+    discountConsumedProducts: "FULL",
+    discountCardFee: "NONE",
+    discountExtraCost: "FULL",
+    adminFeeBps: 0,
+  };
+}
+
+export function normalizeCommissionDeductionMode(
+  raw: unknown,
+  fallback: CommissionDeductionMode = "NONE",
+): CommissionDeductionMode {
+  const upper = String(raw ?? "").trim().toUpperCase();
+  if (upper === "NONE" || upper === "PROPORTIONAL" || upper === "FULL") {
+    return upper;
+  }
+  if (upper === "1" || upper === "TRUE") return "FULL";
+  if (upper === "0" || upper === "FALSE") return "NONE";
+  return fallback;
+}
+
+export function clampAdminFeeBps(rawBps: unknown): number {
+  const n = Number(rawBps);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(10000, Math.round(n));
+}
+
+export function parseAdminFeePctToBps(rawPct: unknown): number {
+  if (typeof rawPct === "number") {
+    if (!Number.isFinite(rawPct) || rawPct <= 0) return 0;
+    return Math.min(10000, Math.round(rawPct * 100));
+  }
+  const text = String(rawPct ?? "")
+    .replace("%", "")
+    .replace(/\s/g, "")
+    .replace(",", ".")
+    .trim();
+  if (!text) return 0;
+  const n = Number(text);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(10000, Math.round(n * 100));
+}
+
+export function formatAdminFeePct(bps: number): string {
+  const safe = clampAdminFeeBps(bps);
+  return (safe / 100).toFixed(2).replace(".", ",");
+}
+
+export function parseProfessionalCommissionSettings(
+  raw: string | null | undefined,
+): ProfessionalCommissionSettings {
+  const defaults = defaultProfessionalCommissionSettings();
+  if (!raw || typeof raw !== "string") return defaults;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== "object") return defaults;
+    return {
+      discountConsumedProducts: normalizeCommissionDeductionMode(
+        parsed.discountConsumedProducts,
+        defaults.discountConsumedProducts,
+      ),
+      discountCardFee: normalizeCommissionDeductionMode(
+        parsed.discountCardFee,
+        defaults.discountCardFee,
+      ),
+      discountExtraCost: normalizeCommissionDeductionMode(
+        parsed.discountExtraCost,
+        defaults.discountExtraCost,
+      ),
+      adminFeeBps: clampAdminFeeBps(parsed.adminFeeBps),
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function serializeProfessionalCommissionSettings(
+  input: Partial<ProfessionalCommissionSettings>,
+): string {
+  const defaults = defaultProfessionalCommissionSettings();
+  const normalized: ProfessionalCommissionSettings = {
+    discountConsumedProducts: normalizeCommissionDeductionMode(
+      input.discountConsumedProducts,
+      defaults.discountConsumedProducts,
+    ),
+    discountCardFee: normalizeCommissionDeductionMode(
+      input.discountCardFee,
+      defaults.discountCardFee,
+    ),
+    discountExtraCost: normalizeCommissionDeductionMode(
+      input.discountExtraCost,
+      defaults.discountExtraCost,
+    ),
+    adminFeeBps: clampAdminFeeBps(input.adminFeeBps),
+  };
+  return JSON.stringify(normalized);
+}
+
+export function applyDeductionMode(
+  rawCents: number,
+  mode: CommissionDeductionMode,
+  commissionPercent: number,
+): number {
+  const safeRaw = Number.isFinite(rawCents) ? Math.max(0, Math.round(rawCents)) : 0;
+  if (safeRaw <= 0 || mode === "NONE") return 0;
+  if (mode === "FULL") return safeRaw;
+  const safePct = Number.isFinite(commissionPercent)
+    ? Math.min(100, Math.max(0, commissionPercent))
+    : 0;
+  return Math.max(0, Math.round((safeRaw * safePct) / 100));
+}
+
+export function proratePaymentFeeCents(params: {
+  itemNetCents: number;
+  orderItemsTotalCents: number;
+  totalPaymentFeeCents: number;
+}): number {
+  const fee = Math.max(0, Math.round(params.totalPaymentFeeCents));
+  const itemNet = Math.max(0, Math.round(params.itemNetCents));
+  const orderTotal = Math.max(0, Math.round(params.orderItemsTotalCents));
+  if (fee <= 0 || itemNet <= 0 || orderTotal <= 0) return 0;
+  return Math.round((fee * Math.min(itemNet, orderTotal)) / orderTotal);
+}
+
+export function computeCommissionDeductions(params: {
+  amountCents: number;
+  percent: number;
+  itemNetCents?: number;
+  rawConsumedCents?: number;
+  rawExtraCostCents?: number;
+  rawPaymentFeeCents?: number;
+  assistantDiscountCents?: number;
+  settings: ProfessionalCommissionSettings;
+}) {
+  const consumedCents = applyDeductionMode(
+    params.rawConsumedCents ?? 0,
+    params.settings.discountConsumedProducts,
+    params.percent,
+  );
+  const extraCostCents = applyDeductionMode(
+    params.rawExtraCostCents ?? 0,
+    params.settings.discountExtraCost,
+    params.percent,
+  );
+  const cardFeeCents = applyDeductionMode(
+    params.rawPaymentFeeCents ?? 0,
+    params.settings.discountCardFee,
+    params.percent,
+  );
+  const adminFeeCents =
+    params.settings.adminFeeBps > 0
+      ? Math.max(0, Math.round((Math.max(0, params.amountCents) * params.settings.adminFeeBps) / 10000))
+      : 0;
+  const feeCents = cardFeeCents + adminFeeCents;
+  const assistantDiscountCents = Math.max(0, Math.round(params.assistantDiscountCents ?? 0));
+
+  const feeBasisCents =
+    params.itemNetCents && params.itemNetCents > 0
+      ? params.itemNetCents
+      : params.amountCents > 0
+        ? params.amountCents
+        : 0;
+  const feePct =
+    feeCents > 0 && feeBasisCents > 0
+      ? Math.round((feeCents / feeBasisCents) * 10000) / 100
+      : null;
+
+  const availableCents = availableCommission({
+    amountCents: params.amountCents,
+    extraCostCents,
+    consumedCents,
+    assistantDiscountCents,
+    feeCents,
+  });
+
+  return {
+    consumedCents,
+    extraCostCents,
+    cardFeeCents,
+    adminFeeCents,
+    feeCents,
+    feePct,
+    assistantDiscountCents,
+    availableCents,
+  };
+}
+
+export type CommissionRecordInput = {
+  id: string;
+  professionalId: string;
+  amountCents: number;
+  percent: number;
+  professional: {
+    commissionSettingsJson?: string | null;
+  };
+  appointment?: {
+    items: {
+      priceCents: number;
+      service: {
+        name: string;
+        extraCostCents: number;
+        commissionPct: number | null;
+        products: {
+          quantity: number;
+          product: { costCents: number; unitEquals?: number | null };
+        }[];
+      };
+    }[];
+    transactions?: { type: string; feeCents: number; amountCents: number }[];
+  } | null;
+  comanda?: {
+    items: {
+      id: string;
+      type: string;
+      description: string;
+      quantity: number;
+      priceCents: number;
+      discountCents: number;
+      professionalId: string | null;
+      service?: {
+        name: string;
+        extraCostCents: number;
+        commissionPct: number | null;
+        products: {
+          quantity: number;
+          product: { costCents: number; unitEquals?: number | null };
+        }[];
+      } | null;
+      product?: {
+        name: string;
+        extraCostCents: number;
+        commissionPct: number | null;
+      } | null;
+    }[];
+    transactions?: { type: string; feeCents: number; amountCents: number }[];
+  } | null;
+};
+
+export function resolveCommissionRecordFinancials(
+  record: CommissionRecordInput,
+  matchedComandaItemId?: string | null,
+) {
+  const settings = parseProfessionalCommissionSettings(record.professional.commissionSettingsJson);
+
+  const comandaItems = record.comanda?.items ?? [];
+  const matchedComandaItem =
+    (matchedComandaItemId
+      ? comandaItems.find((item) => item.id === matchedComandaItemId)
+      : null) ??
+    comandaItems.find(
+      (item) =>
+        item.type === "SERVICE" &&
+        (item.professionalId === record.professionalId || !item.professionalId),
+    ) ??
+    comandaItems.find((item) => item.type === "SERVICE") ??
+    comandaItems.find(
+      (item) => item.professionalId === record.professionalId || !item.professionalId,
+    ) ??
+    comandaItems[0] ??
+    null;
+
+  const appointmentItem = !matchedComandaItem ? record.appointment?.items[0] ?? null : null;
+
+  const quantity = matchedComandaItem
+    ? Math.max(0.01, Number(matchedComandaItem.quantity) || 1)
+    : 1;
+
+  const service = matchedComandaItem?.service ?? appointmentItem?.service ?? null;
+  const product = matchedComandaItem?.product ?? null;
+
+  const rawExtraCostCents = service
+    ? Math.round((service.extraCostCents ?? 0) * quantity)
+    : product
+      ? Math.round((product.extraCostCents ?? 0) * quantity)
+      : 0;
+
+  const rawConsumedCents = service?.products?.length
+    ? consumedProductCents(
+        service.products.map((u) => ({
+          quantity: u.quantity * quantity,
+          costCents: u.product.costCents,
+          unitEquals: u.product.unitEquals ?? 1,
+        })),
+      )
+    : 0;
+
+  const itemNetCents = matchedComandaItem
+    ? Math.max(
+        0,
+        Math.round(matchedComandaItem.priceCents * quantity) - matchedComandaItem.discountCents,
+      )
+    : appointmentItem
+      ? Math.max(0, appointmentItem.priceCents)
+      : 0;
+
+  const orderItemsTotalCents = matchedComandaItem
+    ? comandaItems.reduce(
+        (sum, item) =>
+          sum + Math.max(0, Math.round(item.priceCents * (Number(item.quantity) || 1)) - item.discountCents),
+        0,
+      )
+    : record.appointment?.items.reduce((sum, item) => sum + Math.max(0, item.priceCents), 0) ?? 0;
+
+  const sourceTransactions =
+    (record.comanda?.transactions?.length ? record.comanda.transactions : record.appointment?.transactions) ?? [];
+  const totalPaymentFeeCents = sourceTransactions
+    .filter((tx) => tx.type === "INCOME")
+    .reduce((sum, tx) => sum + Math.max(0, tx.feeCents), 0);
+
+  const rawPaymentFeeCents = proratePaymentFeeCents({
+    itemNetCents,
+    orderItemsTotalCents,
+    totalPaymentFeeCents,
+  });
+
+  const deductions = computeCommissionDeductions({
+    amountCents: record.amountCents,
+    percent: record.percent,
+    itemNetCents,
+    rawConsumedCents,
+    rawExtraCostCents,
+    rawPaymentFeeCents,
+    assistantDiscountCents: 0,
+    settings,
+  });
+
+  const serviceName =
+    service?.name ??
+    product?.name ??
+    matchedComandaItem?.description ??
+    "Serviço";
+
+  const typeLabel =
+    matchedComandaItem?.type === "PRODUCT"
+      ? "Produto"
+      : service?.commissionPct != null
+        ? "Serviço"
+        : "Normal";
+
+  return {
+    settings,
+    serviceName,
+    quantity,
+    typeLabel,
+    rawConsumedCents,
+    rawExtraCostCents,
+    rawPaymentFeeCents,
+    ...deductions,
+  };
+}
+

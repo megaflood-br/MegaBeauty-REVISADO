@@ -143,6 +143,14 @@ export function ProductDrawer({
     formData.set("stock", stockText);
     formData.set("stockInputMode", effectiveStockMode);
     formData.set("minStock", minStockText);
+    formData.set("hasLinkedServices", "1");
+    formData.delete("linkedServiceId");
+    formData.delete("linkedQty");
+    for (const row of linked) {
+      if (!row.serviceId) continue;
+      formData.append("linkedServiceId", row.serviceId);
+      formData.append("linkedQty", row.quantity || "1");
+    }
     try {
       const result = await upsertProduct(formData);
       if (result && "error" in result && result.error) {

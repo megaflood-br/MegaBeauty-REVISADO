@@ -4,12 +4,16 @@ import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ChevronDown, CirclePlay, Filter, RefreshCw, Zap } from "lucide-react";
-import { Button, Input } from "@/components/ui";
+import { Button, Input, Select } from "@/components/ui";
 import { SearchSelect } from "@/components/search-select";
 import { payCommissions } from "@/app/actions/finance";
 import { updateCommissionRule } from "@/app/actions/team";
 import { formatBRL } from "@/lib/money";
 import { formatShortDate } from "@/lib/dates";
+import {
+  COMMISSION_DEDUCTION_MODE_OPTIONS,
+  formatAdminFeePct,
+} from "@/lib/commissions";
 import { cn } from "@/lib/utils";
 import type { CommissionRow, CommissionRule } from "@/components/comissoes/types";
 import type { CatalogAccount, CatalogMethod } from "@/lib/finance-catalog-shared";
@@ -281,7 +285,16 @@ export function CommissionBoard({
                       <td>{row.extraCostCents ? formatBRL(row.extraCostCents) : "—"}</td>
                       <td>
                         {row.feeCents ? (
-                          <span>
+                          <span
+                            title={
+                              [
+                                row.cardFeeCents ? `Taxa bancária/cartão: ${formatBRL(row.cardFeeCents)}` : null,
+                                row.adminFeeCents ? `Taxa adm./imposto: ${formatBRL(row.adminFeeCents)}` : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ") || undefined
+                            }
+                          >
                             {formatBRL(row.feeCents)}
                             {row.feePct != null ? ` / % ${row.feePct.toFixed(2).replace(".", ",")}` : ""}
                           </span>
@@ -407,17 +420,21 @@ function SummaryTable({ rows }: { rows: { name: string; count: number; pending: 
 function SettingsTable({ professionals }: { professionals: CommissionRule[] }) {
   const router = useRouter();
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function save(formData: FormData) {
     setError(null);
-    setPendingId(String(formData.get("id") ?? ""));
+    const id = String(formData.get("id") ?? "");
+    setPendingId(id);
+    setSavedId(null);
     try {
       const result = await updateCommissionRule(formData);
       if (result && "error" in result && result.error) {
         setError(result.error);
         return;
       }
+      setSavedId(id);
       router.refresh();
     } finally {
       setPendingId(null);
@@ -425,39 +442,123 @@ function SettingsTable({ professionals }: { professionals: CommissionRule[] }) {
   }
 
   return (
-    <div>
-      {error ? <p className="px-4 pt-3 text-sm text-red-600">{error}</p> : null}
-      <table className="w-full text-sm">
-        <thead className="bg-slate-50 text-left text-ink-soft">
-          <tr>
-            <th className="px-4 py-2.5 font-medium">Profissional</th>
-            <th className="font-medium">Comissão padrão</th>
-            <th className="font-medium">Recebe comissão</th>
-            <th className="px-4" />
-          </tr>
-        </thead>
-        <tbody>
-          {professionals.map((p) => (
-            <tr key={p.id} className="border-t border-line">
-              <td className="px-4 py-2.5 font-medium">{p.name}</td>
-              <td colSpan={3} className="px-4 py-2">
-                <form action={save} className="flex flex-wrap items-center gap-3">
-                  <input type="hidden" name="id" value={p.id} />
-                  <Input name="commissionPct" type="number" min={0} max={100} defaultValue={p.commissionPct} className="h-10 w-24" />
-                  <span className="text-ink-soft">%</span>
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" name="receivesCommission" value="1" defaultChecked={p.receivesCommission} className="accent-blue-600" />
-                    Sim
-                  </label>
-                  <Button type="submit" variant="outline" className="h-10" disabled={pendingId === p.id}>
-                    {pendingId === p.id ? "Salvando..." : "Salvar"}
-                  </Button>
-                </form>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="divide-y divide-line">
+      <div className="bg-slate-50/80 px-4 py-3 text-xs text-ink-soft">
+        Configure por colaborador a comissão padrão e quais descontos entram no cálculo do valor disponível (produtos consumidos nos procedimentos, taxas bancárias/cartão, custo adicional e taxa administrativa/imposto).
+      </div>
+      {error ? <p className="bg-rose-50 px-4 py-3 text-sm text-red-600">{error}</p> : null}
+      {professionals.length === 0 ? (
+        <p className="px-4 py-12 text-center text-sm text-ink-soft">Nenhum profissional cadastrado.</p>
+      ) : (
+        professionals.map((p) => (
+          <form
+            key={`${p.id}-${p.commissionPct}-${p.receivesCommission}-${p.commissionSettings.discountConsumedProducts}-${p.commissionSettings.discountCardFee}-${p.commissionSettings.discountExtraCost}-${p.commissionSettings.adminFeeBps}`}
+            action={save}
+            className="space-y-3 p-4"
+          >
+            <input type="hidden" name="id" value={p.id} />
+            <input type="hidden" name="hasCommissionSettings" value="1" />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-4">
+                <span className="text-sm font-semibold text-ink">{p.name}</span>
+                <label className="flex items-center gap-2 text-xs text-ink-soft">
+                  <span>Comissão padrão</span>
+                  <Input
+                    name="commissionPct"
+                    type="number"
+                    min={0}
+                    max={100}
+                    defaultValue={p.commissionPct}
+                    className="h-9 w-20"
+                  />
+                  <span>%</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-ink">
+                  <input
+                    type="checkbox"
+                    name="receivesCommission"
+                    value="1"
+                    defaultChecked={p.receivesCommission}
+                    className="accent-blue-600"
+                  />
+                  Recebe comissão
+                </label>
+              </div>
+              <div className="flex items-center gap-2">
+                {savedId === p.id ? (
+                  <span className="text-xs font-medium text-emerald-700">Salvo!</span>
+                ) : null}
+                <Button type="submit" variant="outline" className="h-9" disabled={pendingId === p.id}>
+                  {pendingId === p.id ? "Salvando..." : "Salvar"}
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <label className="grid gap-1 text-xs">
+                <span className="font-medium text-ink-soft">Produtos consumidos</span>
+                <Select
+                  name="discountConsumedProducts"
+                  defaultValue={p.commissionSettings.discountConsumedProducts}
+                  className="h-9 text-xs"
+                >
+                  {COMMISSION_DEDUCTION_MODE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+
+              <label className="grid gap-1 text-xs">
+                <span className="font-medium text-ink-soft">Taxas bancárias / cartão</span>
+                <Select
+                  name="discountCardFee"
+                  defaultValue={p.commissionSettings.discountCardFee}
+                  className="h-9 text-xs"
+                >
+                  {COMMISSION_DEDUCTION_MODE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+
+              <label className="grid gap-1 text-xs">
+                <span className="font-medium text-ink-soft">Custo adicional do serviço</span>
+                <Select
+                  name="discountExtraCost"
+                  defaultValue={p.commissionSettings.discountExtraCost}
+                  className="h-9 text-xs"
+                >
+                  {COMMISSION_DEDUCTION_MODE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+
+              <label className="grid gap-1 text-xs">
+                <span className="font-medium text-ink-soft">Taxa adm. / imposto (%)</span>
+                <div className="relative">
+                  <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-ink-soft">
+                    %
+                  </span>
+                  <Input
+                    name="adminFeePct"
+                    inputMode="decimal"
+                    defaultValue={formatAdminFeePct(p.commissionSettings.adminFeeBps)}
+                    placeholder="0,00"
+                    className="h-9 pl-7 text-xs"
+                  />
+                </div>
+              </label>
+            </div>
+          </form>
+        ))
+      )}
     </div>
   );
 }

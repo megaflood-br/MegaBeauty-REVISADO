@@ -1,12 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/db";
+import { ensureProfessionalCommissionRuleTable, prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
 import { canAccess, canManageCommissions } from "@/lib/permissions";
 import { parseBRLToCents } from "@/lib/money";
 import { zonedDateTime } from "@/lib/dates";
 import { postLedgerEntry, updateLedgerEntry } from "@/lib/ledger";
+import { resolveCommissionRecordFinancials } from "@/lib/commissions";
 
 function parseTransactionForm(formData: FormData) {
   const type = String(formData.get("type") ?? "INCOME") === "EXPENSE" ? "EXPENSE" : "INCOME";
@@ -103,6 +104,7 @@ export async function payCommissions(formData?: FormData) {
 
   if (!ids.length && !professionalId) return { error: "Selecione as comissões para pagar." };
 
+  await ensureProfessionalCommissionRuleTable();
   const pending = await prisma.commission.findMany({
     where: {
       tenantId: session.tenantId,
@@ -110,14 +112,62 @@ export async function payCommissions(formData?: FormData) {
       ...(ids.length ? { id: { in: ids } } : {}),
       ...(professionalId ? { professionalId } : {}),
     },
-    include: { professional: true },
+    include: {
+      professional: true,
+      appointment: {
+        include: {
+          items: { include: { service: { include: { products: { include: { product: true } } } } } },
+          transactions: { select: { type: true, feeCents: true, amountCents: true } },
+        },
+      },
+      comanda: {
+        include: {
+          items: {
+            include: {
+              service: { include: { products: { include: { product: true } } } },
+              product: { select: { name: true, extraCostCents: true, commissionPct: true } },
+            },
+          },
+          transactions: { select: { type: true, feeCents: true, amountCents: true } },
+        },
+      },
+    },
+    orderBy: { createdAt: "desc" },
   });
   if (!pending.length) return { error: "Nenhuma comissão pendente para pagar." };
 
+  const usedItemsByComanda = new Map<string, Set<string>>();
   const byProfessional = new Map<string, { name: string; total: number }>();
   for (const row of pending) {
+    let matchedItemId: string | null = null;
+    if (row.comanda?.items?.length) {
+      let used = usedItemsByComanda.get(row.comanda.id);
+      if (!used) {
+        used = new Set<string>();
+        usedItemsByComanda.set(row.comanda.id, used);
+      }
+      const candidate =
+        row.comanda.items.find(
+          (item) =>
+            !used.has(item.id) &&
+            item.type === "SERVICE" &&
+            (item.professionalId === row.professionalId || !item.professionalId),
+        ) ??
+        row.comanda.items.find(
+          (item) =>
+            !used.has(item.id) &&
+            (item.professionalId === row.professionalId || !item.professionalId),
+        ) ??
+        row.comanda.items.find((item) => !used.has(item.id)) ??
+        null;
+      if (candidate) {
+        used.add(candidate.id);
+        matchedItemId = candidate.id;
+      }
+    }
+    const fin = resolveCommissionRecordFinancials(row, matchedItemId);
     const current = byProfessional.get(row.professionalId) ?? { name: row.professional.name, total: 0 };
-    current.total += row.amountCents;
+    current.total += fin.availableCents;
     byProfessional.set(row.professionalId, current);
   }
 
@@ -127,7 +177,7 @@ export async function payCommissions(formData?: FormData) {
   });
 
   for (const [id, info] of byProfessional) {
-    if (!info.total) continue;
+    if (info.total <= 0) continue;
     await postLedgerEntry({
       tenantId: session.tenantId,
       type: "EXPENSE",

@@ -811,6 +811,36 @@ async function finalizeOpenComanda(
     });
   }
 
+  const serviceIds = [
+    ...new Set(
+      comanda.items
+        .map((item) => item.serviceId)
+        .filter((serviceId): serviceId is string => Boolean(serviceId)),
+    ),
+  ];
+  const directServiceProducts = serviceIds.length
+    ? await prisma.serviceProduct.findMany({
+        where: { serviceId: { in: serviceIds } },
+      })
+    : [];
+  const usagesByServiceId = new Map<string, { productId: string; quantity: number }[]>();
+  for (const row of directServiceProducts) {
+    const list = usagesByServiceId.get(row.serviceId);
+    if (list) list.push({ productId: row.productId, quantity: row.quantity });
+    else usagesByServiceId.set(row.serviceId, [{ productId: row.productId, quantity: row.quantity }]);
+  }
+
+  const alreadyDeductedOnAppointment = comanda.appointmentId
+    ? (await prisma.stockMovement.count({
+        where: {
+          tenantId,
+          appointmentId: comanda.appointmentId,
+          comandaId: null,
+          type: "OUT",
+        },
+      })) > 0
+    : false;
+
   for (const item of comanda.items) {
     if (item.type === "PRODUCT" && item.productId) {
       const product = await prisma.product.findFirst({
@@ -818,6 +848,7 @@ async function finalizeOpenComanda(
       });
       if (!product) continue;
       const deductedQty = unitsToStockQty(item.quantity, product.unitEquals);
+      if (deductedQty <= 0) continue;
       const stock = nextStock(product.stock, "OUT", deductedQty);
       await prisma.product.update({ where: { id: product.id }, data: { stock } });
       await prisma.stockMovement.create({
@@ -826,19 +857,21 @@ async function finalizeOpenComanda(
           productId: product.id,
           type: "OUT",
           quantity: deductedQty,
-          reason: `Comanda #${comanda.number}`,
+          reason: `Venda na Comanda #${comanda.number}`,
           comandaId: comanda.id,
           appointmentId: comanda.appointmentId,
         },
       });
     }
-    if (item.type === "SERVICE" && item.service) {
-      for (const usage of item.service.products) {
+    if (item.serviceId && !alreadyDeductedOnAppointment) {
+      const usages = usagesByServiceId.get(item.serviceId) ?? item.service?.products ?? [];
+      for (const usage of usages) {
         const product = await prisma.product.findFirst({
           where: { id: usage.productId, tenantId },
         });
         if (!product) continue;
-        const qty = roundStockQty(usage.quantity * item.quantity);
+        const qty = roundStockQty(usage.quantity * (Number(item.quantity) || 1));
+        if (qty <= 0) continue;
         const stock = nextStock(product.stock, "OUT", qty);
         await prisma.product.update({ where: { id: product.id }, data: { stock } });
         await prisma.stockMovement.create({
@@ -847,7 +880,7 @@ async function finalizeOpenComanda(
             productId: product.id,
             type: "OUT",
             quantity: qty,
-            reason: `Uso em ${item.description}`,
+            reason: `Uso em ${item.description} · Comanda #${comanda.number}`,
             comandaId: comanda.id,
             appointmentId: comanda.appointmentId,
           },
@@ -912,15 +945,23 @@ export async function closeComanda(formData: FormData) {
   const { session, access } = await requireTenant();
   if (!canAccess(access, "comandas", "edit")) return { error: "Sem permissão para fechar comanda." };
   const comandaId = String(formData.get("comandaId") ?? "");
-  const paymentMethodId = String(formData.get("paymentMethodId") ?? "");
-  const method = String(formData.get("method") ?? "PIX");
+  const paymentMethodId = String(formData.get("paymentMethodId") ?? "").trim();
+  const submittedMethod = String(formData.get("method") ?? "").trim();
   const discountCents = parseBRLToCents(String(formData.get("discount") ?? "0"));
   const allowed = new Set<string>(PAYMENT_METHODS);
 
-  const comanda = await prisma.comanda.findFirst({
-    where: { id: comandaId, tenantId: session.tenantId },
-    include: { items: true },
-  });
+  const [comanda, methodConfig] = await Promise.all([
+    prisma.comanda.findFirst({
+      where: { id: comandaId, tenantId: session.tenantId },
+      include: { items: true },
+    }),
+    paymentMethodId
+      ? prisma.paymentMethodConfig.findFirst({
+          where: { id: paymentMethodId, tenantId: session.tenantId },
+          select: { id: true, code: true },
+        })
+      : Promise.resolve(null),
+  ]);
   if (!comanda) return { error: "Comanda não encontrada." };
   const total = comandaTotal({
     items: comanda.items,
@@ -928,13 +969,22 @@ export async function closeComanda(formData: FormData) {
     creditCents: comanda.creditCents,
     cashbackCents: comanda.cashbackCents,
   });
-  if (total > 0 && !paymentMethodId && !allowed.has(method)) return { error: "Forma de pagamento inválida." };
+  const method = methodConfig?.code || (allowed.has(submittedMethod) ? submittedMethod : "PIX");
+  if (total > 0 && !methodConfig && !allowed.has(method)) return { error: "Forma de pagamento inválida." };
 
   return finalizeOpenComanda(
     session.tenantId,
     comandaId,
     total > 0
-      ? [{ method, paymentMethodId: paymentMethodId || undefined, amountCents: total, installments: 1, occurredAt: new Date() }]
+      ? [
+          {
+            method,
+            paymentMethodId: methodConfig?.id || undefined,
+            amountCents: total,
+            installments: 1,
+            occurredAt: new Date(),
+          },
+        ]
       : [],
     discountCents,
   );

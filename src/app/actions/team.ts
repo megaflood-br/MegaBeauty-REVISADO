@@ -11,10 +11,40 @@ import { zonedDateTime } from "@/lib/dates";
 import { DEFAULT_WORK_DAYS, parseStrictWorkDays, serializeWorkDays } from "@/lib/work-days";
 import {
   clampCommissionValueCents,
+  defaultProfessionalCommissionSettings,
   normalizeAssistantBasis,
   normalizeAssistantDiscountFrom,
+  normalizeCommissionDeductionMode,
   normalizeCommissionValueType,
+  parseAdminFeePctToBps,
+  serializeProfessionalCommissionSettings,
 } from "@/lib/commissions";
+
+function extractCommissionSettingsJson(formData: FormData): string | null {
+  const hasSettings =
+    formData.get("hasCommissionSettings") === "1" ||
+    formData.has("discountConsumedProducts") ||
+    formData.has("discountCardFee") ||
+    formData.has("discountExtraCost") ||
+    formData.has("adminFeePct");
+  if (!hasSettings) return null;
+  const defaults = defaultProfessionalCommissionSettings();
+  return serializeProfessionalCommissionSettings({
+    discountConsumedProducts: normalizeCommissionDeductionMode(
+      formData.get("discountConsumedProducts"),
+      defaults.discountConsumedProducts,
+    ),
+    discountCardFee: normalizeCommissionDeductionMode(
+      formData.get("discountCardFee"),
+      defaults.discountCardFee,
+    ),
+    discountExtraCost: normalizeCommissionDeductionMode(
+      formData.get("discountExtraCost"),
+      defaults.discountExtraCost,
+    ),
+    adminFeeBps: parseAdminFeePctToBps(formData.get("adminFeePct")),
+  });
+}
 
 function toInt(raw: FormDataEntryValue | null, fallback: number) {
   const value = Number(String(raw ?? "").replace(",", ".").replace("%", ""));
@@ -80,6 +110,8 @@ export async function upsertProfessional(formData: FormData) {
     return { error: "Imagem muito grande. Use uma foto menor." };
   }
 
+  const commissionSettingsJson = extractCommissionSettingsJson(formData);
+
   const data = {
     name,
     nickname,
@@ -108,9 +140,11 @@ export async function upsertProfessional(formData: FormData) {
     receivesCommission,
     isStockist,
     salonPartner,
+    ...(commissionSettingsJson !== null ? { commissionSettingsJson } : {}),
   };
 
   try {
+    await ensureProfessionalCommissionRuleTable();
     let professionalId = id;
     if (id) {
       const existing = await prisma.professional.findFirst({ where: { id, tenantId: session.tenantId } });
@@ -267,14 +301,20 @@ export async function upsertProfessional(formData: FormData) {
 export async function updateCommissionRule(formData: FormData) {
   const { session, access } = await requireTenant();
   if (!canManageCommissions(access)) return { error: "Só o administrador pode alterar a configuração de comissões." };
+  await ensureProfessionalCommissionRuleTable();
   const id = String(formData.get("id") ?? "");
   const commissionPct = Math.min(100, Math.max(0, toInt(formData.get("commissionPct"), 40)));
   const receivesCommission = String(formData.get("receivesCommission") ?? "") === "1";
+  const commissionSettingsJson = extractCommissionSettingsJson(formData);
   const existing = await prisma.professional.findFirst({ where: { id, tenantId: session.tenantId } });
   if (!existing) return { error: "Profissional não encontrado." };
   await prisma.professional.update({
     where: { id },
-    data: { commissionPct, receivesCommission },
+    data: {
+      commissionPct,
+      receivesCommission,
+      ...(commissionSettingsJson !== null ? { commissionSettingsJson } : {}),
+    },
   });
   revalidatePath("/equipe");
   revalidatePath("/comissoes");

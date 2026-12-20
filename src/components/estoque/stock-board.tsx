@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { FlaskConical, Pencil, Plus, Tag, Trash2, X } from "lucide-react";
 import { Button, Field, Input, Select } from "@/components/ui";
 import { SearchSelect } from "@/components/search-select";
@@ -29,9 +30,15 @@ import {
 } from "@/lib/stock";
 import { cn, initials } from "@/lib/utils";
 import { LowStockAlert, type LowStockAlertItem } from "@/components/avisos/salon-alerts";
-import type { ProductCategoryRow, ProductFormValue, ProductLotValue, ProductRequestValue } from "@/components/estoque/types";
+import type {
+  ProductCategoryRow,
+  ProductFormValue,
+  ProductLotValue,
+  ProductRequestValue,
+  StockMovementValue,
+} from "@/components/estoque/types";
 
-type Tab = "produtos" | "categorias" | "lotes" | "solicitacoes";
+type Tab = "produtos" | "movimentacoes" | "categorias" | "lotes" | "solicitacoes";
 type ExtraDrawer = "lote" | "solicitacao" | "movimento" | null;
 
 export function StockBoard({
@@ -41,6 +48,7 @@ export function StockBoard({
   services,
   lots,
   requests,
+  movements = [],
   professionals,
   restock = [],
   enableWebImageSearch = true,
@@ -53,6 +61,7 @@ export function StockBoard({
   services: { id: string; name: string }[];
   lots: ProductLotValue[];
   requests: ProductRequestValue[];
+  movements?: StockMovementValue[];
   professionals: { id: string; name: string }[];
   restock?: LowStockAlertItem[];
   enableWebImageSearch?: boolean;
@@ -99,15 +108,17 @@ export function StockBoard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h1 className="font-display text-3xl">Estoque</h1>
         <div className="flex flex-wrap gap-2">
-          {tab === "produtos" ? (
+          {tab === "produtos" || tab === "movimentacoes" ? (
             <>
               <Button type="button" variant="outline" onClick={() => setExtra("movimento")}>
                 Movimentar
               </Button>
-              <Button type="button" onClick={() => setEditing(null)}>
-                <Plus size={16} />
-                Novo produto
-              </Button>
+              {tab === "produtos" ? (
+                <Button type="button" onClick={() => setEditing(null)}>
+                  <Plus size={16} />
+                  Novo produto
+                </Button>
+              ) : null}
             </>
           ) : null}
           {tab === "categorias" ? (
@@ -133,9 +144,12 @@ export function StockBoard({
 
       <LowStockAlert items={restock} always showSuppliers={showSuppliers} />
 
-      <div className="flex gap-1 border-b border-line">
+      <div className="flex flex-wrap gap-1 border-b border-line">
         <TabButton active={tab === "produtos"} onClick={() => setTab("produtos")}>
           Produtos
+        </TabButton>
+        <TabButton active={tab === "movimentacoes"} onClick={() => setTab("movimentacoes")}>
+          Movimentações
         </TabButton>
         <TabButton active={tab === "categorias"} onClick={() => setTab("categorias")}>
           Categorias
@@ -163,6 +177,7 @@ export function StockBoard({
           onDelete={handleDeleteProduct}
         />
       ) : null}
+      {tab === "movimentacoes" ? <MovementsTable movements={movements} /> : null}
       {tab === "categorias" ? (
         <CategoriesTable
           categories={categories}
@@ -329,6 +344,9 @@ function ProductTable({
                       <span className="block text-xs text-ink-soft">
                         {p.categoryName ?? "Sem categoria"}
                         {p.saleCents ? ` · ${formatBRL(p.saleCents)}` : ""}
+                        {p.services.length > 0
+                          ? ` · ${p.services.length} serviço${p.services.length > 1 ? "s" : ""} vinculado${p.services.length > 1 ? "s" : ""}`
+                          : ""}
                       </span>
                     </span>
                   </span>
@@ -456,6 +474,81 @@ function LotsTable({ lots }: { lots: ProductLotValue[] }) {
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+function MovementsTable({ movements }: { movements: StockMovementValue[] }) {
+  if (movements.length === 0) {
+    return (
+      <div className="rounded-2xl border border-line bg-white px-4 py-12 text-center text-sm text-ink-soft">
+        Nenhuma movimentação registrada ainda. Ao fechar ou faturar uma comanda com serviços vinculados, a baixa aparece aqui.
+      </div>
+    );
+  }
+  return (
+    <div className="overflow-x-auto rounded-2xl border border-line bg-white">
+      <table className="w-full min-w-[680px] text-sm">
+        <thead className="bg-slate-50 text-left text-ink-soft">
+          <tr>
+            <th className="px-4 py-2.5 font-medium">Data</th>
+            <th className="font-medium">Produto</th>
+            <th className="font-medium">Tipo</th>
+            <th className="font-medium">Quantidade</th>
+            <th className="px-4 font-medium">Origem / Motivo</th>
+          </tr>
+        </thead>
+        <tbody>
+          {movements.map((move) => {
+            const typeLabel =
+              move.type === "OUT" ? "Saída" : move.type === "ADJUST" ? "Ajuste" : "Entrada";
+            const typeClass =
+              move.type === "OUT"
+                ? "bg-rose-50 text-rose-700"
+                : move.type === "ADJUST"
+                  ? "bg-slate-100 text-slate-700"
+                  : "bg-emerald-50 text-emerald-700";
+            const prefix = move.type === "OUT" ? "−" : move.type === "IN" ? "+" : "=";
+            return (
+              <tr key={move.id} className="border-t border-line">
+                <td className="whitespace-nowrap px-4 py-2.5 text-ink-soft">
+                  {formatShortDate(new Date(move.createdAt))}
+                </td>
+                <td className="py-2.5 font-medium text-ink">{move.productName}</td>
+                <td className="py-2.5">
+                  <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", typeClass)}>
+                    {typeLabel}
+                  </span>
+                </td>
+                <td className="py-2.5">
+                  <div className="font-medium">
+                    {prefix}
+                    {formatStockQty(move.quantity, move.unit)}
+                  </div>
+                  {move.unitEquals > 1 ? (
+                    <div className="text-[11px] text-ink-soft">
+                      {formatEquivalentUnits(move.quantity, move.unitEquals)}
+                    </div>
+                  ) : null}
+                </td>
+                <td className="px-4 py-2.5 text-ink-soft">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>{move.reason ?? "—"}</span>
+                    {move.comandaId ? (
+                      <Link
+                        href={`/comandas/${move.comandaId}`}
+                        className="text-xs font-medium text-blue-700 hover:underline"
+                      >
+                        Ver comanda
+                      </Link>
+                    ) : null}
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

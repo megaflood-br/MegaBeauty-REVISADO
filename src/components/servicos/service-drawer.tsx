@@ -83,6 +83,14 @@ export function ServiceDrawer({
     formData.set("favorite", favorite ? "1" : "");
     formData.set("color", color);
     formData.set("imageUrl", imageUrl);
+    formData.set("hasConsumedProducts", "1");
+    formData.delete("consumedProductId");
+    formData.delete("consumedQty");
+    for (const row of consumed) {
+      if (!row.productId) continue;
+      formData.append("consumedProductId", row.productId);
+      formData.append("consumedQty", row.quantity || "1");
+    }
     try {
       const result = await upsertService(formData);
       if (result && "error" in result && result.error) {

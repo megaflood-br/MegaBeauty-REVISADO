@@ -6,6 +6,7 @@ import {
   normalizeAssistantBasis,
   normalizeAssistantDiscountFrom,
   normalizeCommissionValueType,
+  parseProfessionalCommissionSettings,
 } from "@/lib/commissions";
 
 export default async function EquipePage() {
@@ -82,6 +83,7 @@ export default async function EquipePage() {
         sortOrder: p.sortOrder,
         user: p.user ? { id: p.user.id, email: p.user.email, role: p.user.role, name: p.user.name } : null,
         serviceIds: p.serviceLinks.map((link) => link.serviceId),
+        commissionSettings: parseProfessionalCommissionSettings(p.commissionSettingsJson),
         commissionRules: (rulesByProfessionalId.get(p.id) ?? []).map((rule) => ({
           id: rule.id,
           itemType: rule.itemType === "PRODUCT" ? "PRODUCT" : "SERVICE",

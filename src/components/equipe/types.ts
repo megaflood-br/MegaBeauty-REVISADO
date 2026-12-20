@@ -2,6 +2,7 @@ import type {
   AssistantBasis,
   AssistantDiscountFrom,
   CommissionValueType,
+  ProfessionalCommissionSettings,
 } from "@/lib/commissions";
 
 export type TeamCatalogService = {
@@ -63,5 +64,6 @@ export type ProfessionalFormValue = {
   sortOrder: number;
   user: { id: string; email: string; role: string; name: string } | null;
   serviceIds: string[];
+  commissionSettings: ProfessionalCommissionSettings;
   commissionRules: ProfessionalCommissionRuleFormValue[];
 };

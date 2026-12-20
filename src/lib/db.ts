@@ -114,6 +114,7 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
   const userFields = models?.User?.fields;
   const platformPlanFields = models?.PlatformPlan?.fields;
   const appointmentFields = models?.Appointment?.fields;
+  const professionalFields = models?.Professional?.fields;
   return Boolean(
     productFields?.some((field) => field.name === "imageUrl") &&
       tenantFields?.some((field) => field.name === "servedCities") &&
@@ -137,6 +138,7 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
       tenantFields?.some((field) => field.name === "platformModulesJson") &&
       tenantFields?.some((field) => field.name === "agendaColorsJson") &&
       appointmentFields?.some((field) => field.name === "colorId") &&
+      professionalFields?.some((field) => field.name === "commissionSettingsJson") &&
       tenantFields?.some((field) => field.name === "metaAppId") &&
       tenantFields?.some((field) => field.name === "instagramUserId"),
   );
@@ -192,8 +194,13 @@ export async function ensureProfessionalCommissionRuleTable(): Promise<void> {
             `ALTER TABLE "Professional" ADD COLUMN "workDays" TEXT NOT NULL DEFAULT '1,2,3,4,5,6'`,
           );
         }
+        if (profCols.length > 0 && !profCols.some((c) => c.name === "commissionSettingsJson")) {
+          await unscopedPrisma.$executeRawUnsafe(
+            `ALTER TABLE "Professional" ADD COLUMN "commissionSettingsJson" TEXT NOT NULL DEFAULT '{}'`,
+          );
+        }
       } catch (err) {
-        console.warn("[db] Could not verify Professional.workDays column:", err);
+        console.warn("[db] Could not verify Professional columns:", err);
       }
 
       await unscopedPrisma.$executeRawUnsafe(`

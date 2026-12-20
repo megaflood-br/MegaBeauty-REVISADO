@@ -1,26 +1,18 @@
-import { prisma } from "@/lib/db";
+import { ensureProfessionalCommissionRuleTable, prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
 import { calendarDate, shiftCalendarDate } from "@/lib/dates";
-import { availableCommission, consumedProductCents } from "@/lib/commissions";
+import {
+  parseProfessionalCommissionSettings,
+  resolveCommissionRecordFinancials,
+} from "@/lib/commissions";
 import { CommissionBoard } from "@/components/comissoes/commission-board";
 import type { CommissionRow } from "@/components/comissoes/types";
 import { loadFinanceCatalog } from "@/lib/finance-catalog";
 import { canManageCommissions, canViewAllCommissions } from "@/lib/permissions";
 
-type ProductUsage = { quantity: number; product: { costCents: number; unitEquals?: number | null } };
-
-function usagesCost(usages: ProductUsage[]) {
-  return consumedProductCents(
-    usages.map((u) => ({
-      quantity: u.quantity,
-      costCents: u.product.costCents,
-      unitEquals: u.product.unitEquals ?? 1,
-    })),
-  );
-}
-
 export default async function ComissoesPage() {
   const { session, access } = await requireTenant();
+  await ensureProfessionalCommissionRuleTable();
   const today = calendarDate();
   const defaultFrom = shiftCalendarDate(today, -30);
   const canManage = canManageCommissions(access);
@@ -38,12 +30,19 @@ export default async function ComissoesPage() {
           include: {
             client: true,
             items: { include: { service: { include: { products: { include: { product: true } } } } } },
+            transactions: { select: { type: true, feeCents: true, amountCents: true } },
           },
         },
         comanda: {
           include: {
             client: true,
-            items: { include: { service: { include: { products: { include: { product: true } } } } } },
+            items: {
+              include: {
+                service: { include: { products: { include: { product: true } } } },
+                product: { select: { name: true, extraCostCents: true, commissionPct: true } },
+              },
+            },
+            transactions: { select: { type: true, feeCents: true, amountCents: true } },
           },
         },
       },
@@ -55,22 +54,50 @@ export default async function ComissoesPage() {
         ...(scopedProfessionalId ? { id: scopedProfessionalId } : {}),
       },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, commissionPct: true, receivesCommission: true },
+      select: {
+        id: true,
+        name: true,
+        commissionPct: true,
+        receivesCommission: true,
+        commissionSettingsJson: true,
+      },
     }),
     loadFinanceCatalog(session.tenantId),
   ]);
 
+  const usedItemsByComanda = new Map<string, Set<string>>();
+
   const rows: CommissionRow[] = commissions.map((c) => {
     const client = c.appointment?.client ?? c.comanda?.client;
-    const serviceItem =
-      c.appointment?.items[0] ??
-      c.comanda?.items.find((item) => item.type === "SERVICE" && (item.professionalId === c.professionalId || !item.professionalId)) ??
-      c.comanda?.items.find((item) => item.type === "SERVICE");
-    const service = serviceItem && "service" in serviceItem ? serviceItem.service : null;
-    const extraCostCents = service?.extraCostCents ?? 0;
-    const consumedCents = service?.products ? usagesCost(service.products) : 0;
+    let matchedItemId: string | null = null;
+    if (c.comanda?.items?.length) {
+      let used = usedItemsByComanda.get(c.comanda.id);
+      if (!used) {
+        used = new Set<string>();
+        usedItemsByComanda.set(c.comanda.id, used);
+      }
+      const candidate =
+        c.comanda.items.find(
+          (item) =>
+            !used.has(item.id) &&
+            item.type === "SERVICE" &&
+            (item.professionalId === c.professionalId || !item.professionalId),
+        ) ??
+        c.comanda.items.find(
+          (item) =>
+            !used.has(item.id) &&
+            (item.professionalId === c.professionalId || !item.professionalId),
+        ) ??
+        c.comanda.items.find((item) => !used.has(item.id)) ??
+        null;
+      if (candidate) {
+        used.add(candidate.id);
+        matchedItemId = candidate.id;
+      }
+    }
+
+    const fin = resolveCommissionRecordFinancials(c, matchedItemId);
     const occurred = c.appointment?.startAt ?? c.comanda?.occurredAt ?? c.createdAt;
-    const typeLabel = service?.commissionPct != null ? "Serviço" : "Normal";
     return {
       id: c.id,
       date: calendarDate(occurred),
@@ -80,17 +107,19 @@ export default async function ComissoesPage() {
       clientId: client?.id ?? null,
       refLabel: c.comanda ? `#${c.comanda.number}` : null,
       refHref: c.comanda ? `/comandas/${c.comanda.id}` : null,
-      serviceName: service?.name ?? (c.comanda?.items[0]?.description ?? "Serviço"),
-      quantity: serviceItem && "quantity" in serviceItem ? Number(serviceItem.quantity) || 1 : 1,
-      extraCostCents,
-      feeCents: 0,
-      feePct: null,
+      serviceName: fin.serviceName,
+      quantity: fin.quantity,
+      extraCostCents: fin.extraCostCents,
+      feeCents: fin.feeCents,
+      cardFeeCents: fin.cardFeeCents,
+      adminFeeCents: fin.adminFeeCents,
+      feePct: fin.feePct,
       percent: c.percent,
-      typeLabel,
-      assistantDiscountCents: 0,
-      consumedCents,
+      typeLabel: fin.typeLabel,
+      assistantDiscountCents: fin.assistantDiscountCents,
+      consumedCents: fin.consumedCents,
       amountCents: c.amountCents,
-      availableCents: availableCommission({ amountCents: c.amountCents, extraCostCents, consumedCents }),
+      availableCents: fin.availableCents,
       status: c.status === "PAID" ? "PAID" : "PENDING",
     };
   });
@@ -98,7 +127,13 @@ export default async function ComissoesPage() {
   return (
     <CommissionBoard
       rows={rows}
-      professionals={professionals}
+      professionals={professionals.map((p) => ({
+        id: p.id,
+        name: p.name,
+        commissionPct: p.commissionPct,
+        receivesCommission: p.receivesCommission,
+        commissionSettings: parseProfessionalCommissionSettings(p.commissionSettingsJson),
+      }))}
       accounts={catalog.accounts}
       methods={catalog.methods}
       defaultFrom={defaultFrom}

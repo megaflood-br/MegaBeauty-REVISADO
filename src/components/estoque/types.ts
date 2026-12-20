@@ -55,3 +55,16 @@ export type ProductRequestValue = {
   notes: string | null;
   createdAt: string;
 };
+
+export type StockMovementValue = {
+  id: string;
+  productId: string;
+  productName: string;
+  unit: string;
+  unitEquals: number;
+  type: "IN" | "OUT" | "ADJUST";
+  quantity: number;
+  reason: string | null;
+  comandaId: string | null;
+  createdAt: string;
+};

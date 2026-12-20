@@ -7,7 +7,7 @@ import { loadEffectiveSalonModules } from "@/lib/platform-modules-server";
 
 export default async function EstoquePage() {
   const { session, tenant, access } = await requireTenant();
-  const [modules, products, categories, services, lots, requests, professionals] = await Promise.all([
+  const [modules, products, categories, services, lots, requests, professionals, movements] = await Promise.all([
     loadEffectiveSalonModules(tenant.plan),
     prisma.product.findMany({
       where: { tenantId: session.tenantId },
@@ -38,6 +38,12 @@ export default async function EstoquePage() {
       where: { tenantId: session.tenantId, active: true },
       orderBy: { name: "asc" },
       select: { id: true, name: true },
+    }),
+    prisma.stockMovement.findMany({
+      where: { tenantId: session.tenantId },
+      include: { product: { select: { name: true, unit: true, unitEquals: true } } },
+      orderBy: { createdAt: "desc" },
+      take: 100,
     }),
   ]);
   const notices = await loadSalonNotices(session.tenantId, tenant.city, {
@@ -108,6 +114,18 @@ export default async function EstoquePage() {
         status: req.status,
         notes: req.notes,
         createdAt: req.createdAt.toISOString(),
+      }))}
+      movements={movements.map((move) => ({
+        id: move.id,
+        productId: move.productId,
+        productName: move.product.name,
+        unit: move.product.unit,
+        unitEquals: move.product.unitEquals,
+        type: move.type === "OUT" ? "OUT" : move.type === "ADJUST" ? "ADJUST" : "IN",
+        quantity: move.quantity,
+        reason: move.reason,
+        comandaId: move.comandaId,
+        createdAt: move.createdAt.toISOString(),
       }))}
     />
   );

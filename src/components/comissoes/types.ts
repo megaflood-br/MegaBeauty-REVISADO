@@ -1,3 +1,5 @@
+import type { ProfessionalCommissionSettings } from "@/lib/commissions";
+
 export type CommissionRow = {
   id: string;
   date: string;
@@ -11,6 +13,8 @@ export type CommissionRow = {
   quantity: number;
   extraCostCents: number;
   feeCents: number;
+  cardFeeCents?: number;
+  adminFeeCents?: number;
   feePct: number | null;
   percent: number;
   typeLabel: string;
@@ -26,4 +30,5 @@ export type CommissionRule = {
   name: string;
   commissionPct: number;
   receivesCommission: boolean;
+  commissionSettings: ProfessionalCommissionSettings;
 };
