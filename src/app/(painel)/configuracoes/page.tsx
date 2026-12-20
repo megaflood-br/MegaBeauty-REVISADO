@@ -8,6 +8,8 @@ import { maskSecret, resolvePlatformIntegrations } from "@/lib/integrations";
 import { readWhatsAppLive } from "@/lib/whatsapp-live";
 import { newMetaVerifyToken } from "@/lib/whatsapp-meta";
 import { parseAgendaColorsConfig } from "@/lib/agenda-colors";
+import { emptyDataResetCounts } from "@/lib/data-reset";
+import { loadDataResetCounts } from "@/lib/data-reset-server";
 import { prisma } from "@/lib/db";
 
 export default async function ConfigPage({
@@ -15,8 +17,11 @@ export default async function ConfigPage({
 }: {
   searchParams: Promise<{ tab?: string }>;
 }) {
-  const { session, tenant, access } = await requireTenant();
+  const { tenant, access } = await requireTenant();
   const params = await searchParams;
+  const parsedTab = parseSettingsTab(params.tab);
+  const canResetData = access.isAdmin;
+  const activeTab = parsedTab === "limpar" && !canResetData ? "salao" : parsedTab;
   const fiscal = tenantFiscalConfig(tenant);
   const integrations = await resolvePlatformIntegrations();
   if (!tenant.metaVerifyToken) {
@@ -25,10 +30,15 @@ export default async function ConfigPage({
       data: { metaVerifyToken: newMetaVerifyToken() },
     });
   }
-  const whatsapp = await readWhatsAppLive(tenant.id);
+  const [whatsapp, resetCounts] = await Promise.all([
+    readWhatsAppLive(tenant.id),
+    activeTab === "limpar" && canResetData
+      ? loadDataResetCounts(tenant.id)
+      : Promise.resolve(emptyDataResetCounts()),
+  ]);
   return (
     <SettingsBoard
-      tab={parseSettingsTab(params.tab)}
+      tab={activeTab}
       salon={{
         name: tenant.name,
         tradeName: tenant.tradeName,
@@ -54,6 +64,8 @@ export default async function ConfigPage({
       agendaColors={parseAgendaColorsConfig(tenant.agendaColorsJson)}
       canEditColors={canAccess(access, "settings", "edit") || canAccess(access, "agenda", "edit")}
       canImport={canAccess(access, "clients", "create")}
+      canResetData={canResetData}
+      resetCounts={resetCounts}
     />
   );
 }

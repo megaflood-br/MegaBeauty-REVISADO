@@ -8,6 +8,7 @@ import { formatCnpj, type FiscalConfig } from "@/lib/fiscal";
 import { parseIssuerAddress } from "@/lib/contora";
 import { SETTINGS_TABS, type SettingsTab } from "@/lib/settings";
 import { ImportClientsForm } from "@/components/configuracoes/import-clients";
+import { DataResetPanel } from "@/components/configuracoes/data-reset-panel";
 import { SalonLogoField } from "@/components/configuracoes/salon-logo-field";
 import { AgendaColorsManager } from "@/components/agenda/agenda-colors-manager";
 import { SalonCityField } from "@/components/fornecedor/city-picker";
@@ -15,6 +16,7 @@ import { WhatsAppConnect } from "@/components/whatsapp/whatsapp-connect";
 import { resolveCityLabel } from "@/lib/br-cities";
 import type { AgendaColorsConfig } from "@/lib/agenda-colors";
 import type { CashbackConfig } from "@/lib/cashback";
+import type { DataResetCounts } from "@/lib/data-reset";
 import type { WhatsAppLive } from "@/lib/whatsapp-live";
 import { loadPlatformBrandName } from "@/lib/load-system-brand";
 
@@ -43,6 +45,8 @@ export function SettingsBoard({
   agendaColors,
   canEditColors,
   canImport,
+  canResetData = false,
+  resetCounts,
 }: {
   tab: SettingsTab;
   salon: SalonSettingsValue;
@@ -52,8 +56,13 @@ export function SettingsBoard({
   agendaColors: AgendaColorsConfig;
   canEditColors: boolean;
   canImport: boolean;
+  canResetData?: boolean;
+  resetCounts?: DataResetCounts;
 }) {
-  const current = SETTINGS_TABS.find((item) => item.id === tab) ?? SETTINGS_TABS[0];
+  const visibleTabs = canResetData
+    ? SETTINGS_TABS
+    : SETTINGS_TABS.filter((item) => item.id !== "limpar");
+  const current = visibleTabs.find((item) => item.id === tab) ?? visibleTabs[0];
 
   return (
     <div className="max-w-3xl space-y-4">
@@ -63,7 +72,7 @@ export function SettingsBoard({
       </div>
 
       <div className="-mx-1 flex gap-1 overflow-x-auto border-b border-line px-1">
-        {SETTINGS_TABS.map((item) => {
+        {visibleTabs.map((item) => {
           const active = item.id === tab;
           return (
             <Link
@@ -71,7 +80,13 @@ export function SettingsBoard({
               href={`/configuracoes?tab=${item.id}`}
               className={cn(
                 "-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm sm:px-4",
-                active ? "border-blue-600 font-medium text-blue-600" : "border-transparent text-ink-soft hover:text-ink",
+                active
+                  ? item.id === "limpar"
+                    ? "border-red-600 font-medium text-red-600"
+                    : "border-blue-600 font-medium text-blue-600"
+                  : item.id === "limpar"
+                    ? "border-transparent text-red-600/80 hover:text-red-700"
+                    : "border-transparent text-ink-soft hover:text-ink",
               )}
             >
               {item.label}
@@ -99,6 +114,8 @@ export function SettingsBoard({
         <FiscalForm fiscal={fiscal} />
       ) : tab === "importar" ? (
         <ImportClientsForm canImport={canImport} />
+      ) : tab === "limpar" && resetCounts ? (
+        <DataResetPanel salonName={salon.name} initialCounts={resetCounts} canReset={canResetData} />
       ) : (
         <SalonForm salon={salon} />
       )}

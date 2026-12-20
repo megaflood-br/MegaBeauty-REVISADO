@@ -51,6 +51,14 @@ import {
 import { centsToPoints, defaultCashbackConfig, earnCashbackCents, maxRedeemCents, pointsToCents } from "@/lib/cashback";
 import { parseSettingsTab, settingsPath } from "@/lib/settings";
 import {
+  ALL_RESET_SCOPES,
+  dependencyReasons,
+  expandResetScopes,
+  isValidResetConfirmation,
+  normalizeResetScopes,
+  OPERATIONAL_RESET_SCOPES,
+} from "@/lib/data-reset";
+import {
   DEFAULT_SYSTEM_AGENDA_COLORS,
   isLightHexColor,
   normalizeAgendaColorsConfig,
@@ -4231,6 +4239,37 @@ describe("descontos configuráveis na comissão dos colaboradores", () => {
     expect(receiptText).toContain("Taxa bancária/cartão");
     expect(receiptText).toContain("Resumo de produtos descontados");
     expect(receiptText).toContain("Total líquido a receber");
+  });
+});
+
+describe("limpeza de dados do salão", () => {
+  it("reconhece a aba limpar nas configurações e valida a frase de confirmação", () => {
+    expect(parseSettingsTab("limpar")).toBe("limpar");
+    expect(settingsPath("limpar")).toBe("/configuracoes?tab=limpar");
+    expect(isValidResetConfirmation("LIMPAR DADOS")).toBe(true);
+    expect(isValidResetConfirmation("  limpar   dados ")).toBe(true);
+    expect(isValidResetConfirmation("LIMPAR")).toBe(false);
+    expect(isValidResetConfirmation("")).toBe(false);
+  });
+
+  it("filtra escopos inválidos e expande dependências obrigatórias de chave estrangeira", () => {
+    expect(normalizeResetScopes(["clientes", "invalido", "clientes", "__proto__"])).toEqual(["clientes"]);
+
+    expect(expandResetScopes(["clientes"])).toEqual(["agenda", "comandas", "clientes"]);
+    expect(expandResetScopes(["servicos"])).toEqual(["agenda", "servicos"]);
+    expect(expandResetScopes(["produtos"])).toEqual(["movimentacoes_estoque", "produtos"]);
+    expect(expandResetScopes(["equipe"])).toEqual(["agenda", "comissoes", "equipe"]);
+
+    const reasons = dependencyReasons(expandResetScopes(["clientes", "equipe"]));
+    expect(reasons.agenda).toEqual(["Clientes, anamneses e cashback", "Equipe (profissionais)"]);
+    expect(reasons.comandas).toEqual(["Clientes, anamneses e cashback"]);
+    expect(reasons.comissoes).toEqual(["Equipe (profissionais)"]);
+
+    expect(OPERATIONAL_RESET_SCOPES).not.toContain("clientes");
+    expect(OPERATIONAL_RESET_SCOPES).not.toContain("servicos");
+    expect(OPERATIONAL_RESET_SCOPES).not.toContain("produtos");
+    expect(ALL_RESET_SCOPES).toContain("clientes");
+    expect(ALL_RESET_SCOPES).toContain("equipe");
   });
 });
 

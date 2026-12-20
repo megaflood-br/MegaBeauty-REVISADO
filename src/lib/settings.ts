@@ -5,6 +5,7 @@ export const SETTINGS_TABS = [
   { id: "cashback", label: "Cashback", description: "Ativação e regras de pontos." },
   { id: "fiscal", label: "Fiscal", description: "CNPJ, ISS e provedor para emissão de NFS-e e NFC-e." },
   { id: "importar", label: "Importar", description: "Traga clientes de uma planilha Excel (.xls ou .xlsx)." },
+  { id: "limpar", label: "Limpar dados", description: "Reinicie o sistema zerado ou escolha exatamente quais dados do salão deseja apagar." },
 ] as const;
 
 export type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
