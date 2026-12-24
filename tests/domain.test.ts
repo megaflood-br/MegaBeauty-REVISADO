@@ -104,6 +104,8 @@ import {
 import {
   appointmentStatusTrigger,
   CAMPAIGN_CATALOG,
+  campaignPreferredLine,
+  isPromotionalCampaignTrigger,
   normalizeCampaignTrigger,
   normalizeWhatsAppPhone,
   parseWhatsAppTab,
@@ -4791,7 +4793,50 @@ describe("WhatsApp de Marketing (Número B) e transferência inteligente para Of
     expect(addon).toContain("BEM CURTA");
     expect(addon).toContain("NUNCA envie textões");
   });
+
+  it("separa corretamente gatilhos transacionais no Oficial (A) e reativação/promocionais no Marketing (B)", () => {
+    const transactionalTriggers = [
+      "INFORMED",
+      "APPOINTMENT_CONFIRMED",
+      "APPOINTMENT_RESCHEDULED",
+      "APPOINTMENT_CANCELLED",
+      "APPOINTMENT_IN_PROGRESS",
+      "APPOINTMENT_COMPLETED",
+      "APPOINTMENT_NO_SHOW",
+      "REMINDER",
+      "PIN",
+      "CHARGE",
+      "CASHBACK",
+      "REVIEW",
+      "WELCOME",
+    ];
+    for (const trigger of transactionalTriggers) {
+      expect(isPromotionalCampaignTrigger(trigger)).toBe(false);
+      expect(campaignPreferredLine(trigger)).toBe("primary");
+    }
+
+    const promotionalTriggers = [
+      "WINBACK",
+      "INACTIVE",
+      "RETURN",
+      "BIRTHDAY",
+      "NURTURE",
+      "PACKAGE_EXPIRING",
+      "BOOK_ONLINE",
+    ];
+    for (const trigger of promotionalTriggers) {
+      expect(isPromotionalCampaignTrigger(trigger)).toBe(true);
+      expect(campaignPreferredLine(trigger)).toBe("marketing");
+    }
+
+    // Every trigger in CAMPAIGN_CATALOG must have a deterministic route
+    for (const item of CAMPAIGN_CATALOG) {
+      const route = campaignPreferredLine(item.trigger);
+      expect(route === "primary" || route === "marketing").toBe(true);
+    }
+  });
 });
+
 
 
 

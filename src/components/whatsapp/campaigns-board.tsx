@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Bell,
@@ -14,10 +15,12 @@ import {
   Heart,
   KeyRound,
   Link2,
+  Megaphone,
   Package,
   PlayCircle,
   Receipt,
   RotateCcw,
+  ShieldCheck,
   Sparkles,
   Star,
   UserRound,
@@ -25,7 +28,13 @@ import {
 } from "lucide-react";
 import { Button, Field, Textarea } from "@/components/ui";
 import { saveWhatsAppCampaign, sendCampaignTest, toggleWhatsAppCampaign } from "@/app/actions/whatsapp-campaigns";
-import { CAMPAIGN_CATALOG, CAMPAIGN_SECTIONS, CAMPAIGN_VARIABLES, campaignByTrigger } from "@/lib/whatsapp-campaigns";
+import {
+  CAMPAIGN_CATALOG,
+  CAMPAIGN_SECTIONS,
+  CAMPAIGN_VARIABLES,
+  campaignByTrigger,
+  campaignPreferredLine,
+} from "@/lib/whatsapp-campaigns";
 import { cn } from "@/lib/utils";
 
 const ICONS = {
@@ -56,10 +65,14 @@ export function CampaignsBoard({
   campaigns,
   canManage,
   connected,
+  primaryConnected = connected,
+  marketingConnected = false,
 }: {
   campaigns: CampaignRow[];
   canManage: boolean;
   connected: boolean;
+  primaryConnected?: boolean;
+  marketingConnected?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState<CampaignRow | null>(null);
@@ -68,11 +81,50 @@ export function CampaignsBoard({
 
   return (
     <div className="space-y-6">
-      <p className="text-sm text-ink-soft">
-        {connected
-          ? "Com o WhatsApp conectado, as mensagens automáticas ligadas abaixo saem sozinhas no momento certo."
-          : "As mensagens ficam prontas. Conecte o WhatsApp em Configurações para o envio automático."}
-      </p>
+      <div className="grid gap-3 md:grid-cols-2">
+        <div className="rounded-2xl border border-line bg-white p-4 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <ShieldCheck size={16} className="text-emerald-700" />
+              WhatsApp Oficial (Número A) — Transacional
+            </span>
+            <span
+              className={cn(
+                "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                primaryConnected ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800",
+              )}
+            >
+              {primaryConnected ? "Conectado" : "Desconectado"}
+            </span>
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed text-ink-soft">
+            Dispara sempre avisos de agendamento, confirmação, remarcação, cancelamento, lembrete, PIN, cashback, avaliação e cobranças — nunca afetado por pausas ou quedas do Número B.
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-line bg-white p-4 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <Megaphone size={16} className="text-wine" />
+              WhatsApp Marketing (Número B) — Reativação & Promocional
+            </span>
+            <span
+              className={cn(
+                "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                marketingConnected ? "bg-emerald-50 text-emerald-700" : "bg-sand text-ink-soft",
+              )}
+            >
+              {marketingConnected ? "Conectado" : "Desconectado"}
+            </span>
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed text-ink-soft">
+            Dispara reativação de clientes ociosos (30+ dias), retorno, aniversário, pós-atendimento e renovação de pacotes, respeitando limite diário, delay humano e opt-out global.{" "}
+            <Link href="/configuracoes?tab=whatsapp" className="font-medium text-wine underline">
+              Configurar Número B
+            </Link>
+          </p>
+        </div>
+      </div>
 
       {CAMPAIGN_SECTIONS.map((section) => {
         const items = CAMPAIGN_CATALOG.filter((item) => item.category === section.id);
@@ -86,14 +138,25 @@ export function CampaignsBoard({
               {items.map((item) => {
                 const row = byTrigger.get(item.trigger);
                 const Icon = ICONS[item.icon as keyof typeof ICONS] ?? Gift;
+                const route = campaignPreferredLine(item.trigger);
                 const active =
                   row && row.id in optimisticActive
                     ? optimisticActive[row.id]
                     : (row?.active ?? item.defaultActive);
                 return (
                   <article key={item.trigger} className="flex min-h-[240px] flex-col rounded-2xl border border-line bg-white p-5">
-                    <div className="mb-3 text-ink-soft">
+                    <div className="mb-3 flex items-center justify-between gap-2 text-ink-soft">
                       <Icon size={22} />
+                      <span
+                        className={cn(
+                          "rounded-full px-2 py-0.5 text-[11px] font-medium",
+                          route === "marketing"
+                            ? "bg-wine/10 text-wine"
+                            : "bg-slate-100 text-slate-700",
+                        )}
+                      >
+                        {route === "marketing" ? "Marketing (B)" : "Oficial (A)"}
+                      </span>
                     </div>
                     <h3 className="font-medium">{item.title}</h3>
                     <p className="mt-2 flex-1 text-sm leading-relaxed text-ink-soft">{item.description}</p>
@@ -211,7 +274,19 @@ function CampaignDrawer({
     <div className="fixed inset-0 z-40 flex justify-end bg-black/30" onClick={onClose}>
       <div className="flex h-full w-full max-w-lg flex-col bg-white shadow-xl" onClick={(event) => event.stopPropagation()}>
         <div className="border-b border-line px-5 py-4">
-          <h2 className="font-medium">{catalog?.title ?? campaign.trigger}</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-medium">{catalog?.title ?? campaign.trigger}</h2>
+            <span
+              className={cn(
+                "rounded-full px-2.5 py-0.5 text-[11px] font-medium",
+                campaignPreferredLine(campaign.trigger) === "marketing"
+                  ? "bg-wine/10 text-wine"
+                  : "bg-slate-100 text-slate-700",
+              )}
+            >
+              {campaignPreferredLine(campaign.trigger) === "marketing" ? "Canal: Marketing (B)" : "Canal: Oficial (A)"}
+            </span>
+          </div>
           <p className="mt-1 text-sm text-ink-soft">{catalog?.description}</p>
         </div>
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">

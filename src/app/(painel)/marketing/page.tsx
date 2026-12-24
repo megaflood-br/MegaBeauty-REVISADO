@@ -100,7 +100,13 @@ export default async function MarketingPage({
           instagramPublishEnabled={modules.instagramPublish}
         />
       ) : tab === "campanhas" ? (
-        <CampaignsPanel tenantId={session.tenantId} canManage={canAccess(access, "marketing", "edit")} connected={connected} />
+        <CampaignsPanel
+          tenantId={session.tenantId}
+          canManage={canAccess(access, "marketing", "edit")}
+          connected={connected}
+          primaryConnected={Boolean(live?.connected)}
+          marketingLine={marketingLineInfo}
+        />
       ) : (
         <ListsPanel
           tenantId={session.tenantId}
@@ -380,10 +386,20 @@ async function CampaignsPanel({
   tenantId,
   canManage,
   connected,
+  primaryConnected,
+  marketingLine,
 }: {
   tenantId: string;
   canManage: boolean;
   connected: boolean;
+  primaryConnected: boolean;
+  marketingLine?: {
+    connected: boolean;
+    enabled: boolean;
+    number: string | null;
+    fallbackToPrimary: boolean;
+    primaryConnected: boolean;
+  };
 }) {
   const campaigns = await ensureWhatsAppCampaigns(tenantId);
   void runDueCampaigns(tenantId).catch(() => null);
@@ -391,6 +407,8 @@ async function CampaignsPanel({
     <CampaignsBoard
       canManage={canManage}
       connected={connected}
+      primaryConnected={primaryConnected}
+      marketingConnected={Boolean(marketingLine?.connected && marketingLine?.enabled)}
       campaigns={campaigns.map((row) => ({
         id: row.id,
         trigger: row.trigger,

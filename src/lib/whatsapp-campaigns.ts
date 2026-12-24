@@ -55,6 +55,31 @@ export const CAMPAIGN_SECTIONS: { id: CampaignCategory; title: string; descripti
   },
 ];
 
+export type CampaignDispatchRoute = "primary" | "marketing";
+
+/**
+ * Triggers promocionais / de reativação que devem sair pelo WhatsApp de Marketing (Número B)
+ * respeitando opt-out global, limite diário conservador e pausa automática.
+ * Todos os demais triggers são transacionais e permanecem estritamente no WhatsApp Oficial (Número A).
+ */
+export const PROMOTIONAL_CAMPAIGN_TRIGGERS: readonly CampaignTrigger[] = [
+  "WINBACK",
+  "RETURN",
+  "BIRTHDAY",
+  "NURTURE",
+  "PACKAGE_EXPIRING",
+  "BOOK_ONLINE",
+] as const;
+
+export function isPromotionalCampaignTrigger(value: string): boolean {
+  const normalized = normalizeCampaignTrigger(value);
+  return normalized ? (PROMOTIONAL_CAMPAIGN_TRIGGERS as readonly string[]).includes(normalized) : false;
+}
+
+export function campaignPreferredLine(value: string): CampaignDispatchRoute {
+  return isPromotionalCampaignTrigger(value) ? "marketing" : "primary";
+}
+
 export type CampaignDefinition = {
   trigger: CampaignTrigger;
   category: CampaignCategory;

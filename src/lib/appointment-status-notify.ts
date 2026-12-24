@@ -156,6 +156,7 @@ async function sendAppointmentWhatsAppNotice(input: {
           phone: targetPhone,
           clientId: appointment.client.id,
           lastMessageAt: new Date(),
+          whatsappLine: "primary",
         },
         select: { id: true, phone: true },
       });
@@ -165,6 +166,7 @@ async function sendAppointmentWhatsAppNotice(input: {
     phone: conversation.phone,
     text: body,
     presence: true,
+    line: "primary",
   });
 
   if (!sent.sent && sent.error && !/Conecte/.test(sent.error)) {

@@ -1,18 +1,31 @@
 import { prisma } from "@/lib/db";
-import { calendarDate, formatTime } from "@/lib/dates";
+import { calendarDate, formatTime, rangeOfCalendarDate } from "@/lib/dates";
 import { formatBRL } from "@/lib/money";
 import { resolvePlatformIntegrations } from "@/lib/integrations";
-import { hasInboundWhatsAppChat, sendSalonWhatsApp } from "@/lib/whatsapp-send";
+import {
+  hasInboundWhatsAppChat,
+  isMarketingWhatsAppConnected,
+  sendSalonWhatsApp,
+} from "@/lib/whatsapp-send";
 import { PROACTIVE_CAMPAIGN_TRIGGERS, spin } from "@/lib/whatsapp-copy";
 import {
   appointmentPin,
   bookingLink,
   campaignByTrigger,
+  isPromotionalCampaignTrigger,
   normalizeCampaignTrigger,
   normalizeWhatsAppPhone,
+  PROMOTIONAL_CAMPAIGN_TRIGGERS,
   renderCampaignTemplate,
   type CampaignTrigger,
 } from "@/lib/whatsapp-campaigns";
+import {
+  computeEffectiveDailyLimit,
+  parseMarketingQueueHealth,
+  parseMarketingWhatsAppConfig,
+  serializeMarketingQueueHealth,
+  type WhatsAppLine,
+} from "@/lib/whatsapp-marketing-line";
 
 export type CampaignVars = {
   data?: string;
@@ -33,6 +46,27 @@ async function alreadySent(tenantId: string, trigger: CampaignTrigger, clientId:
   return Boolean(row);
 }
 
+async function countPromotionalSendsToday(tenantId: string, now = new Date()): Promise<number> {
+  const todayRange = rangeOfCalendarDate(calendarDate(now));
+  const [listSends, autoSends] = await Promise.all([
+    prisma.marketingRecipient.count({
+      where: {
+        tenantId,
+        status: { in: ["SENT", "REPLIED", "RESOLVED"] },
+        sentAt: { gte: todayRange.start, lt: todayRange.end },
+      },
+    }),
+    prisma.campaignSend.count({
+      where: {
+        tenantId,
+        trigger: { in: [...PROMOTIONAL_CAMPAIGN_TRIGGERS] },
+        createdAt: { gte: todayRange.start, lt: todayRange.end },
+      },
+    }),
+  ]);
+  return listSends + autoSends;
+}
+
 export async function dispatchCampaign(input: {
   tenantId: string;
   trigger: CampaignTrigger | string;
@@ -47,8 +81,9 @@ export async function dispatchCampaign(input: {
   const phone = normalizeWhatsAppPhone(input.client.phone ?? "");
   if (phone.length < 10) return { skipped: true as const, reason: "Informe um celular com DDD." };
 
-  const PROMOTIONAL_TRIGGERS = new Set(["BIRTHDAY", "WINBACK", "RETURN", "NURTURE", "PACKAGE"]);
-  if (!input.force && PROMOTIONAL_TRIGGERS.has(trigger)) {
+  const promotional = isPromotionalCampaignTrigger(trigger);
+
+  if (!input.force && promotional) {
     const clientOpt = await prisma.client.findFirst({
       where: { id: input.client.id, tenantId: input.tenantId },
       select: { notifications: true, marketingOptOutAt: true },
@@ -61,14 +96,23 @@ export async function dispatchCampaign(input: {
   const [tenant, automation, server] = await Promise.all([
     prisma.tenant.findUnique({
       where: { id: input.tenantId },
-      select: { name: true, slug: true },
+      select: {
+        name: true,
+        slug: true,
+        mktEvolutionInstance: true,
+        mktEvolutionStatus: true,
+        marketingWhatsappJson: true,
+        mktHealthJson: true,
+      },
     }),
     prisma.automation.findFirst({ where: { tenantId: input.tenantId, trigger } }),
     resolvePlatformIntegrations(),
   ]);
   if (!tenant) return { skipped: true as const, reason: "Salão não encontrado." };
-  if (!automation) return { skipped: true as const, reason: "Campanha ainda não foi criada." };
-  if (!input.force && !automation.active) return { skipped: true as const, reason: "Envio automático desligado." };
+
+  const catalog = campaignByTrigger(trigger);
+  const isActive = automation ? automation.active : (catalog?.defaultActive ?? false);
+  if (!input.force && !isActive) return { skipped: true as const, reason: "Envio automático desligado." };
   if (!input.force && (await alreadySent(input.tenantId, trigger, input.client.id, input.sentOn))) {
     return { skipped: true as const, reason: "Já enviada." };
   }
@@ -80,37 +124,113 @@ export async function dispatchCampaign(input: {
     return { skipped: true as const, reason: "Lembrete só vai para quem já conversou neste WhatsApp." };
   }
 
-  const catalog = campaignByTrigger(trigger);
+  // Channel separation:
+  // - Transactional triggers (agendamento, confirmação, remarcação, cancelamento, lembrete, cobrança, cashback, avaliação) -> ALWAYS Official A ("primary")
+  // - Promotional / reactivation triggers (WINBACK, RETURN, BIRTHDAY, NURTURE, PACKAGE_EXPIRING, BOOK_ONLINE) -> Marketing B ("marketing") with anti-ban guardrails
+  const now = new Date();
+  const mktConfig = parseMarketingWhatsAppConfig(tenant.marketingWhatsappJson);
+  const mktHealth = parseMarketingQueueHealth(tenant.mktHealthJson, now);
+  const mktConnected = isMarketingWhatsAppConnected(tenant);
+
+  let line: WhatsAppLine = "primary";
+  if (promotional) {
+    if (mktConfig.enabled && mktConnected) {
+      line = "marketing";
+    } else if (mktConfig.enabled && !mktConnected && !mktConfig.fallbackToPrimary) {
+      if (!input.force) {
+        return {
+          skipped: true as const,
+          reason:
+            "WhatsApp de Marketing (Número B) desconectado. Por segurança, campanhas promocionais não vazam para o Número Oficial (A).",
+        };
+      }
+      line = "marketing";
+    } else {
+      line = "primary";
+    }
+
+    if (line === "marketing" && !input.force) {
+      if (mktHealth.paused) {
+        return {
+          skipped: true as const,
+          reason: mktHealth.pauseReason || "Fila do WhatsApp de Marketing (Número B) pausada.",
+        };
+      }
+      const sentToday = await countPromotionalSendsToday(input.tenantId, now);
+      const { limit: dailyLimit } = computeEffectiveDailyLimit(mktConfig, mktHealth.warmupStartedAt, now);
+      if (sentToday >= dailyLimit) {
+        return {
+          skipped: true as const,
+          reason: `Limite diário conservador do Número B atingido (${sentToday}/${dailyLimit}).`,
+        };
+      }
+    }
+  }
+
   const body = spin(
-    renderCampaignTemplate(input.templateOverride || automation.template || catalog?.template || "", {
-    nome: input.client.name,
-    salao: tenant.name,
-    data: input.vars?.data,
-    hora: input.vars?.hora,
-    profissional: input.vars?.profissional,
-    servico: input.vars?.servico,
-    status: input.vars?.status,
-    valor: input.vars?.valor,
-    link: input.vars?.link || bookingLink(server.publicAppUrl, tenant.slug),
-    pin: input.vars?.pin,
+    renderCampaignTemplate(input.templateOverride || automation?.template || catalog?.template || "", {
+      nome: input.client.name,
+      salao: tenant.name,
+      data: input.vars?.data,
+      hora: input.vars?.hora,
+      profissional: input.vars?.profissional,
+      servico: input.vars?.servico,
+      status: input.vars?.status,
+      valor: input.vars?.valor,
+      link: input.vars?.link || bookingLink(server.publicAppUrl, tenant.slug),
+      pin: input.vars?.pin,
     }),
   );
   if (!body) return { skipped: true as const, reason: "Mensagem vazia." };
 
   const conversation = await prisma.conversation.upsert({
     where: { tenantId_phone: { tenantId: input.tenantId, phone } },
-    update: { lastMessageAt: new Date(), clientId: input.client.id },
-    create: { tenantId: input.tenantId, phone, clientId: input.client.id, lastMessageAt: new Date() },
+    update: { lastMessageAt: new Date(), clientId: input.client.id, ...(promotional ? { whatsappLine: line } : {}) },
+    create: {
+      tenantId: input.tenantId,
+      phone,
+      clientId: input.client.id,
+      lastMessageAt: new Date(),
+      whatsappLine: line,
+    },
   });
 
-  const sent = await sendSalonWhatsApp({ tenantId: input.tenantId, phone, text: body, presence: true });
+  const sent = await sendSalonWhatsApp({ tenantId: input.tenantId, phone, text: body, presence: true, line });
   if (!sent.sent && sent.error && !/Conecte/.test(sent.error)) {
+    if (promotional && line === "marketing" && !input.force) {
+      mktHealth.consecutiveErrors += 1;
+      mktHealth.lastErrorAt = now.toISOString();
+      mktHealth.lastErrorMessage = sent.error;
+      if (mktHealth.consecutiveErrors >= mktConfig.maxConsecutiveErrors) {
+        mktHealth.paused = true;
+        mktHealth.pausedAt = now.toISOString();
+        mktHealth.pauseReason = `Fila de marketing pausada após ${mktHealth.consecutiveErrors} falhas seguidas (${sent.error}).`;
+      }
+      await prisma.tenant
+        .update({
+          where: { id: input.tenantId },
+          data: { mktHealthJson: serializeMarketingQueueHealth(mktHealth, now) },
+        })
+        .catch(() => null);
+    }
     return { skipped: true as const, reason: sent.error };
   }
   const mocked = !sent.sent;
 
+  if (promotional && line === "marketing" && !mocked && !input.force) {
+    mktHealth.consecutiveErrors = 0;
+    mktHealth.lastSentAt = now.toISOString();
+    if (!mktHealth.warmupStartedAt) mktHealth.warmupStartedAt = now.toISOString();
+    await prisma.tenant
+      .update({
+        where: { id: input.tenantId },
+        data: { mktHealthJson: serializeMarketingQueueHealth(mktHealth, now) },
+      })
+      .catch(() => null);
+  }
+
   await prisma.message.create({
-    data: { conversationId: conversation.id, direction: "OUT", body },
+    data: { conversationId: conversation.id, direction: "OUT", body, source: "BOT" },
   });
   await prisma.campaignSend.upsert({
     where: {
@@ -124,12 +244,12 @@ export async function dispatchCampaign(input: {
     update: {},
     create: { tenantId: input.tenantId, trigger, clientId: input.client.id, sentOn: input.sentOn },
   });
-  return { ok: true as const, mocked };
+  return { ok: true as const, mocked, line };
 }
 
 export function safeDispatch(input: Parameters<typeof dispatchCampaign>[0]) {
   void dispatchCampaign(input).catch((error) => {
-    console.error("campaign dispatch", input.trigger, error);
+    console.error("[whatsapp-campaign] dispatch failed:", error);
   });
 }
 
@@ -138,7 +258,7 @@ export function appointmentCampaignVars(appointment: {
   startAt: Date;
   professional?: { name: string } | null;
   items?: { service?: { name: string } | null }[];
-}) {
+}): CampaignVars {
   return {
     data: calendarDate(appointment.startAt),
     hora: formatTime(appointment.startAt),

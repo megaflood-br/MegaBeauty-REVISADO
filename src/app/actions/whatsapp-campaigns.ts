@@ -100,17 +100,19 @@ export async function sendCampaignTest(formData: FormData) {
     } catch {
       /* cache miss after a successful send should not hide the result */
     }
+    const lineLabel =
+      result.line === "marketing" ? "WhatsApp de Marketing (Número B)" : "WhatsApp Oficial (Número A)";
     if (result.mocked) {
       return {
         ok: true as const,
         mocked: true,
-        message: `WhatsApp não está conectado. A mensagem para ${formatPhoneBR(phone)} foi gravada no Atendimento, mas não saiu no celular.`,
+        message: `${lineLabel} não está conectado. A mensagem para ${formatPhoneBR(phone)} foi gravada no Atendimento, mas não saiu no celular.`,
       };
     }
     return {
       ok: true as const,
       mocked: false,
-      message: `Mensagem enviada para ${formatPhoneBR(phone)}.`,
+      message: `Mensagem enviada para ${formatPhoneBR(phone)} pelo ${lineLabel}.`,
     };
   } catch (error) {
     return {

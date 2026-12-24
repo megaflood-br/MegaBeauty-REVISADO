@@ -24,6 +24,7 @@ import {
   renderMarketingBody,
   summarizeMarketing,
 } from "@/lib/marketing";
+import { PROMOTIONAL_CAMPAIGN_TRIGGERS } from "@/lib/whatsapp-campaigns";
 
 type RunnerSlot = {
   running: boolean;
@@ -108,13 +109,23 @@ export type MarketingQueueSnapshot = {
 
 async function countSentToday(tenantId: string, now = new Date()): Promise<number> {
   const todayRange = rangeOfCalendarDate(calendarDate(now));
-  return prisma.marketingRecipient.count({
-    where: {
-      tenantId,
-      status: { in: ["SENT", "REPLIED", "RESOLVED"] },
-      sentAt: { gte: todayRange.start, lt: todayRange.end },
-    },
-  });
+  const [listSends, autoSends] = await Promise.all([
+    prisma.marketingRecipient.count({
+      where: {
+        tenantId,
+        status: { in: ["SENT", "REPLIED", "RESOLVED"] },
+        sentAt: { gte: todayRange.start, lt: todayRange.end },
+      },
+    }),
+    prisma.campaignSend.count({
+      where: {
+        tenantId,
+        trigger: { in: [...PROMOTIONAL_CAMPAIGN_TRIGGERS] },
+        createdAt: { gte: todayRange.start, lt: todayRange.end },
+      },
+    }),
+  ]);
+  return listSends + autoSends;
 }
 
 export async function getMarketingQueueSnapshot(tenantId: string): Promise<MarketingQueueSnapshot> {
