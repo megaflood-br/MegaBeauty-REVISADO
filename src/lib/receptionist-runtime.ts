@@ -20,6 +20,17 @@ import { applyCatalogPrice } from "@/lib/promotions";
 import { loadPromoRules } from "@/lib/promo-load";
 import { sendSalonWhatsApp } from "@/lib/whatsapp-send";
 import { isConfirmReply, isConversationBotPaused, looksLikeReminderPrompt, spin } from "@/lib/whatsapp-copy";
+import {
+  buildMarketingHandoffReply,
+  buildMarketingLineSystemPromptAddon,
+  evaluateMarketingLineScope,
+  findOutOfScopeMarketingServices,
+  normalizeWhatsAppLine,
+  parseMarketingWhatsAppConfig,
+  resolveOfficialWhatsAppDigits,
+  type MarketingWhatsAppConfig,
+  type WhatsAppLine,
+} from "@/lib/whatsapp-marketing-line";
 import { chatAsReceptionist } from "@/lib/openai";
 import { formatWorkDaysSummary, isWorkingOnDate } from "@/lib/work-days";
 import {
@@ -124,6 +135,7 @@ export async function loadReceptionistCatalog(tenantId: string): Promise<Recepti
       where: { tenantId, active: true },
       orderBy: { name: "asc" },
       select: {
+        id: true,
         name: true,
         durationMin: true,
         priceCents: true,
@@ -173,6 +185,7 @@ export async function loadReceptionistCatalog(tenantId: string): Promise<Recepti
     nowHHmm,
     slotMinutes: tenant.slotMinutes,
     services: services.map((service) => ({
+      id: service.id,
       name: service.name,
       durationMin: service.durationMin,
       price: formatServicePrice(service.priceCents),
@@ -1037,7 +1050,14 @@ export async function generateReceptionistReply(input: {
   clientId?: string | null;
   conversationId?: string | null;
   knownClientName?: string | null;
+  whatsAppLine?: WhatsAppLine;
+  marketingConfig?: MarketingWhatsAppConfig | null;
+  officialWhatsAppDigits?: string | null;
 }) {
+  const whatsAppLine = normalizeWhatsAppLine(input.whatsAppLine);
+  const marketingConfig = whatsAppLine === "marketing" ? input.marketingConfig ?? null : null;
+  const officialDigits = input.officialWhatsAppDigits ?? "";
+
   const cancelOrReschedule = wantsCancelOrReschedule(input.incoming);
   const handoverRequested = wantsHumanHandover(input.incoming) || cancelOrReschedule;
   if (handoverRequested) {
@@ -1052,6 +1072,32 @@ export async function generateReceptionistReply(input: {
       source: "local" as const,
       bookedAppointmentId: null as string | null,
     };
+  }
+
+  // Marketing line B smart routing: if client asks for a service outside the campaign scope
+  // (e.g. asks for Manicure on a Depilação campaign line), warmly hand off to Official WhatsApp A
+  // with a direct prefilled wa.me link so we never lose the client.
+  if (whatsAppLine === "marketing" && marketingConfig) {
+    const scopeCheck = evaluateMarketingLineScope({
+      incoming: input.incoming,
+      catalogServices: input.catalog.services,
+      config: marketingConfig,
+    });
+    if (scopeCheck.decision === "handoff_official") {
+      const handoffText = buildMarketingHandoffReply({
+        salonName: input.catalog.salon,
+        requestedServices: scopeCheck.requestedServices,
+        campaignServices: scopeCheck.campaignServices,
+        officialDigits,
+        config: marketingConfig,
+      });
+      return {
+        text: handoffText,
+        handover: false,
+        source: "local" as const,
+        bookedAppointmentId: null as string | null,
+      };
+    }
   }
 
   const isCheckingOwnAppointments = asksOwnAppointments(input.incoming);
@@ -1140,6 +1186,16 @@ export async function generateReceptionistReply(input: {
   let lastBookingError: string | null = null;
   let lastBookingNeedsClientName = false;
 
+  const marketingAddon =
+    whatsAppLine === "marketing" && marketingConfig
+      ? buildMarketingLineSystemPromptAddon({
+          salonName: input.catalog.salon,
+          config: marketingConfig,
+          catalogServices: input.catalog.services,
+          officialDigits,
+        })
+      : null;
+
   try {
     const openai = await chatAsReceptionist({
       apiKey: input.apiKey,
@@ -1147,6 +1203,7 @@ export async function generateReceptionistReply(input: {
         bookingMode,
         knownClientName: input.knownClientName,
         clientAppointments,
+        marketingAddon,
       }),
       incoming: input.incoming,
       history: input.history,
@@ -1254,6 +1311,27 @@ export async function generateReceptionistReply(input: {
                 return `NÃO FOI POSSÍVEL AGENDAR: ${err}`;
               }
 
+              // Guard 3: On Marketing WhatsApp B in campaign_only mode, block booking out-of-scope services
+              // and guide the AI to send the prefilled Official WhatsApp A handoff link.
+              if (whatsAppLine === "marketing" && marketingConfig) {
+                const scopeGuard = findOutOfScopeMarketingServices(
+                  serviceNames,
+                  input.catalog.services,
+                  marketingConfig,
+                );
+                if (scopeGuard.outOfScope.length > 0) {
+                  const handoffMsg = buildMarketingHandoffReply({
+                    salonName: input.catalog.salon,
+                    requestedServices: scopeGuard.outOfScope,
+                    campaignServices: scopeGuard.campaignServices,
+                    officialDigits,
+                    config: marketingConfig,
+                  });
+                  lastBookingError = `Serviço fora da campanha do Número B (${scopeGuard.outOfScope.join(", ")}).`;
+                  return `NÃO AGENDE NESTE NÚMERO (serviço fora do escopo da campanha): Responda para a cliente exatamente com acolhimento e este link direto para o WhatsApp oficial: ${handoffMsg}`;
+                }
+              }
+
               const bookingResult = await createReceptionistAppointment({
                 tenantId: input.tenantId!,
                 date: rawDate,
@@ -1317,8 +1395,10 @@ export async function maybeReplyAsReceptionist(input: {
   conversationId: string;
   phone: string;
   incoming: string;
+  line?: WhatsAppLine;
 }) {
-  const [config, conversation] = await Promise.all([
+  const line = normalizeWhatsAppLine(input.line);
+  const [config, conversation, tenant] = await Promise.all([
     loadReceptionistConfig(input.tenantId),
     prisma.conversation.findFirst({
       where: { id: input.conversationId, tenantId: input.tenantId },
@@ -1327,8 +1407,23 @@ export async function maybeReplyAsReceptionist(input: {
         messages: { orderBy: { createdAt: "desc" }, take: 12 },
       },
     }),
+    prisma.tenant.findUnique({
+      where: { id: input.tenantId },
+      select: {
+        whatsappProvider: true,
+        evolutionNumber: true,
+        metaNumber: true,
+        phone: true,
+        marketingWhatsappJson: true,
+      },
+    }),
   ]);
-  if (!config.enabled) return { skipped: "off" as const };
+  const marketingConfig = parseMarketingWhatsAppConfig(tenant?.marketingWhatsappJson);
+  if (line === "marketing") {
+    if (!marketingConfig.aiEnabled) return { skipped: "marketing-ai-off" as const };
+  } else if (!config.enabled) {
+    return { skipped: "off" as const };
+  }
   if (!conversation || isConversationBotPaused(conversation)) return { skipped: "paused" as const };
   if (!conversation.messages.some((row) => row.direction === "IN")) return { skipped: "receptive" as const };
 
@@ -1337,7 +1432,9 @@ export async function maybeReplyAsReceptionist(input: {
     const confirmed = await confirmNextAppointment(input.tenantId, conversation.clientId, conversation.phone);
     if (confirmed) {
       const text = spin("{Recebi|Combinado|Fechado}! Horário confirmado, te esperamos.");
-      await sendSalonWhatsApp({ tenantId: input.tenantId, phone: input.phone, text, presence: true }).catch(() => null);
+      await sendSalonWhatsApp({ tenantId: input.tenantId, phone: input.phone, text, presence: true, line }).catch(
+        () => null,
+      );
       await prisma.message.create({
         data: { conversationId: conversation.id, direction: "OUT", body: text, source: "BOT" },
       });
@@ -1352,6 +1449,14 @@ export async function maybeReplyAsReceptionist(input: {
   const catalog = await loadReceptionistCatalog(input.tenantId);
   const integrations = await resolvePlatformIntegrations();
   const history = buildReceptionistHistory(conversation.messages, input.incoming);
+  const officialDigits = resolveOfficialWhatsAppDigits({
+    override: marketingConfig.officialPhoneOverride,
+    primaryProvider: tenant?.whatsappProvider,
+    primaryEvolutionNumber: tenant?.evolutionNumber,
+    primaryMetaNumber: tenant?.metaNumber,
+    tenantPhone: tenant?.phone,
+  });
+
   const reply = await generateReceptionistReply({
     tenantId: input.tenantId,
     config,
@@ -1364,6 +1469,9 @@ export async function maybeReplyAsReceptionist(input: {
     clientId: conversation.clientId,
     conversationId: conversation.id,
     knownClientName: conversation.client?.name ?? null,
+    whatsAppLine: line,
+    marketingConfig: line === "marketing" ? marketingConfig : null,
+    officialWhatsAppDigits: officialDigits,
   });
 
   if (reply.handover) {
@@ -1378,6 +1486,7 @@ export async function maybeReplyAsReceptionist(input: {
     phone: input.phone,
     text: reply.text,
     presence: true,
+    line,
   }).catch(() => null);
 
   await prisma.message.create({

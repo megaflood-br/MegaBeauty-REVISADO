@@ -6,6 +6,7 @@ import {
   isMarketingReply,
   marketingPhoneKeys,
   parseInactiveDays,
+  parseRecentDays,
   phonesMatch,
   pickMarketingAudience,
   type MarketingAudience,
@@ -19,13 +20,16 @@ export async function resolveMarketingAudience(input: {
   tag?: string;
   serviceId?: string;
   inactiveDays?: number;
+  recentDays?: number;
   cap?: number;
 }) {
   const cap = Math.min(MARKETING_CAP, Math.max(1, input.cap ?? MARKETING_CAP));
   const tag = String(input.tag ?? "").trim();
   const serviceId = String(input.serviceId ?? "").trim();
   const days = parseInactiveDays(input.inactiveDays);
+  const recentDays = parseRecentDays(input.recentDays);
   const cutoff = zonedDateTime(shiftCalendarDate(calendarDate(), -days), "00:00");
+  const recentCutoff = zonedDateTime(shiftCalendarDate(calendarDate(), -recentDays), "00:00");
 
   if (input.audience === "SERVICE" && !serviceId) return [];
 
@@ -33,7 +37,24 @@ export async function resolveMarketingAudience(input: {
     tenantId: input.tenantId,
     active: true,
     notifications: true,
+    marketingOptOutAt: null,
     phone: { not: "" },
+    ...(input.audience === "RECENT"
+      ? {
+          OR: [
+            {
+              appointments: {
+                some: { startAt: { gte: recentCutoff }, status: { notIn: ["CANCELLED", "NO_SHOW"] } },
+              },
+            },
+            {
+              conversations: {
+                some: { lastMessageAt: { gte: recentCutoff } },
+              },
+            },
+          ],
+        }
+      : {}),
     ...(input.audience === "INACTIVE"
       ? {
           appointments: {
@@ -68,19 +89,34 @@ export async function resolveMarketingAudience(input: {
 
   const rows = await prisma.client.findMany({
     where,
-    select: { id: true, name: true, phone: true, tags: true, active: true, notifications: true },
+    select: {
+      id: true,
+      name: true,
+      phone: true,
+      tags: true,
+      active: true,
+      notifications: true,
+      marketingOptOutAt: true,
+    },
     orderBy: { name: "asc" },
     take: input.audience === "TAG" || input.audience === "SERVICE" ? cap * 4 : cap + 50,
   });
 
+  const now = new Date();
   return pickMarketingAudience(
-    input.audience === "SERVICE" ? rows.map((row) => ({ ...row, serviceIds: [serviceId] })) : rows,
+    input.audience === "SERVICE"
+      ? rows.map((row) => ({ ...row, serviceIds: [serviceId] }))
+      : input.audience === "RECENT"
+        ? rows.map((row) => ({ ...row, lastInteractionAt: now }))
+        : rows,
     {
       audience: input.audience,
       tag,
       serviceId,
       inactiveDays: days,
+      recentDays,
       cap,
+      now,
     },
   ).map((client) => ({
     id: client.id,

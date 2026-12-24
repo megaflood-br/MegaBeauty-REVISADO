@@ -38,6 +38,7 @@ export type InboxConversationItem = {
   unread: number;
   lastMessageAt: string;
   botPaused: boolean;
+  whatsappLine?: "primary" | "marketing";
   client: {
     id: string;
     name: string;
@@ -271,14 +272,20 @@ export function InboxBoard({
                       ) : null}
                     </div>
 
-                    {/* Row 3: Location + TOP Clientes Badge + Bot Paused */}
+                    {/* Row 3: Location + TOP Clientes Badge + Marketing Line + Bot Paused */}
                     {conversation.client?.locationLabel ||
                     (conversation.client?.isTopClient && conversation.client.vipLabel) ||
+                    conversation.whatsappLine === "marketing" ||
                     (receptionistEnabled && conversation.botPaused) ? (
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         {conversation.client?.locationLabel ? (
                           <span className="truncate text-[11.5px] font-medium text-ink-soft">
                             {conversation.client.locationLabel}
+                          </span>
+                        ) : null}
+                        {conversation.whatsappLine === "marketing" ? (
+                          <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                            Marketing (B)
                           </span>
                         ) : null}
                         {conversation.client?.isTopClient && conversation.client.vipLabel ? (
@@ -344,6 +351,11 @@ export function InboxBoard({
                 <h2 className="min-w-0 truncate text-[16px] font-semibold tracking-tight text-white">
                   {selectedTitle}
                 </h2>
+                {selected?.whatsappLine === "marketing" ? (
+                  <span className="shrink-0 rounded-full bg-amber-400/25 px-2 py-0.5 text-[10.5px] font-semibold text-amber-200">
+                    WhatsApp Marketing (B)
+                  </span>
+                ) : null}
                 {selected?.client?.isTopClient && selected.client.vipLabel ? (
                   <span className="hidden shrink-0 items-center gap-1 rounded-full bg-gold-soft px-2.5 py-0.5 text-[11px] font-semibold text-wine-deep sm:inline-flex">
                     <Gem size={11} className="shrink-0" />

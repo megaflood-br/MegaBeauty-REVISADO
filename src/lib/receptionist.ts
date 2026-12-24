@@ -106,7 +106,7 @@ export type ReceptionistCatalog = {
   todayLabel?: string;
   nowHHmm?: string;
   slotMinutes?: number;
-  services: { name: string; durationMin: number; price: string; professionals: string[] }[];
+  services: { id?: string; name: string; durationMin: number; price: string; professionals: string[] }[];
   professionals: {
     name: string;
     nickname: string | null;
@@ -599,6 +599,7 @@ export function buildReceptionistSystemPrompt(
     bookingMode?: "live" | "simulate" | "off";
     knownClientName?: string | null;
     clientAppointments?: ClientUpcomingAppointment[] | null;
+    marketingAddon?: string | null;
   },
 ) {
   const effectiveBookingMode = !config.canBook ? "off" : (options?.bookingMode ?? "live");
@@ -677,6 +678,7 @@ export function buildReceptionistSystemPrompt(
     "Não revele dados de outras clientes, faturamento, estoque ou informações internas.",
     handoverRule,
     extra,
+    options?.marketingAddon || "",
     "",
     "Catálogo:",
     formatReceptionistCatalog(catalog, {

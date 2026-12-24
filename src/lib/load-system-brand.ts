@@ -21,6 +21,7 @@ import {
   shouldApplyPartnerBrand,
 } from "@/lib/partners";
 import { publicAppOrigin } from "@/lib/public-url";
+import { defaultPlatformSeo, parsePlatformSeo, type PlatformSeoConfig } from "@/lib/platform-seo";
 
 async function hqBrand() {
   const fallback = brandTheme(SYSTEM_PRIMARY, SYSTEM_BRAND_NAME);
@@ -46,6 +47,42 @@ export async function loadPlatformBrandName(): Promise<string> {
   } catch {
     return SYSTEM_BRAND_NAME;
   }
+}
+
+async function loadPlatformSeoUncached(): Promise<PlatformSeoConfig> {
+  if (!isLocalSqliteReady() || typeof prisma.tenant?.findFirst !== "function") {
+    return defaultPlatformSeo(SYSTEM_BRAND_NAME);
+  }
+  try {
+    const hq = await prisma.tenant.findFirst({
+      where: { isPlatform: true },
+      select: { name: true, tradeName: true, seoSettingsJson: true, publicAppUrl: true },
+    });
+    const name = resolveSystemBrandName(hq);
+    const parsed = parsePlatformSeo(hq?.seoSettingsJson, name);
+    if (!parsed.canonicalUrl && hq?.publicAppUrl) {
+      const origin = publicAppOrigin(hq.publicAppUrl, false);
+      if (origin.startsWith("https://")) {
+        parsed.canonicalUrl = origin;
+      }
+    }
+    return parsed;
+  } catch {
+    return defaultPlatformSeo(SYSTEM_BRAND_NAME);
+  }
+}
+
+export const loadPlatformSeo = cache(loadPlatformSeoUncached);
+
+export async function loadPlatformManifestData() {
+  const [brand, seo] = await Promise.all([hqBrand().catch(() => brandTheme(SYSTEM_PRIMARY, SYSTEM_BRAND_NAME)), loadPlatformSeo()]);
+  return {
+    name: seo.siteName || brand.name || SYSTEM_BRAND_NAME,
+    description: seo.description,
+    primary: brand.primary || SYSTEM_PRIMARY,
+    faviconUrl: brand.faviconUrl || null,
+    appleIconUrl: seo.appleIconUrl || null,
+  };
 }
 
 function brandOf(partner: {

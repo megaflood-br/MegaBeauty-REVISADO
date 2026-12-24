@@ -84,11 +84,24 @@ export function instanceNameForTenant(slug: string) {
   return `mb-${clean || "salao"}`.slice(0, 48);
 }
 
-export function evolutionWebhookUrl(publicAppUrl: string, slug: string, token?: string) {
+export function marketingInstanceNameForTenant(slug: string) {
+  const clean = slug.replace(/[^a-z0-9-]/gi, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").toLowerCase();
+  const base = `mb-${clean || "salao"}`.slice(0, 44);
+  return `${base}-mkt`;
+}
+
+export function evolutionWebhookUrl(
+  publicAppUrl: string,
+  slug: string,
+  token?: string,
+  line: "primary" | "marketing" = "primary",
+) {
   const origin = publicAppOrigin(publicAppUrl, false);
   if (!origin) return "";
-  const base = `${origin}/api/webhooks/evolution?tenant=${encodeURIComponent(slug)}`;
-  return token ? `${base}&token=${encodeURIComponent(token)}` : base;
+  const params = new URLSearchParams({ tenant: slug });
+  if (line === "marketing") params.set("line", "marketing");
+  if (token) params.set("token", token);
+  return `${origin}/api/webhooks/evolution?${params.toString()}`;
 }
 
 export function metaWebhookUrl(publicAppUrl: string, slug: string) {

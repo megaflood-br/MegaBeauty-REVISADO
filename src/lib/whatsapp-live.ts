@@ -1,5 +1,12 @@
 import { prisma } from "@/lib/db";
-import { evolutionWebhookUrl, instanceNameForTenant, maskSecret, metaWebhookUrl, resolvePlatformIntegrations } from "@/lib/integrations";
+import {
+  evolutionWebhookUrl,
+  instanceNameForTenant,
+  marketingInstanceNameForTenant,
+  maskSecret,
+  metaWebhookUrl,
+  resolvePlatformIntegrations,
+} from "@/lib/integrations";
 import { evolutionWebhookToken, verifyEvolutionWebhookAuth } from "@/lib/evolution-webhook-auth";
 import { listEvolutionWebhookTraces, maskWebhookUrlToken, type WebhookTraceEntry } from "@/lib/evolution-webhook-log";
 import {
@@ -14,7 +21,29 @@ import {
   setEvolutionWebhook,
   type EvolutionConfig,
 } from "@/lib/evolution";
+import {
+  defaultMarketingQueueHealth,
+  defaultMarketingWhatsAppConfig,
+  parseMarketingQueueHealth,
+  parseMarketingWhatsAppConfig,
+  resolveOfficialWhatsAppDigits,
+  type MarketingQueueHealth,
+  type MarketingWhatsAppConfig,
+  type WhatsAppLine,
+} from "@/lib/whatsapp-marketing-line";
 import { isMetaConfigured, normalizeWhatsAppProvider, type WhatsAppProvider } from "@/lib/whatsapp-meta";
+
+export type MarketingWhatsAppLive = {
+  connected: boolean;
+  instance: string | null;
+  state: "open" | "connecting" | "close";
+  qr: string | null;
+  number: string | null;
+  webhookUrl: string;
+  config: MarketingWhatsAppConfig;
+  health: MarketingQueueHealth;
+  resolvedOfficialDigits: string;
+};
 
 export type WhatsAppLive = {
   provider: WhatsAppProvider;
@@ -34,6 +63,7 @@ export type WhatsAppLive = {
   officialTokenMasked: string;
   officialWebhookUrl: string;
   officialVerifyToken: string;
+  marketing: MarketingWhatsAppLive;
 };
 
 function salonConfig(server: { evolutionUrl: string; evolutionApiKey: string }, instance: string): EvolutionConfig {
@@ -43,10 +73,11 @@ function salonConfig(server: { evolutionUrl: string; evolutionApiKey: string }, 
 function signedEvolutionWebhook(
   server: { publicAppUrl: string; evolutionApiKey: string },
   tenant: { slug: string; evolutionApiKey?: string | null },
+  line: WhatsAppLine = "primary",
 ) {
   const secret = (tenant.evolutionApiKey || server.evolutionApiKey || "").trim();
   const token = secret ? evolutionWebhookToken(secret, tenant.slug) : "";
-  const webhookUrl = evolutionWebhookUrl(server.publicAppUrl, tenant.slug, token || undefined);
+  const webhookUrl = evolutionWebhookUrl(server.publicAppUrl, tenant.slug, token || undefined, line);
   const webhookHeaders = secret
     ? {
         "x-webhook-secret": secret,
@@ -97,6 +128,18 @@ function asState(value: string | null | undefined): WhatsAppLive["state"] {
   return "close";
 }
 
+const emptyMarketing: MarketingWhatsAppLive = {
+  connected: false,
+  instance: null,
+  state: "close",
+  qr: null,
+  number: null,
+  webhookUrl: "",
+  config: defaultMarketingWhatsAppConfig(),
+  health: defaultMarketingQueueHealth(),
+  resolvedOfficialDigits: "",
+};
+
 /** Lê só o banco local. QR e status chegam pelo webhook, nunca por polling da Evolution. */
 export async function readWhatsAppLive(tenantId: string): Promise<WhatsAppLive> {
   const [tenant, server] = await Promise.all([
@@ -115,13 +158,26 @@ export async function readWhatsAppLive(tenantId: string): Promise<WhatsAppLive> 
       webhookUrl: "",
       error: "Salão não encontrado.",
       ...emptyOfficial,
+      marketing: emptyMarketing,
     };
   }
 
   const official = officialFromTenant(tenant, server.publicAppUrl);
   const provider = normalizeWhatsAppProvider(tenant.whatsappProvider);
-  const { webhookUrl } = signedEvolutionWebhook(server, tenant);
+  const { webhookUrl } = signedEvolutionWebhook(server, tenant, "primary");
+  const { webhookUrl: mktWebhookUrl } = signedEvolutionWebhook(server, tenant, "marketing");
   const state = asState(tenant.evolutionStatus);
+  const mktState = asState(tenant.mktEvolutionStatus);
+  const mktConfig = parseMarketingWhatsAppConfig(tenant.marketingWhatsappJson);
+  const mktHealth = parseMarketingQueueHealth(tenant.mktHealthJson);
+  const resolvedOfficialDigits = resolveOfficialWhatsAppDigits({
+    override: mktConfig.officialPhoneOverride,
+    primaryProvider: provider,
+    primaryEvolutionNumber: tenant.evolutionNumber,
+    primaryMetaNumber: tenant.metaNumber,
+    tenantPhone: tenant.phone,
+  });
+
   const live = {
     ...official,
     provider,
@@ -132,6 +188,17 @@ export async function readWhatsAppLive(tenantId: string): Promise<WhatsAppLive> 
     number: tenant.evolutionNumber,
     webhookUrl,
     error: null as string | null,
+    marketing: {
+      connected: mktState === "open",
+      instance: tenant.mktEvolutionInstance,
+      state: mktState,
+      qr: mktState === "open" ? null : tenant.mktEvolutionQr,
+      number: tenant.mktEvolutionNumber,
+      webhookUrl: mktWebhookUrl,
+      config: mktConfig,
+      health: mktHealth,
+      resolvedOfficialDigits,
+    },
   };
   return {
     ...live,
@@ -234,6 +301,111 @@ export async function syncEvolutionWebhookAndState(tenantId: string) {
       evolutionStatus: state,
       ...(number ? { evolutionNumber: number } : {}),
       ...(state === "open" ? { evolutionQr: null } : {}),
+    },
+  });
+
+  return {
+    instance,
+    state,
+    number: number ?? null,
+    webhookUrl,
+  };
+}
+
+export async function provisionMarketingWhatsAppInstance(tenantId: string) {
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+  if (!tenant) throw new Error("Salão não encontrado.");
+  const server = await resolvePlatformIntegrations();
+  if (!server.hasEvolution) throw new Error("O servidor WhatsApp ainda não foi configurado na plataforma.");
+  const tenantRowId = tenant.id;
+  const instance = tenant.mktEvolutionInstance || marketingInstanceNameForTenant(tenant.slug);
+  const { webhookUrl, webhookHeaders } = signedEvolutionWebhook(server, tenant, "marketing");
+  const config = salonConfig(server, instance);
+
+  async function persist(qr: string | null, status: string, number?: string | null) {
+    await prisma.tenant.update({
+      where: { id: tenantRowId },
+      data: {
+        mktEvolutionInstance: instance,
+        mktEvolutionStatus: status,
+        ...(status === "open" ? { mktEvolutionQr: null } : qr ? { mktEvolutionQr: qr } : {}),
+        ...(number ? { mktEvolutionNumber: number } : {}),
+      },
+    });
+  }
+
+  async function registerWebhook(): Promise<string | null> {
+    if (!webhookUrl) {
+      return "Configure a URL pública da plataforma em Integrações para receber mensagens pelo webhook.";
+    }
+    try {
+      await setEvolutionWebhook(config, webhookUrl, { headers: webhookHeaders });
+      return null;
+    } catch (error) {
+      const warning = error instanceof Error ? error.message : "Não foi possível registrar o webhook de marketing na Evolution.";
+      console.error("[evolution-mkt] failed to register webhook:", warning);
+      return warning;
+    }
+  }
+
+  try {
+    const created = await createEvolutionInstance(config, {
+      instance,
+      webhookUrl: webhookUrl || undefined,
+      webhookHeaders,
+    });
+    const qr = extractQrBase64(created);
+    const webhookWarning = await registerWebhook();
+    await persist(qr, "connecting");
+    if (qr) return { instance, qr, state: "connecting" as const, number: null as string | null, webhookUrl, webhookWarning };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (!/exist|already|já existe|403|409/i.test(message)) throw error;
+  }
+
+  const webhookWarning = await registerWebhook();
+  const connect = await connectEvolutionInstance(config);
+  const qr = extractQrBase64(connect);
+  const state = parseEvolutionState(connect);
+  const number = extractEvolutionNumber(connect);
+  const nextStatus: WhatsAppLive["state"] = state === "open" ? "open" : "connecting";
+  await persist(qr, nextStatus, number);
+  return { instance, qr: nextStatus === "open" ? null : qr, state: nextStatus, number, webhookUrl, webhookWarning };
+}
+
+export async function syncMarketingEvolutionWebhookAndState(tenantId: string) {
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+  if (!tenant) throw new Error("Salão não encontrado.");
+  const server = await resolvePlatformIntegrations();
+  if (!server.hasEvolution) throw new Error("O servidor WhatsApp ainda não foi configurado na plataforma.");
+
+  const { webhookUrl, webhookHeaders } = signedEvolutionWebhook(server, tenant, "marketing");
+  if (!webhookUrl) {
+    throw new Error("Configure a URL pública da plataforma (APP_URL) em Integrações antes de sincronizar o webhook.");
+  }
+
+  const instance = tenant.mktEvolutionInstance || marketingInstanceNameForTenant(tenant.slug);
+  const config = salonConfig(server, instance);
+
+  await setEvolutionWebhook(config, webhookUrl, { headers: webhookHeaders });
+
+  let state = asState(tenant.mktEvolutionStatus);
+  let number = tenant.mktEvolutionNumber;
+  try {
+    const statePayload = await getConnectionState(config);
+    state = parseEvolutionState(statePayload);
+    number = extractEvolutionNumber(statePayload) ?? number;
+  } catch {
+    // Keep existing persisted state if connectionState endpoint is temporarily unavailable
+  }
+
+  await prisma.tenant.update({
+    where: { id: tenant.id },
+    data: {
+      mktEvolutionInstance: instance,
+      mktEvolutionStatus: state,
+      ...(number ? { mktEvolutionNumber: number } : {}),
+      ...(state === "open" ? { mktEvolutionQr: null } : {}),
     },
   });
 

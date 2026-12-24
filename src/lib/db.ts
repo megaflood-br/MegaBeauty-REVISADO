@@ -11,6 +11,7 @@ const globalForPrisma = globalThis as unknown as {
   planModulesColumnReady?: Promise<void>;
   agendaColorsColumnsReady?: Promise<void>;
   appointmentComandaColumnReady?: Promise<void>;
+  seoAndMktWhatsappColumnsReady?: Promise<void>;
 };
 
 function resolveDatabaseUrl() {
@@ -116,6 +117,8 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
   const platformPlanFields = models?.PlatformPlan?.fields;
   const appointmentFields = models?.Appointment?.fields;
   const professionalFields = models?.Professional?.fields;
+  const clientFields = models?.Client?.fields;
+  const marketingRecipientFields = models?.MarketingRecipient?.fields;
   return Boolean(
     productFields?.some((field) => field.name === "imageUrl") &&
       tenantFields?.some((field) => field.name === "servedCities") &&
@@ -142,7 +145,14 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
       appointmentFields?.some((field) => field.name === "comandaId") &&
       professionalFields?.some((field) => field.name === "commissionSettingsJson") &&
       tenantFields?.some((field) => field.name === "metaAppId") &&
-      tenantFields?.some((field) => field.name === "instagramUserId"),
+      tenantFields?.some((field) => field.name === "instagramUserId") &&
+      tenantFields?.some((field) => field.name === "seoSettingsJson") &&
+      tenantFields?.some((field) => field.name === "mktEvolutionInstance") &&
+      tenantFields?.some((field) => field.name === "marketingWhatsappJson") &&
+      tenantFields?.some((field) => field.name === "mktHealthJson") &&
+      conversationFields?.some((field) => field.name === "whatsappLine") &&
+      clientFields?.some((field) => field.name === "marketingOptOutAt") &&
+      marketingRecipientFields?.some((field) => field.name === "nextAttemptAt"),
   );
 }
 
@@ -329,6 +339,78 @@ export async function ensureAppointmentComandaColumn(): Promise<void> {
 }
 
 /**
+ * Ensures SEO settings and Marketing WhatsApp line columns exist on existing
+ * SQLite production databases even if booted directly via `next start`.
+ */
+export async function ensureSeoAndMarketingWhatsAppColumns(): Promise<void> {
+  if (!resolveDatabaseUrl().startsWith("file:")) return;
+  if (!globalForPrisma.seoAndMktWhatsappColumnsReady) {
+    globalForPrisma.seoAndMktWhatsappColumnsReady = (async () => {
+      const tenantCols = await unscopedPrisma.$queryRawUnsafe<{ name: string }[]>(
+        `PRAGMA table_info("Tenant")`,
+      );
+      if (tenantCols.length > 0) {
+        const missingTenantCols: { name: string; ddl: string }[] = [
+          { name: "seoSettingsJson", ddl: `ALTER TABLE "Tenant" ADD COLUMN "seoSettingsJson" TEXT NOT NULL DEFAULT '{}'` },
+          { name: "mktEvolutionInstance", ddl: `ALTER TABLE "Tenant" ADD COLUMN "mktEvolutionInstance" TEXT` },
+          { name: "mktEvolutionStatus", ddl: `ALTER TABLE "Tenant" ADD COLUMN "mktEvolutionStatus" TEXT` },
+          { name: "mktEvolutionNumber", ddl: `ALTER TABLE "Tenant" ADD COLUMN "mktEvolutionNumber" TEXT` },
+          { name: "mktEvolutionQr", ddl: `ALTER TABLE "Tenant" ADD COLUMN "mktEvolutionQr" TEXT` },
+          { name: "marketingWhatsappJson", ddl: `ALTER TABLE "Tenant" ADD COLUMN "marketingWhatsappJson" TEXT NOT NULL DEFAULT '{}'` },
+          { name: "mktHealthJson", ddl: `ALTER TABLE "Tenant" ADD COLUMN "mktHealthJson" TEXT NOT NULL DEFAULT '{}'` },
+        ];
+        for (const col of missingTenantCols) {
+          if (!tenantCols.some((c) => c.name === col.name)) {
+            await unscopedPrisma.$executeRawUnsafe(col.ddl);
+          }
+        }
+      }
+
+      const convCols = await unscopedPrisma.$queryRawUnsafe<{ name: string }[]>(
+        `PRAGMA table_info("Conversation")`,
+      );
+      if (convCols.length > 0 && !convCols.some((c) => c.name === "whatsappLine")) {
+        await unscopedPrisma.$executeRawUnsafe(
+          `ALTER TABLE "Conversation" ADD COLUMN "whatsappLine" TEXT NOT NULL DEFAULT 'primary'`,
+        );
+      }
+
+      const clientCols = await unscopedPrisma.$queryRawUnsafe<{ name: string }[]>(
+        `PRAGMA table_info("Client")`,
+      );
+      if (clientCols.length > 0 && !clientCols.some((c) => c.name === "marketingOptOutAt")) {
+        await unscopedPrisma.$executeRawUnsafe(
+          `ALTER TABLE "Client" ADD COLUMN "marketingOptOutAt" DATETIME`,
+        );
+      }
+
+      const recipientCols = await unscopedPrisma.$queryRawUnsafe<{ name: string }[]>(
+        `PRAGMA table_info("MarketingRecipient")`,
+      );
+      if (recipientCols.length > 0) {
+        const missingRecipientCols: { name: string; ddl: string }[] = [
+          { name: "queuedAt", ddl: `ALTER TABLE "MarketingRecipient" ADD COLUMN "queuedAt" DATETIME` },
+          { name: "nextAttemptAt", ddl: `ALTER TABLE "MarketingRecipient" ADD COLUMN "nextAttemptAt" DATETIME` },
+          { name: "dispatchLine", ddl: `ALTER TABLE "MarketingRecipient" ADD COLUMN "dispatchLine" TEXT` },
+        ];
+        for (const col of missingRecipientCols) {
+          if (!recipientCols.some((c) => c.name === col.name)) {
+            await unscopedPrisma.$executeRawUnsafe(col.ddl);
+          }
+        }
+        await unscopedPrisma.$executeRawUnsafe(
+          `CREATE INDEX IF NOT EXISTS "MarketingRecipient_tenantId_status_nextAttemptAt_idx" ON "MarketingRecipient"("tenantId", "status", "nextAttemptAt")`,
+        );
+      }
+    })().catch((err) => {
+      globalForPrisma.seoAndMktWhatsappColumnsReady = undefined;
+      console.error("[db] Failed to ensure SEO & Marketing WhatsApp columns:", err);
+    });
+  }
+  await globalForPrisma.seoAndMktWhatsappColumnsReady;
+}
+
+/**
  * Runs all idempotent runtime SQLite schema guards once per server process
  * so production deployments booted without `prisma db push` never fail with P2021/P2022.
  */
@@ -338,6 +420,7 @@ export async function ensureRuntimeSchema(): Promise<void> {
     ensurePlatformPlanModulesColumn(),
     ensureAgendaColorColumns(),
     ensureAppointmentComandaColumn(),
+    ensureSeoAndMarketingWhatsAppColumns(),
   ]);
 }
 

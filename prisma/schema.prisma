@@ -59,6 +59,13 @@ model Tenant {
   metaGraphVersion    String?
   platformModulesJson String   @default("{}")
   agendaColorsJson    String   @default("{}")
+  seoSettingsJson     String   @default("{}")
+  mktEvolutionInstance String?
+  mktEvolutionStatus  String?
+  mktEvolutionNumber  String?
+  mktEvolutionQr      String?
+  marketingWhatsappJson String @default("{}")
+  mktHealthJson       String   @default("{}")
   instagramUserId     String?
   instagramUsername   String?
   instagramPageId     String?
@@ -482,6 +489,7 @@ model Client {
   discountTarget     String @default("comanda")
   active        Boolean   @default(true)
   notifications Boolean   @default(true)
+  marketingOptOutAt DateTime?
   blockAccess   Boolean   @default(false)
   creditCents   Int       @default(0)
   cashbackCents Int       @default(0)
@@ -953,6 +961,7 @@ model Conversation {
   unread          Int       @default(0)
   botPaused       Boolean   @default(false)
   botPausedUntil  DateTime?
+  whatsappLine    String    @default("primary")
   messages        Message[]
 
   @@unique([tenantId, phone])
@@ -1042,6 +1051,9 @@ model MarketingRecipient {
   phone          String
   status         String   @default("PENDING")
   error          String?
+  queuedAt       DateTime?
+  nextAttemptAt  DateTime?
+  dispatchLine   String?
   sentAt         DateTime?
   repliedAt      DateTime?
   replyPreview   String?
@@ -1049,6 +1061,7 @@ model MarketingRecipient {
 
   @@unique([campaignId, clientId])
   @@index([tenantId, status])
+  @@index([tenantId, status, nextAttemptAt])
   @@index([tenantId, phone])
   @@index([campaignId, status])
 }

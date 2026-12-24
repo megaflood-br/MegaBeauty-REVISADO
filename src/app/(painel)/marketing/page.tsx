@@ -7,6 +7,7 @@ import { redactPhone } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import { readWhatsAppLive } from "@/lib/whatsapp-live";
 import { atendimentoPath, MARKETING_TABS, parseMarketingTab, syncMarketingReplies } from "@/lib/marketing";
+import { getMarketingQueueSnapshot } from "@/lib/marketing-dispatch";
 import { settingsPath } from "@/lib/settings";
 import { MarketingBoard } from "@/components/marketing/marketing-board";
 import { CampaignsBoard } from "@/components/whatsapp/campaigns-board";
@@ -47,7 +48,17 @@ export default async function MarketingPage({
   const selectedId = typeof params.c === "string" ? params.c : null;
   const current = visibleTabs.find((item) => item.id === tab) ?? visibleTabs[0];
   const live = tab === "estudio" || tab === "planner" ? null : await readWhatsAppLive(session.tenantId);
-  const connected = live?.connected ?? false;
+  const marketingLineConnected = Boolean(live?.marketing.connected && live?.marketing.config.enabled);
+  const connected = Boolean(live?.connected) || marketingLineConnected;
+  const marketingLineInfo = live
+    ? {
+        connected: live.marketing.connected,
+        enabled: live.marketing.config.enabled,
+        number: live.marketing.number,
+        fallbackToPrimary: live.marketing.config.fallbackToPrimary,
+        primaryConnected: live.connected,
+      }
+    : undefined;
 
   return (
     <div className="space-y-4">
@@ -97,6 +108,7 @@ export default async function MarketingPage({
           canManage={canAccess(access, "marketing", "edit")}
           hidePhones={hidePhones}
           connected={connected}
+          marketingLine={marketingLineInfo}
         />
       )}
     </div>
@@ -275,15 +287,23 @@ async function ListsPanel({
   canManage,
   hidePhones,
   connected,
+  marketingLine,
 }: {
   tenantId: string;
   selectedId: string | null;
   canManage: boolean;
   hidePhones: boolean;
   connected: boolean;
+  marketingLine?: {
+    connected: boolean;
+    enabled: boolean;
+    number: string | null;
+    fallbackToPrimary: boolean;
+    primaryConnected: boolean;
+  };
 }) {
   await syncMarketingReplies(tenantId, selectedId ?? undefined).catch(() => 0);
-  const [campaigns, clients, services] = await Promise.all([
+  const [campaigns, clients, services, queueSnapshot] = await Promise.all([
     prisma.marketingCampaign.findMany({
       where: { tenantId },
       include: {
@@ -304,6 +324,7 @@ async function ListsPanel({
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
+    getMarketingQueueSnapshot(tenantId),
   ]);
   const tags = [
     ...new Set(
@@ -321,6 +342,8 @@ async function ListsPanel({
       canManage={canManage}
       hidePhones={hidePhones}
       connected={connected}
+      marketingLine={marketingLine}
+      initialQueue={queueSnapshot}
       selectedId={selectedId}
       tags={tags}
       services={services}
@@ -342,6 +365,7 @@ async function ListsPanel({
           phone: redactPhone(row.phone, hidePhones),
           status: row.status,
           error: row.error,
+          nextAttemptAt: row.nextAttemptAt?.toISOString() ?? null,
           sentAt: row.sentAt?.toISOString() ?? null,
           repliedAt: row.repliedAt?.toISOString() ?? null,
           replyPreview: row.replyPreview,

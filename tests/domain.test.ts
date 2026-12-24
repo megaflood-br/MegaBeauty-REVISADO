@@ -1,5 +1,31 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildPlatformJsonLd,
+  parsePlatformSeo,
+  sanitizeCustomMetaTags,
+  sanitizeEmbedScripts,
+  sanitizeTrackingId,
+  serializePlatformSeo,
+  serializeSafeJsonLd,
+} from "@/lib/platform-seo";
+import {
+  buildMarketingHandoffReply,
+  buildMarketingLineSystemPromptAddon,
+  buildOfficialWhatsAppHandoffLink,
+  computeEffectiveDailyLimit,
+  defaultMarketingWhatsAppConfig,
+  evaluateMarketingLineScope,
+  findOutOfScopeMarketingServices,
+  isMarketingOptOutMessage,
+  parseMarketingQueueHealth,
+  parseMarketingWhatsAppConfig,
+  pruneDisconnects24h,
+  randomHumanDelayMs,
+  resolveOfficialWhatsAppDigits,
+  serializeMarketingWhatsAppConfig,
+} from "@/lib/whatsapp-marketing-line";
+import { marketingInstanceNameForTenant } from "@/lib/integrations";
+import {
   aggregateConsumedProducts,
   calculateAssistantCommission,
   calculateCommission,
@@ -1613,10 +1639,12 @@ describe("pedidos de fornecedor", () => {
     expect(picked.map((row) => row.id)).toEqual(["1"]);
     expect(summarizeMarketing([{ status: "SENT" }, { status: "REPLIED" }, { status: "FAILED" }, { status: "PENDING" }, { status: "RESOLVED" }])).toEqual({
       pending: 1,
+      queued: 0,
       sent: 1,
       failed: 1,
       replied: 1,
       resolved: 1,
+      optedOut: 0,
       waiting: 2,
       total: 5,
     });
@@ -4509,4 +4537,261 @@ describe("agrupamento de agendamentos do mesmo cliente na comanda", () => {
     ).toEqual(["appt-manicure", "appt-corte"]);
   });
 });
+
+describe("SEO, tags e incorporações da plataforma", () => {
+  it("valida IDs de rastreamento, bloqueia scripts não-HTTPS e escapa JSON-LD", () => {
+    expect(sanitizeTrackingId("gtm", "gtm-abc123")).toBe("GTM-ABC123");
+    expect(sanitizeTrackingId("gtm", "GTM-123\"><script>")).toBe("");
+    expect(sanitizeTrackingId("ga4", "G-1A2B3C4D5E")).toBe("G-1A2B3C4D5E");
+    expect(sanitizeTrackingId("ga4", "UA-12345")).toBe("");
+    expect(sanitizeTrackingId("metaPixel", "123456789012345")).toBe("123456789012345");
+    expect(sanitizeTrackingId("metaPixel", "abc12345678")).toBe("");
+    expect(sanitizeTrackingId("clarity", "k9x8m7n6")).toBe("k9x8m7n6");
+
+    const embeds = sanitizeEmbedScripts([
+      { label: "Chat OK", src: "https://cdn.example.com/widget.js", placement: "body" },
+      { label: "Insecure HTTP", src: "http://cdn.example.com/widget.js", placement: "body" },
+      { label: "JS Protocol", src: "javascript:alert(1)", placement: "head" },
+      { label: "Data URL", src: "data:text/javascript,alert(1)", placement: "head" },
+    ]);
+    expect(embeds).toEqual([{ label: "Chat OK", src: "https://cdn.example.com/widget.js", placement: "body" }]);
+
+    const metas = sanitizeCustomMetaTags([
+      { kind: "name", key: "p:domain_verify", content: "abc123" },
+      { kind: "property", key: "og:locale:alternate", content: "en_US" },
+      { kind: "name", key: "bad key <script>", content: "nope" },
+    ]);
+    expect(metas).toHaveLength(2);
+    expect(metas[0]).toEqual({ kind: "name", key: "p:domain_verify", content: "abc123" });
+
+    const serialized = serializePlatformSeo(
+      {
+        title: "Floody — Gestão de Salões",
+        description: "CRM completo",
+        canonicalUrl: "https://app.floody.com.br/",
+        gtmId: "GTM-XYZ987",
+        ga4Id: "G-ABCD123456",
+        metaPixelId: "998877665544",
+        ogImageUrl: "/uploads/og.png",
+        appleIconUrl: "/uploads/apple.png",
+        robotsIndex: true,
+        jsonLdOrgName: "Floody </script>",
+      },
+      "Floody",
+    );
+    const parsed = parsePlatformSeo(serialized, "Floody");
+    expect(parsed.canonicalUrl).toBe("https://app.floody.com.br");
+    expect(parsed.gtmId).toBe("GTM-XYZ987");
+    expect(parsed.ogImageUrl).toBe("/uploads/og.png");
+    expect(parsed.appleIconUrl).toBe("/uploads/apple.png");
+
+    const jsonLd = buildPlatformJsonLd(parsed, { name: "Floody", logoUrl: "/uploads/logo.png" });
+    const safeHtml = serializeSafeJsonLd(jsonLd);
+    expect(safeHtml).not.toContain("</script>");
+    expect(safeHtml).toContain("\\u003c/script\\u003e");
+  });
+});
+
+describe("WhatsApp de Marketing (Número B) e transferência inteligente para Oficial (Número A)", () => {
+  const services = [
+    { id: "svc-depilacao", name: "Depilação" },
+    { id: "svc-laser", name: "Depilação a Laser" },
+    { id: "svc-manicure", name: "Manicure" },
+    { id: "svc-corte", name: "Corte Feminino" },
+  ];
+
+  const baseConfig = parseMarketingWhatsAppConfig(
+    serializeMarketingWhatsAppConfig({
+      enabled: true,
+      fallbackToPrimary: true,
+      aiEnabled: true,
+      aiScopeMode: "campaign_only",
+      campaignServiceIds: ["svc-depilacao", "svc-laser"],
+      campaignKeywords: "meta ads, combo verão",
+      officialPhoneOverride: "",
+    }),
+  );
+
+  it("gera instância e URL de webhook separadas para a linha de marketing", () => {
+    expect(marketingInstanceNameForTenant("studio-aurora")).toBe("mb-studio-aurora-mkt");
+    const url = evolutionWebhookUrl("https://app.floody.com.br", "studio-aurora", "tok123", "marketing");
+    expect(url).toBe("https://app.floody.com.br/api/webhooks/evolution?tenant=studio-aurora&line=marketing&token=tok123");
+  });
+
+  it("atende e agenda normalmente serviços da campanha (Depilação) no Número B", () => {
+    const res1 = evaluateMarketingLineScope({
+      incoming: "Oi! Vi o anúncio de Depilação a Laser e quero saber horários amanhã",
+      catalogServices: services,
+      config: baseConfig,
+    });
+    expect(res1.decision).toBe("allow");
+
+    const res2 = evaluateMarketingLineScope({
+      incoming: "Quero agendar depilação sexta às 14h",
+      catalogServices: services,
+      config: baseConfig,
+    });
+    expect(res2.decision).toBe("allow");
+
+    const resGreeting = evaluateMarketingLineScope({
+      incoming: "Oi, boa tarde! Tem horário amanhã?",
+      catalogServices: services,
+      config: baseConfig,
+    });
+    expect(resGreeting.decision).toBe("allow");
+  });
+
+  it("transfere suavemente para o WhatsApp Oficial A com link pronto quando cliente pede serviço fora da campanha (Manicure)", () => {
+    const scope = evaluateMarketingLineScope({
+      incoming: "Oi, gostaria de agendar uma manicure para sábado",
+      catalogServices: services,
+      config: baseConfig,
+    });
+    expect(scope.decision).toBe("handoff_official");
+    if (scope.decision === "handoff_official") {
+      expect(scope.requestedServices).toEqual(["Manicure"]);
+      expect(scope.campaignServices).toEqual(["Depilação", "Depilação a Laser"]);
+    }
+
+    const officialDigits = resolveOfficialWhatsAppDigits({
+      primaryProvider: "evolution",
+      primaryEvolutionNumber: "(11) 98765-4321",
+    });
+    expect(officialDigits).toBe("5511987654321");
+
+    const link = buildOfficialWhatsAppHandoffLink(officialDigits, "Oi! Quero agendar Manicure");
+    expect(link).toBe("https://wa.me/5511987654321?text=Oi!%20Quero%20agendar%20Manicure");
+
+    const reply = buildMarketingHandoffReply({
+      salonName: "Studio Aurora",
+      requestedServices: ["Manicure"],
+      campaignServices: ["Depilação", "Depilação a Laser"],
+      officialDigits,
+      config: baseConfig,
+    });
+    expect(reply).toContain("Manicure");
+    expect(reply).toContain("https://wa.me/5511987654321?text=");
+    expect(reply).toContain("Depila");
+  });
+
+  it("bloqueia agendamento fora do escopo na ferramenta e libera tudo no modo all_services", () => {
+    const blocked = findOutOfScopeMarketingServices(["Manicure"], services, baseConfig);
+    expect(blocked.outOfScope).toEqual(["Manicure"]);
+
+    const allowed = findOutOfScopeMarketingServices(["Depilação a Laser"], services, baseConfig);
+    expect(allowed.outOfScope).toEqual([]);
+
+    const allServicesConfig = { ...baseConfig, aiScopeMode: "all_services" as const };
+    expect(
+      evaluateMarketingLineScope({
+        incoming: "Quero marcar manicure",
+        catalogServices: services,
+        config: allServicesConfig,
+      }).decision,
+    ).toBe("allow");
+  });
+
+  it("nasce com isolamento seguro do Oficial A (fallbackToPrimary=false) e travas anti-ban conservadoras", () => {
+    const def = defaultMarketingWhatsAppConfig();
+    expect(def.fallbackToPrimary).toBe(false);
+    expect(def.dailyLimit).toBe(30);
+    expect(def.warmupEnabled).toBe(true);
+    expect(def.minDelaySec).toBe(25);
+    expect(def.maxDelaySec).toBe(75);
+    expect(def.maxConsecutiveErrors).toBe(3);
+    expect(def.maxDisconnects24h).toBe(3);
+    expect(def.autoOptOutEnabled).toBe(true);
+
+    // Warmup ramp-up stages
+    const now = new Date("2026-12-23T15:00:00Z");
+    const day1 = computeEffectiveDailyLimit({ dailyLimit: 100, warmupEnabled: true }, now.toISOString(), now);
+    expect(day1.limit).toBe(20);
+    expect(day1.warmupDay).toBe(1);
+
+    const day5 = computeEffectiveDailyLimit(
+      { dailyLimit: 100, warmupEnabled: true },
+      new Date(now.getTime() - 4 * 86400_000).toISOString(),
+      now,
+    );
+    expect(day5.limit).toBe(40);
+
+    const day10 = computeEffectiveDailyLimit(
+      { dailyLimit: 100, warmupEnabled: true },
+      new Date(now.getTime() - 9 * 86400_000).toISOString(),
+      now,
+    );
+    expect(day10.limit).toBe(70);
+
+    const day20 = computeEffectiveDailyLimit(
+      { dailyLimit: 100, warmupEnabled: true },
+      new Date(now.getTime() - 19 * 86400_000).toISOString(),
+      now,
+    );
+    expect(day20.limit).toBe(100);
+    expect(day20.warmupStageLabel).toBeNull();
+
+    // Variable human delay strictly within bounds
+    expect(randomHumanDelayMs(25, 75, () => 0)).toBe(25_000);
+    expect(randomHumanDelayMs(25, 75, () => 0.5)).toBe(50_000);
+    expect(randomHumanDelayMs(25, 75, () => 1)).toBe(75_000);
+  });
+
+  it("detecta opt-out instantâneo em português sem falsos positivos em agendamentos", () => {
+    expect(isMarketingOptOutMessage("parar")).toBe(true);
+    expect(isMarketingOptOutMessage("Não quero")).toBe(true);
+    expect(isMarketingOptOutMessage("SAIR")).toBe(true);
+    expect(isMarketingOptOutMessage("Me tira da lista por favor")).toBe(true);
+    expect(isMarketingOptOutMessage("Pare de mandar mensagens")).toBe(true);
+    expect(isMarketingOptOutMessage("não quero mais receber promoções")).toBe(true);
+
+    // Must NOT falsely opt-out real booking or appointment messages
+    expect(isMarketingOptOutMessage("Não quero cancelar meu horário, só mudar para sexta")).toBe(false);
+    expect(isMarketingOptOutMessage("Quero agendar depilação a laser")).toBe(false);
+    expect(isMarketingOptOutMessage("Quanto custa a sessão?")).toBe(false);
+  });
+
+  it("segmenta público recente (30-90 dias), bloqueia opt-out global, limpa quedas >24h e instrui IA a ser curta", () => {
+    const now = new Date("2026-12-23T12:00:00Z");
+    const clients = [
+      { id: "c1", name: "Ana", phone: "11999990001", active: true, notifications: true, lastInteractionAt: new Date("2026-11-25T12:00:00Z") },
+      { id: "c2", name: "Bia", phone: "11999990002", active: true, notifications: true, lastInteractionAt: new Date("2026-06-01T12:00:00Z") },
+      { id: "c3", name: "Cris", phone: "11999990003", active: true, notifications: true, marketingOptOutAt: new Date("2026-12-01T12:00:00Z"), lastInteractionAt: new Date("2026-12-20T12:00:00Z") },
+    ];
+    const recent = pickMarketingAudience(clients, { audience: "RECENT", recentDays: 60, now });
+    expect(recent.map((c) => c.id)).toEqual(["c1"]);
+
+    const summary = summarizeMarketing([
+      { status: "PENDING" },
+      { status: "QUEUED" },
+      { status: "SENT" },
+      { status: "OPTED_OUT" },
+    ]);
+    expect(summary.queued).toBe(1);
+    expect(summary.optedOut).toBe(1);
+
+    const pruned = pruneDisconnects24h(
+      [
+        new Date(now.getTime() - 26 * 3600_000).toISOString(),
+        new Date(now.getTime() - 2 * 3600_000).toISOString(),
+      ],
+      now,
+    );
+    expect(pruned).toHaveLength(1);
+
+    const health = parseMarketingQueueHealth(JSON.stringify({ paused: true, pauseReason: "Queda detectada", disconnects24h: pruned }), now);
+    expect(health.paused).toBe(true);
+    expect(health.disconnects24h).toHaveLength(1);
+
+    const addon = buildMarketingLineSystemPromptAddon({
+      salonName: "Studio Aurora",
+      config: baseConfig,
+      catalogServices: services,
+      officialDigits: "5511987654321",
+    });
+    expect(addon).toContain("BEM CURTA");
+    expect(addon).toContain("NUNCA envie textões");
+  });
+});
+
+
 

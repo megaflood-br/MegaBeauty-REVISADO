@@ -62,3 +62,132 @@ export async function savePlatformLanding(formData: FormData) {
   revalidatePath("/", "layout");
   return { ok: true as const };
 }
+
+export async function savePlatformSeo(formData: FormData) {
+  const { tenant } = await requirePlatformAdmin();
+  const {
+    parsePlatformSeo,
+    sanitizeCanonicalUrl,
+    sanitizeCustomMetaTags,
+    sanitizeEmbedScripts,
+    sanitizeTrackingId,
+    sanitizeTwitterHandle,
+    sanitizeVerificationToken,
+    serializePlatformSeo,
+  } = await import("@/lib/platform-seo");
+
+  const current = parsePlatformSeo(tenant.seoSettingsJson, tenant.tradeName || tenant.name);
+
+  const gtmRaw = String(formData.get("gtmId") ?? "").trim();
+  const ga4Raw = String(formData.get("ga4Id") ?? "").trim();
+  const metaPixelRaw = String(formData.get("metaPixelId") ?? "").trim();
+  const clarityRaw = String(formData.get("clarityId") ?? "").trim();
+  const canonicalRaw = String(formData.get("canonicalUrl") ?? "").trim();
+  const googleVerRaw = String(formData.get("googleVerification") ?? "").trim();
+  const metaVerRaw = String(formData.get("metaVerification") ?? "").trim();
+  const twitterHandleRaw = String(formData.get("twitterHandle") ?? "").trim();
+
+  const gtmId = sanitizeTrackingId("gtm", gtmRaw);
+  if (gtmRaw && !gtmId) return { error: "ID do Google Tag Manager inválido. Use o formato GTM-XXXXXXX." };
+
+  const ga4Id = sanitizeTrackingId("ga4", ga4Raw);
+  if (ga4Raw && !ga4Id) return { error: "ID do Google Analytics 4 inválido. Use o formato G-XXXXXXXXXX." };
+
+  const metaPixelId = sanitizeTrackingId("metaPixel", metaPixelRaw);
+  if (metaPixelRaw && !metaPixelId) return { error: "ID do Meta Pixel inválido. Informe apenas números (8 a 20 dígitos)." };
+
+  const clarityId = sanitizeTrackingId("clarity", clarityRaw);
+  if (clarityRaw && !clarityId) return { error: "ID do Microsoft Clarity inválido." };
+
+  const canonicalUrl = sanitizeCanonicalUrl(canonicalRaw);
+  if (canonicalRaw && !canonicalUrl) return { error: "URL canônica inválida. Informe uma URL completa com https://." };
+
+  const googleVerification = sanitizeVerificationToken(googleVerRaw);
+  if (googleVerRaw && !googleVerification) return { error: "Código de verificação do Google contém caracteres inválidos." };
+
+  const metaVerification = sanitizeVerificationToken(metaVerRaw);
+  if (metaVerRaw && !metaVerification) return { error: "Código de verificação da Meta contém caracteres inválidos." };
+
+  const twitterHandle = sanitizeTwitterHandle(twitterHandleRaw);
+  if (twitterHandleRaw && !twitterHandle) return { error: "Usuário do X/Twitter inválido. Use apenas letras, números e _." };
+
+  let customMetaTags = current.customMetaTags;
+  const customMetaRaw = String(formData.get("customMetaTagsJson") ?? "").trim();
+  if (customMetaRaw) {
+    try {
+      const parsed = JSON.parse(customMetaRaw);
+      customMetaTags = sanitizeCustomMetaTags(parsed);
+    } catch {
+      return { error: "Lista de meta tags personalizadas inválida." };
+    }
+  }
+
+  let embedScripts = current.embedScripts;
+  const embedScriptsRaw = String(formData.get("embedScriptsJson") ?? "").trim();
+  if (embedScriptsRaw) {
+    try {
+      const parsed = JSON.parse(embedScriptsRaw) as unknown[];
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          const src = String((item as Record<string, unknown>)?.src ?? "").trim();
+          if (src && !src.toLowerCase().startsWith("https://")) {
+            return { error: `Incorporação recusada (${src}): apenas URLs externas HTTPS são permitidas.` };
+          }
+        }
+      }
+      embedScripts = sanitizeEmbedScripts(parsed);
+    } catch {
+      return { error: "Lista de scripts de incorporação inválida." };
+    }
+  }
+
+  const ogRaw = String(formData.get("ogImageUrl") ?? "").trim();
+  const appleIconRaw = String(formData.get("appleIconUrl") ?? "").trim();
+
+  const ogImageUrl = ogRaw
+    ? (await saveTenantLogo(`${tenant.id}-og`, ogRaw, current.ogImageUrl || null)) ?? ""
+    : "";
+  const appleIconUrl = appleIconRaw
+    ? (await saveTenantLogo(`${tenant.id}-apple-icon`, appleIconRaw, current.appleIconUrl || null)) ?? ""
+    : "";
+
+  const seoSettingsJson = serializePlatformSeo(
+    {
+      title: String(formData.get("title") ?? "").trim(),
+      description: String(formData.get("description") ?? "").trim(),
+      keywords: String(formData.get("keywords") ?? "").trim(),
+      canonicalUrl,
+      siteName: String(formData.get("siteName") ?? "").trim(),
+      robotsIndex: String(formData.get("robotsIndex") ?? "1") === "1",
+      ogImageUrl,
+      appleIconUrl,
+      twitterHandle,
+      twitterCard: String(formData.get("twitterCard") ?? "") === "summary" ? "summary" : "summary_large_image",
+      googleVerification,
+      metaVerification,
+      gtmId,
+      ga4Id,
+      metaPixelId,
+      clarityId,
+      jsonLdEnabled: String(formData.get("jsonLdEnabled") ?? "1") === "1",
+      jsonLdOrgName: String(formData.get("jsonLdOrgName") ?? "").trim(),
+      customMetaTags,
+      embedScripts,
+    },
+    tenant.tradeName || tenant.name,
+  );
+
+  await prisma.tenant.update({
+    where: { id: tenant.id },
+    data: { seoSettingsJson },
+  });
+
+  revalidatePath("/", "layout");
+  revalidatePath("/");
+  revalidatePath("/plataforma/aparencia");
+  revalidatePath("/login");
+  revalidatePath("/cadastro");
+  revalidatePath("/apresentacao");
+  revalidatePath("/manifest.webmanifest");
+  return { ok: true as const };
+}

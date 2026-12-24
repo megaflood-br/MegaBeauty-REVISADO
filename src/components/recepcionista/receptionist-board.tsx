@@ -45,17 +45,28 @@ function AvatarPreview({ name, avatarUrl }: { name: string; avatarUrl: string | 
   );
 }
 
+export type MarketingReceptionistSummary = {
+  connected: boolean;
+  number: string | null;
+  aiEnabled: boolean;
+  aiScopeMode: "campaign_only" | "all_services";
+  campaignServiceNames: string[];
+  officialReady: boolean;
+};
+
 export function ReceptionistBoard({
   config,
   catalog,
   salonName,
   whatsappConnected,
+  marketingSummary,
   canEdit,
 }: {
   config: ReceptionistConfig;
   catalog: ReceptionistCatalog;
   salonName: string;
   whatsappConnected: boolean;
+  marketingSummary?: MarketingReceptionistSummary;
   canEdit: boolean;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -77,6 +88,7 @@ export function ReceptionistBoard({
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
   const [testing, startTest] = useTransition();
+  const [testLine, setTestLine] = useState<"primary" | "marketing">("primary");
   const [draft, setDraft] = useState("");
   const [chat, setChat] = useState<ChatItem[]>([
     {
@@ -130,6 +142,7 @@ export function ReceptionistBoard({
         form.set(item.key, features[item.key] ? "1" : "0");
       }
       form.set("history", JSON.stringify(chat));
+      form.set("whatsAppLine", testLine);
       const result = await testReceptionist(form);
       setChat((current) => [
         ...current,
@@ -190,11 +203,38 @@ export function ReceptionistBoard({
 
           {!whatsappConnected ? (
             <p className="text-sm text-ink-soft">
-              WhatsApp desconectado.{" "}
+              WhatsApp Oficial desconectado.{" "}
               <Link href={settingsPath("whatsapp")} className="font-medium text-wine">
                 Conectar em Configurações
               </Link>
             </p>
+          ) : null}
+
+          {marketingSummary ? (
+            <div className="rounded-xl border border-line bg-sand/35 px-4 py-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-ink">
+                  WhatsApp de Marketing (Número B):{" "}
+                  <span className={marketingSummary.connected ? "text-emerald-700" : "text-ink-soft"}>
+                    {marketingSummary.connected ? "Conectado" : "Desconectado"}
+                  </span>
+                  {" · "}
+                  <span className={marketingSummary.aiEnabled ? "text-wine" : "text-ink-soft"}>
+                    {marketingSummary.aiEnabled ? "IA ativa" : "IA desligada"}
+                  </span>
+                </span>
+                <Link href={settingsPath("whatsapp")} className="font-medium text-wine hover:underline">
+                  Configurar Número B
+                </Link>
+              </div>
+              <p className="mt-1 text-ink-soft">
+                {marketingSummary.aiScopeMode === "campaign_only"
+                  ? marketingSummary.campaignServiceNames.length
+                    ? `Campanha focada em: ${marketingSummary.campaignServiceNames.join(", ")}. Outros serviços são direcionados automaticamente com link pronto para o WhatsApp Oficial A.`
+                    : "Modo de transferência inteligente selecionado — escolha os serviços da campanha em Configurações → WhatsApp."
+                  : "Atendendo e agendando todos os serviços do catálogo também no Número B."}
+              </p>
+            </div>
           ) : null}
 
           <div className="space-y-2.5">
@@ -349,13 +389,43 @@ export function ReceptionistBoard({
         </Card>
 
         <Card className="flex min-h-[32rem] flex-col p-0">
-          <div className="flex items-center gap-3 border-b border-line px-5 py-4">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-sand text-wine">
-              <Bot size={18} />
+          <div className="space-y-3 border-b border-line px-5 py-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-sand text-wine">
+                <Bot size={18} />
+              </div>
+              <div>
+                <p className="font-medium">Testar conversa</p>
+                <p className="text-xs text-ink-soft">Usa a tabela e os horários reais. Simula agendamentos e transferência do Número B sem enviar no WhatsApp.</p>
+              </div>
             </div>
-            <div>
-              <p className="font-medium">Testar conversa</p>
-              <p className="text-xs text-ink-soft">Usa a tabela e os horários reais. Simula agendamentos sem gravar na agenda nem enviar no WhatsApp.</p>
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-sand/50 p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setTestLine("primary");
+                  setChat([{ role: "assistant", text: `Oi! Sou a ${name || "Luna"}, recepcionista do ${salonName}. Como posso te ajudar hoje?` }]);
+                }}
+                className={cn(
+                  "rounded-lg px-2.5 py-1.5 font-medium transition",
+                  testLine === "primary" ? "bg-white text-ink shadow-xs" : "text-ink-soft hover:text-ink",
+                )}
+              >
+                WhatsApp Oficial (A)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTestLine("marketing");
+                  setChat([{ role: "assistant", text: `Oi! Sou a ${name || "Luna"} da campanha do ${salonName}. Como posso te ajudar?` }]);
+                }}
+                className={cn(
+                  "rounded-lg px-2.5 py-1.5 font-medium transition",
+                  testLine === "marketing" ? "bg-white text-wine shadow-xs" : "text-ink-soft hover:text-ink",
+                )}
+              >
+                WhatsApp Marketing (B)
+              </button>
             </div>
           </div>
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-5 py-4">
@@ -363,7 +433,7 @@ export function ReceptionistBoard({
               <div
                 key={`${item.role}-${index}`}
                 className={cn(
-                  "max-w-[90%] rounded-2xl px-3 py-2 text-sm",
+                  "max-w-[90%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm",
                   item.role === "assistant" ? "bg-sand" : "ml-auto bg-wine text-white",
                 )}
               >
@@ -375,7 +445,11 @@ export function ReceptionistBoard({
             <Textarea
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
-              placeholder="Ex.: tem vaga para luzes sexta que vem ou dia 28?"
+              placeholder={
+                testLine === "marketing"
+                  ? "Ex.: quero agendar depilação amanhã (ou teste pedir manicure para ver o link do Oficial A)"
+                  : "Ex.: tem vaga para luzes sexta que vem ou dia 28?"
+              }
               className="min-h-16"
             />
             <Button type="button" disabled={testing || !draft.trim()} onClick={sendTest}>

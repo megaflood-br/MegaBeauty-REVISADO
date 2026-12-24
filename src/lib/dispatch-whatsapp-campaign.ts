@@ -47,6 +47,17 @@ export async function dispatchCampaign(input: {
   const phone = normalizeWhatsAppPhone(input.client.phone ?? "");
   if (phone.length < 10) return { skipped: true as const, reason: "Informe um celular com DDD." };
 
+  const PROMOTIONAL_TRIGGERS = new Set(["BIRTHDAY", "WINBACK", "RETURN", "NURTURE", "PACKAGE"]);
+  if (!input.force && PROMOTIONAL_TRIGGERS.has(trigger)) {
+    const clientOpt = await prisma.client.findFirst({
+      where: { id: input.client.id, tenantId: input.tenantId },
+      select: { notifications: true, marketingOptOutAt: true },
+    });
+    if (clientOpt && (clientOpt.notifications === false || Boolean(clientOpt.marketingOptOutAt))) {
+      return { skipped: true as const, reason: "Cliente solicitou não receber campanhas (opt-out global)." };
+    }
+  }
+
   const [tenant, automation, server] = await Promise.all([
     prisma.tenant.findUnique({
       where: { id: input.tenantId },

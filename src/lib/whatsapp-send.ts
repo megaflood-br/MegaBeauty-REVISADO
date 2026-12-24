@@ -9,6 +9,7 @@ import {
 import { resolvePlatformIntegrations } from "@/lib/integrations";
 import { evolutionSendFailure, toEvolutionNumber, whatsappPhoneCandidates } from "@/lib/whatsapp-campaigns";
 import { HUMAN_TYPING_DELAY_MS, typingDelayMs } from "@/lib/whatsapp-copy";
+import { normalizeWhatsAppLine, type WhatsAppLine } from "@/lib/whatsapp-marketing-line";
 import {
   isMetaConfigured,
   metaSendFailure,
@@ -24,6 +25,8 @@ export type SalonWhatsAppTenant = {
   metaPhoneNumberId?: string | null;
   metaAccessToken?: string | null;
   metaStatus?: string | null;
+  mktEvolutionInstance?: string | null;
+  mktEvolutionStatus?: string | null;
 };
 
 export function salonWhatsAppChannel(tenant: SalonWhatsAppTenant | null | undefined): WhatsAppProvider {
@@ -51,15 +54,40 @@ export function isSalonWhatsAppConnected(tenant: SalonWhatsAppTenant | null | un
   return tenant?.evolutionStatus === "open" && Boolean(tenant?.evolutionInstance);
 }
 
-export async function loadSalonEvolutionConfig(tenantId: string): Promise<EvolutionConfig | null> {
+export function isMarketingWhatsAppConnected(tenant: SalonWhatsAppTenant | null | undefined) {
+  return tenant?.mktEvolutionStatus === "open" && Boolean(tenant?.mktEvolutionInstance);
+}
+
+export async function loadSalonEvolutionConfig(
+  tenantId: string,
+  line: WhatsAppLine = "primary",
+): Promise<EvolutionConfig | null> {
   const [tenant, server] = await Promise.all([
     prisma.tenant.findUnique({
       where: { id: tenantId },
-      select: { whatsappProvider: true, evolutionInstance: true, evolutionStatus: true },
+      select: {
+        whatsappProvider: true,
+        evolutionInstance: true,
+        evolutionStatus: true,
+        mktEvolutionInstance: true,
+        mktEvolutionStatus: true,
+      },
     }),
     resolvePlatformIntegrations(),
   ]);
-  if (!tenant || salonWhatsAppChannel(tenant) !== "evolution") return null;
+  if (!tenant) return null;
+
+  if (line === "marketing") {
+    const config = {
+      url: server.evolutionUrl,
+      apiKey: server.evolutionApiKey,
+      instance: tenant.mktEvolutionInstance ?? "",
+    };
+    if (!isEvolutionConfigured(config) || tenant.mktEvolutionStatus !== "open") return null;
+    return config;
+  }
+
+  if (salonWhatsAppChannel(tenant) !== "evolution") return null;
   const config = {
     url: server.evolutionUrl,
     apiKey: server.evolutionApiKey,
@@ -69,8 +97,8 @@ export async function loadSalonEvolutionConfig(tenantId: string): Promise<Evolut
   return config;
 }
 
-export async function sendSalonComposing(tenantId: string, phone: string) {
-  const config = await loadSalonEvolutionConfig(tenantId);
+export async function sendSalonComposing(tenantId: string, phone: string, line: WhatsAppLine = "primary") {
+  const config = await loadSalonEvolutionConfig(tenantId, line);
   if (!config) return { sent: false as const };
   try {
     await sendPresence(config, toEvolutionNumber(phone), HUMAN_TYPING_DELAY_MS, { wait: false });
@@ -80,8 +108,13 @@ export async function sendSalonComposing(tenantId: string, phone: string) {
   }
 }
 
-export async function markSalonConversationRead(input: { tenantId: string; phone: string; waIds: string[] }) {
-  const config = await loadSalonEvolutionConfig(input.tenantId);
+export async function markSalonConversationRead(input: {
+  tenantId: string;
+  phone: string;
+  waIds: string[];
+  line?: WhatsAppLine;
+}) {
+  const config = await loadSalonEvolutionConfig(input.tenantId, normalizeWhatsAppLine(input.line));
   if (!config || !input.waIds.length) return { sent: false as const };
   try {
     await markMessagesAsRead(
@@ -100,7 +133,9 @@ export async function sendSalonWhatsApp(input: {
   text: string;
   presence?: boolean;
   delayMs?: number;
+  line?: WhatsAppLine;
 }) {
+  const line = normalizeWhatsAppLine(input.line);
   const [tenant, server] = await Promise.all([
     prisma.tenant.findUnique({
       where: { id: input.tenantId },
@@ -111,16 +146,44 @@ export async function sendSalonWhatsApp(input: {
         metaPhoneNumberId: true,
         metaAccessToken: true,
         metaStatus: true,
+        mktEvolutionInstance: true,
+        mktEvolutionStatus: true,
       },
     }),
     resolvePlatformIntegrations(),
   ]);
-  if (!tenant) return { sent: false as const, channel: "none" as const, error: "Salão não encontrado." };
+  if (!tenant) return { sent: false as const, channel: "none" as const, line, error: "Salão não encontrado." };
+
+  if (line === "marketing") {
+    const config = {
+      url: server.evolutionUrl,
+      apiKey: server.evolutionApiKey,
+      instance: tenant.mktEvolutionInstance ?? "",
+    };
+    if (!isEvolutionConfigured(config) || tenant.mktEvolutionStatus !== "open") {
+      return {
+        sent: false as const,
+        channel: "evolution" as const,
+        line,
+        error: "Conecte o WhatsApp de Marketing (Número B) em Configurações → WhatsApp.",
+      };
+    }
+    try {
+      const delayMs = input.delayMs ?? (input.presence ? typingDelayMs(input.text) : 0);
+      await sendTextMessage(config, toEvolutionNumber(input.phone), input.text, {
+        presence: input.presence === true || delayMs > 0,
+        delayMs,
+      });
+      return { sent: true as const, channel: "evolution" as const, line };
+    } catch (error) {
+      return { sent: false as const, channel: "evolution" as const, line, error: evolutionSendFailure(error) };
+    }
+  }
 
   const channel = salonWhatsAppChannel(tenant);
   if (channel === "official") {
     if (!isMetaConfigured(tenant) || tenant.metaStatus !== "open") {
-      return { sent: false as const, channel, error: "Conecte a API oficial em Configurações → WhatsApp." };
+      return { sent: false as const, channel, line, error: "Conecte a API oficial em Configurações → WhatsApp." };
     }
     try {
       await sendMetaText(
@@ -132,9 +195,9 @@ export async function sendSalonWhatsApp(input: {
         input.phone,
         input.text,
       );
-      return { sent: true as const, channel };
+      return { sent: true as const, channel, line };
     } catch (error) {
-      return { sent: false as const, channel, error: metaSendFailure(error) };
+      return { sent: false as const, channel, line, error: metaSendFailure(error) };
     }
   }
 
@@ -144,7 +207,7 @@ export async function sendSalonWhatsApp(input: {
     instance: tenant.evolutionInstance ?? "",
   };
   if (!isEvolutionConfigured(config) || tenant.evolutionStatus !== "open") {
-    return { sent: false as const, channel, error: "Conecte o WhatsApp em Configurações para enviar." };
+    return { sent: false as const, channel, line, error: "Conecte o WhatsApp em Configurações para enviar." };
   }
   try {
     const delayMs = input.delayMs ?? (input.presence ? typingDelayMs(input.text) : 0);
@@ -152,8 +215,8 @@ export async function sendSalonWhatsApp(input: {
       presence: input.presence === true || delayMs > 0,
       delayMs,
     });
-    return { sent: true as const, channel };
+    return { sent: true as const, channel, line };
   } catch (error) {
-    return { sent: false as const, channel, error: evolutionSendFailure(error) };
+    return { sent: false as const, channel, line, error: evolutionSendFailure(error) };
   }
 }

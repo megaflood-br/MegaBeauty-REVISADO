@@ -13,6 +13,10 @@ import { SalonLogoField } from "@/components/configuracoes/salon-logo-field";
 import { AgendaColorsManager } from "@/components/agenda/agenda-colors-manager";
 import { SalonCityField } from "@/components/fornecedor/city-picker";
 import { WhatsAppConnect } from "@/components/whatsapp/whatsapp-connect";
+import {
+  MarketingWhatsAppConnect,
+  type MarketingServiceOption,
+} from "@/components/whatsapp/marketing-whatsapp-connect";
 import { resolveCityLabel } from "@/lib/br-cities";
 import type { AgendaColorsConfig } from "@/lib/agenda-colors";
 import type { CashbackConfig } from "@/lib/cashback";
@@ -42,6 +46,7 @@ export function SettingsBoard({
   cashback,
   fiscal,
   whatsapp,
+  services = [],
   agendaColors,
   canEditColors,
   canImport,
@@ -53,6 +58,7 @@ export function SettingsBoard({
   cashback: CashbackConfig;
   fiscal: FiscalConfig & { hasPlatformToken: boolean; cscTokenMasked: string };
   whatsapp: WhatsAppLive;
+  services?: MarketingServiceOption[];
   agendaColors: AgendaColorsConfig;
   canEditColors: boolean;
   canImport: boolean;
@@ -105,9 +111,19 @@ export function SettingsBoard({
           <AgendaColorsManager initialConfig={agendaColors} canEdit={canEditColors} />
         </Card>
       ) : tab === "whatsapp" ? (
-        <Card>
-          <WhatsAppConnect initial={whatsapp} />
-        </Card>
+        <div className="space-y-4">
+          <Card>
+            <WhatsAppConnect initial={whatsapp} />
+          </Card>
+          <Card>
+            <MarketingWhatsAppConnect
+              initial={whatsapp.marketing}
+              serverReady={whatsapp.serverReady}
+              salonName={salon.tradeName?.trim() || salon.name}
+              services={services}
+            />
+          </Card>
+        </div>
       ) : tab === "cashback" ? (
         <CashbackForm cashback={cashback} />
       ) : tab === "fiscal" ? (

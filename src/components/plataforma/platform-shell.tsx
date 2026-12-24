@@ -30,7 +30,7 @@ const NAV: SidebarNavItem[] = [
   { href: "/plataforma/canais", label: "Canais", icon: PieChart },
   { href: "/plataforma/modulos", label: "Módulos", icon: SlidersHorizontal },
   { href: "/plataforma/integracoes", label: "Integrações", icon: Plug },
-  { href: "/plataforma/aparencia", label: "Aparência", icon: Palette },
+  { href: "/plataforma/aparencia", label: "Aparência e SEO", icon: Palette },
   { href: "/plataforma/suporte", label: "Suporte", icon: Headphones },
 ];
 

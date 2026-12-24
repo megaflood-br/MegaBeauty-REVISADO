@@ -10,17 +10,39 @@ import {
   MARKETING_CAP,
   parseInactiveDays,
   parseMarketingAudience,
+  parseRecentDays,
   parseRecipientIds,
   resolveMarketingAudience,
 } from "@/lib/marketing";
-import { sendMarketingRecipients } from "@/lib/marketing-dispatch";
+import {
+  cancelQueuedMarketingRecipients,
+  pauseMarketingQueue,
+  resumeMarketingQueue,
+  sendMarketingRecipients,
+} from "@/lib/marketing-dispatch";
+import type { WhatsAppLine } from "@/lib/whatsapp-marketing-line";
 
 export type MarketingListResult =
   | { ok: true; campaignId: string; pending: number }
   | { error: string };
 
 export type MarketingSendResult =
-  | { ok: true; campaignId: string; sent: number; failed: number; pending: number; mocked: number }
+  | {
+      ok: true;
+      campaignId: string;
+      queued: number;
+      sent: number;
+      failed: number;
+      pending: number;
+      mocked: number;
+      optedOut: number;
+      skippedByQuota: number;
+      usedLine: WhatsAppLine;
+      dailyUsed: number;
+      dailyLimit: number;
+      minDelaySec: number;
+      maxDelaySec: number;
+    }
   | { error: string; campaignId?: string };
 
 function allowMockSend() {
@@ -32,6 +54,7 @@ function refreshMarketing() {
     revalidatePath("/marketing");
     revalidatePath("/whatsapp");
     revalidatePath("/atendimento");
+    revalidatePath("/configuracoes");
   } catch {
     /* cache miss after a successful write should not hide the result */
   }
@@ -42,6 +65,7 @@ async function audienceFromForm(tenantId: string, formData: FormData) {
   const tag = String(formData.get("tag") ?? "").trim();
   const serviceId = String(formData.get("serviceId") ?? "").trim();
   const inactiveDays = parseInactiveDays(formData.get("inactiveDays"));
+  const recentDays = parseRecentDays(formData.get("recentDays"));
   if (audience === "TAG" && !tag) return { error: "Informe a hashtag do público." as const };
   if (audience === "SERVICE" && !serviceId) return { error: "Escolha o serviço para segmentar." as const };
   const clients = await resolveMarketingAudience({
@@ -50,12 +74,13 @@ async function audienceFromForm(tenantId: string, formData: FormData) {
     tag,
     serviceId,
     inactiveDays,
+    recentDays,
   });
-  return { ok: true as const, audience, tag, serviceId, inactiveDays, clients };
+  return { ok: true as const, audience, tag, serviceId, inactiveDays, recentDays, clients };
 }
 
 export async function previewMarketingAudience(formData: FormData) {
-  const { session, access } = await requireTenant();
+  const { session } = await requireTenant();
   const result = await audienceFromForm(session.tenantId, formData);
   if (!result.ok) return { error: result.error };
   return {
@@ -76,7 +101,7 @@ export async function createMarketingCampaign(formData: FormData): Promise<Marke
   const result = await audienceFromForm(session.tenantId, formData);
   if (!result.ok) return { error: result.error };
   if (!result.clients.length) {
-    return { error: "Nenhum cliente neste público com WhatsApp e aviso ligado." };
+    return { error: "Nenhum cliente neste público com WhatsApp e autorização de campanhas ativa." };
   }
 
   let serviceName = "";
@@ -92,6 +117,7 @@ export async function createMarketingCampaign(formData: FormData): Promise<Marke
     String(formData.get("name") ?? "").trim() ||
     serviceName ||
     (result.audience === "TAG" ? `#${result.tag}` : "") ||
+    (result.audience === "RECENT" ? `Interagiram (${result.recentDays}d)` : "") ||
     body.slice(0, 48) ||
     "Lista WhatsApp";
 
@@ -103,7 +129,12 @@ export async function createMarketingCampaign(formData: FormData): Promise<Marke
       audience: result.audience,
       tag: result.audience === "TAG" ? result.tag : serviceName || null,
       serviceId: result.audience === "SERVICE" ? result.serviceId : null,
-      inactiveDays: result.audience === "INACTIVE" ? result.inactiveDays : null,
+      inactiveDays:
+        result.audience === "INACTIVE"
+          ? result.inactiveDays
+          : result.audience === "RECENT"
+            ? result.recentDays
+            : null,
       status: "DRAFT",
       recipients: {
         create: result.clients.map((client) => ({
@@ -135,9 +166,39 @@ export async function sendMarketingSelected(formData: FormData): Promise<Marketi
   return { ...batch, campaignId };
 }
 
+export async function pauseMarketingQueueAction(reason?: string) {
+  const { session, access } = await requireTenant();
+  if (!canAccess(access, "marketing", "edit") && !canAccess(access, "settings", "edit")) {
+    return { error: "Sem permissão para pausar a fila." };
+  }
+  const res = await pauseMarketingQueue(session.tenantId, reason);
+  refreshMarketing();
+  return res;
+}
+
+export async function resumeMarketingQueueAction() {
+  const { session, access } = await requireTenant();
+  if (!canAccess(access, "marketing", "edit") && !canAccess(access, "settings", "edit")) {
+    return { error: "Sem permissão para retomar a fila." };
+  }
+  const res = await resumeMarketingQueue(session.tenantId, allowMockSend());
+  refreshMarketing();
+  return res;
+}
+
+export async function cancelMarketingQueueAction(campaignId?: string) {
+  const { session, access } = await requireTenant();
+  if (!canAccess(access, "marketing", "edit")) {
+    return { error: "Sem permissão para cancelar envios na fila." };
+  }
+  const res = await cancelQueuedMarketingRecipients(session.tenantId, campaignId);
+  refreshMarketing();
+  return res;
+}
+
 export async function resolveMarketingRecipient(formData: FormData) {
   const { session, access } = await requireTenant();
-  if (!canAccess(access, "marketing", "edit")) return { error: "Sem permissão." };
+  if (!canAccess(access, "marketing", "edit")) return { error: "Sem permissão para enviar." };
   const id = String(formData.get("id") ?? "");
   const resolved = String(formData.get("resolved") ?? "1") !== "0";
   const row = await prisma.marketingRecipient.findFirst({

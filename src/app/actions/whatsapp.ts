@@ -7,9 +7,20 @@ import { canAccess } from "@/lib/permissions";
 import { logoutEvolutionInstance } from "@/lib/evolution";
 import { draftWhatsAppMessage } from "@/lib/openai";
 import { resolvePlatformIntegrations } from "@/lib/integrations";
-import { diagnoseEvolutionWhatsApp, provisionWhatsAppInstance, syncEvolutionWebhookAndState } from "@/lib/whatsapp-live";
+import {
+  diagnoseEvolutionWhatsApp,
+  provisionMarketingWhatsAppInstance,
+  provisionWhatsAppInstance,
+  syncEvolutionWebhookAndState,
+  syncMarketingEvolutionWebhookAndState,
+} from "@/lib/whatsapp-live";
 import { conversationPhoneCandidates } from "@/lib/whatsapp-inbound";
 import { markSalonConversationRead, sendSalonComposing, sendSalonWhatsApp } from "@/lib/whatsapp-send";
+import {
+  normalizeWhatsAppLine,
+  serializeMarketingWhatsAppConfig,
+  type MarketingAiScopeMode,
+} from "@/lib/whatsapp-marketing-line";
 import { isWhatsAppProvider, newMetaVerifyToken, readMetaPhone } from "@/lib/whatsapp-meta";
 import { HUMAN_TYPING_DELAY_MS, botPausedUntilFromNow } from "@/lib/whatsapp-copy";
 
@@ -59,12 +70,14 @@ export async function sendWhatsApp(formData: FormData) {
       create: { tenantId: session.tenantId, phone, lastMessageAt: new Date() },
     }));
 
+  const line = normalizeWhatsAppLine(conversation.whatsappLine);
   const sent = await sendSalonWhatsApp({
     tenantId: session.tenantId,
     phone,
     text: body,
     presence: true,
     delayMs: HUMAN_TYPING_DELAY_MS,
+    line,
   });
   if (!sent.sent && sent.error && !/Conecte/.test(sent.error)) {
     return { error: sent.error };
@@ -110,7 +123,12 @@ export async function markConversationOpened(conversationId: string) {
   }
   const waIds = conversation.messages.map((row) => row.waId).filter((id): id is string => Boolean(id));
   if (waIds.length) {
-    void markSalonConversationRead({ tenantId: session.tenantId, phone: conversation.phone, waIds });
+    void markSalonConversationRead({
+      tenantId: session.tenantId,
+      phone: conversation.phone,
+      waIds,
+      line: normalizeWhatsAppLine(conversation.whatsappLine),
+    });
   }
   return { ok: true as const };
 }
@@ -119,10 +137,10 @@ export async function sendInboxComposing(conversationId: string) {
   const { session } = await requireTenant();
   const conversation = await prisma.conversation.findFirst({
     where: { id: conversationId, tenantId: session.tenantId },
-    select: { phone: true },
+    select: { phone: true, whatsappLine: true },
   });
   if (!conversation) return { error: "Conversa não encontrada." };
-  await sendSalonComposing(session.tenantId, conversation.phone);
+  await sendSalonComposing(session.tenantId, conversation.phone, normalizeWhatsAppLine(conversation.whatsappLine));
   return { ok: true as const };
 }
 
@@ -262,6 +280,122 @@ export async function disconnectOfficialWhatsApp() {
     where: { id: session.tenantId },
     data: { metaStatus: "close" },
   });
+  revalidateWhatsApp();
+  return { ok: true as const };
+}
+
+export async function connectMarketingWhatsAppInstance() {
+  const { session, access } = await requireTenant();
+  if (!canAccess(access, "settings", "edit")) return { error: "Sem permissão para alterar conexões." };
+  try {
+    const result = await provisionMarketingWhatsAppInstance(session.tenantId);
+    revalidateWhatsApp();
+    return {
+      ok: true as const,
+      qr: result.qr,
+      state: result.state,
+      number: "number" in result ? result.number ?? null : null,
+      webhookUrl: result.webhookUrl,
+      warning: result.webhookWarning,
+    };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Não foi possível gerar o QR Code do WhatsApp de Marketing." };
+  }
+}
+
+export async function syncMarketingWhatsAppInstance() {
+  const { session, access } = await requireTenant();
+  if (!canAccess(access, "settings", "edit")) return { error: "Sem permissão para alterar conexões." };
+  try {
+    const result = await syncMarketingEvolutionWebhookAndState(session.tenantId);
+    revalidateWhatsApp();
+    return { ok: true as const, ...result };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Não foi possível sincronizar o webhook de marketing." };
+  }
+}
+
+export async function disconnectMarketingWhatsAppInstance() {
+  const { session, tenant, access } = await requireTenant();
+  if (!canAccess(access, "settings", "edit")) return { error: "Sem permissão para alterar conexões." };
+  const server = await resolvePlatformIntegrations();
+  if (server.hasEvolution && tenant.mktEvolutionInstance) {
+    try {
+      await logoutEvolutionInstance({
+        url: server.evolutionUrl,
+        apiKey: server.evolutionApiKey,
+        instance: tenant.mktEvolutionInstance,
+      });
+    } catch {
+      // still clear local status
+    }
+  }
+  await prisma.tenant.update({
+    where: { id: session.tenantId },
+    data: { mktEvolutionStatus: "close", mktEvolutionNumber: null, mktEvolutionQr: null },
+  });
+  revalidateWhatsApp();
+  return { ok: true as const };
+}
+
+export async function saveMarketingWhatsAppSettings(formData: FormData) {
+  const { session, access } = await requireTenant();
+  if (!canAccess(access, "settings", "edit") && !canAccess(access, "receptionist", "edit")) {
+    return { error: "Sem permissão para configurar o WhatsApp de Marketing." };
+  }
+  let campaignServiceIds: string[] = [];
+  const rawServiceIds = String(formData.get("campaignServiceIds") ?? "").trim();
+  if (rawServiceIds) {
+    try {
+      const parsed = JSON.parse(rawServiceIds);
+      if (Array.isArray(parsed)) {
+        campaignServiceIds = parsed.map((id) => String(id ?? "").trim()).filter(Boolean);
+      }
+    } catch {
+      campaignServiceIds = rawServiceIds
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean);
+    }
+  }
+
+  // Ensure selected service IDs belong to this tenant
+  if (campaignServiceIds.length) {
+    const valid = await prisma.service.findMany({
+      where: { tenantId: session.tenantId, id: { in: campaignServiceIds } },
+      select: { id: true },
+    });
+    campaignServiceIds = valid.map((row) => row.id);
+  }
+
+  const aiScopeMode: MarketingAiScopeMode =
+    String(formData.get("aiScopeMode") ?? "") === "all_services" ? "all_services" : "campaign_only";
+
+  const marketingWhatsappJson = serializeMarketingWhatsAppConfig({
+    enabled: String(formData.get("enabled") ?? "1") === "1",
+    fallbackToPrimary: String(formData.get("fallbackToPrimary") ?? "0") === "1",
+    aiEnabled: String(formData.get("aiEnabled") ?? "1") === "1",
+    aiScopeMode,
+    campaignServiceIds,
+    campaignKeywords: String(formData.get("campaignKeywords") ?? "").trim(),
+    campaignInstructions: String(formData.get("campaignInstructions") ?? "").trim(),
+    officialPhoneOverride: String(formData.get("officialPhoneOverride") ?? "").trim(),
+    handoffMessageTemplate: String(formData.get("handoffMessageTemplate") ?? "").trim(),
+    dailyLimit: Number(formData.get("dailyLimit") ?? 30),
+    warmupEnabled: String(formData.get("warmupEnabled") ?? "1") === "1",
+    minDelaySec: Number(formData.get("minDelaySec") ?? 25),
+    maxDelaySec: Number(formData.get("maxDelaySec") ?? 75),
+    maxConsecutiveErrors: Number(formData.get("maxConsecutiveErrors") ?? 3),
+    maxDisconnects24h: Number(formData.get("maxDisconnects24h") ?? 3),
+    autoOptOutEnabled: String(formData.get("autoOptOutEnabled") ?? "1") === "1",
+    optOutConfirmationText: String(formData.get("optOutConfirmationText") ?? "").trim(),
+  });
+
+  await prisma.tenant.update({
+    where: { id: session.tenantId },
+    data: { marketingWhatsappJson },
+  });
+
   revalidateWhatsApp();
   return { ok: true as const };
 }

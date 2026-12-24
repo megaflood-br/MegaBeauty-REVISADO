@@ -6,6 +6,7 @@ import { verifyEvolutionWebhookAuth } from "@/lib/evolution-webhook-auth";
 import { recordEvolutionWebhookTrace } from "@/lib/evolution-webhook-log";
 import { resolvePlatformIntegrations } from "@/lib/integrations";
 import { withTenantContext } from "@/lib/tenant-context";
+import { normalizeWhatsAppLine, type WhatsAppLine } from "@/lib/whatsapp-marketing-line";
 
 function extractHeaderSecret(request: NextRequest) {
   const direct =
@@ -51,7 +52,9 @@ export async function handleEvolutionWebhookRequest(request: NextRequest, eventF
 
   const parsedTenant = splitQueryWithEventSuffix(request.nextUrl.searchParams.get("tenant"));
   const parsedToken = splitQueryWithEventSuffix(request.nextUrl.searchParams.get("token"));
-  const resolvedEventHint = eventFromPath || parsedToken.suffixEvent || parsedTenant.suffixEvent;
+  const parsedLine = splitQueryWithEventSuffix(request.nextUrl.searchParams.get("line"));
+  const resolvedEventHint =
+    eventFromPath || parsedToken.suffixEvent || parsedLine.suffixEvent || parsedTenant.suffixEvent;
 
   if (resolvedEventHint && !payload.event && !payload.type) {
     payload = { ...payload, event: resolvedEventHint };
@@ -77,14 +80,14 @@ export async function handleEvolutionWebhookRequest(request: NextRequest, eventF
   let tenant = slugParam
     ? await prisma.tenant.findUnique({
         where: { slug: slugParam },
-        select: { id: true, slug: true, evolutionApiKey: true },
+        select: { id: true, slug: true, evolutionApiKey: true, evolutionInstance: true, mktEvolutionInstance: true },
       })
     : null;
 
   if (!tenant && instanceName) {
     tenant = await prisma.tenant.findFirst({
-      where: { evolutionInstance: instanceName },
-      select: { id: true, slug: true, evolutionApiKey: true },
+      where: { OR: [{ evolutionInstance: instanceName }, { mktEvolutionInstance: instanceName }] },
+      select: { id: true, slug: true, evolutionApiKey: true, evolutionInstance: true, mktEvolutionInstance: true },
     });
   }
 
@@ -139,7 +142,13 @@ export async function handleEvolutionWebhookRequest(request: NextRequest, eventF
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  const result = await withTenantContext(tenant.id, () => applyEvolutionWebhook(tenant.id, payload));
+  const line: WhatsAppLine =
+    parsedLine.value === "marketing" ||
+    Boolean(instanceName && tenant.mktEvolutionInstance && instanceName === tenant.mktEvolutionInstance)
+      ? "marketing"
+      : normalizeWhatsAppLine(parsedLine.value);
+
+  const result = await withTenantContext(tenant.id, () => applyEvolutionWebhook(tenant.id, payload, line));
   const outcome =
     ("detail" in result && typeof result.detail === "string" && result.detail) ||
     ("event" in result && typeof result.event === "string" && result.event) ||

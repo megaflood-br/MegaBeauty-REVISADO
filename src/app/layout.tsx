@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import { DM_Sans, Plus_Jakarta_Sans } from "next/font/google";
 import { PwaRegister } from "@/components/pwa-register";
 import { BrandingProvider } from "@/components/branding-provider";
 import { brandCssVars, SYSTEM_BRAND_NAME, SYSTEM_FAVICON, SYSTEM_PRIMARY } from "@/lib/branding";
-import { loadSystemBrand } from "@/lib/load-system-brand";
+import { loadPlatformSeo, loadSystemBrand } from "@/lib/load-system-brand";
+import { buildPlatformJsonLd, serializeSafeJsonLd } from "@/lib/platform-seo";
 import "./globals.css";
 
 const dmSans = DM_Sans({
@@ -19,27 +21,69 @@ const plusJakarta = Plus_Jakarta_Sans({
 });
 
 export async function generateMetadata(): Promise<Metadata> {
-  const brand = await loadSystemBrand();
-  const title = `${brand.name} — CRM e agenda para salões de beleza`;
-  const description =
-    "Sistema para salões de beleza: agenda, comandas, comissões, estoque e WhatsApp. Menos planilha, mais faturamento.";
+  const [brand, seo] = await Promise.all([loadSystemBrand(), loadPlatformSeo()]);
+  const title = seo.title || `${brand.name} — CRM e agenda para salões de beleza`;
+  const description = seo.description;
+  const appName = seo.siteName || brand.name || SYSTEM_BRAND_NAME;
+
+  const otherMeta: Record<string, string> = {};
+  if (seo.metaVerification) {
+    otherMeta["facebook-domain-verification"] = seo.metaVerification;
+  }
+  for (const tag of seo.customMetaTags) {
+    if (tag.kind === "name") {
+      otherMeta[tag.key] = tag.content;
+    }
+  }
+
+  let metadataBase: URL | undefined;
+  if (seo.canonicalUrl) {
+    try {
+      metadataBase = new URL(seo.canonicalUrl);
+    } catch {
+      metadataBase = undefined;
+    }
+  }
+
+  const ogImages = seo.ogImageUrl
+    ? [{ url: seo.ogImageUrl, width: 1200, height: 630, alt: title }]
+    : undefined;
+
   return {
+    ...(metadataBase ? { metadataBase } : {}),
     title,
     description,
+    ...(seo.keywords ? { keywords: seo.keywords.split(",").map((k) => k.trim()).filter(Boolean) } : {}),
+    ...(seo.canonicalUrl ? { alternates: { canonical: seo.canonicalUrl } } : {}),
+    robots: seo.robotsIndex ? { index: true, follow: true } : { index: false, follow: false },
+    ...(seo.googleVerification ? { verification: { google: seo.googleVerification } } : {}),
+    ...(Object.keys(otherMeta).length ? { other: otherMeta } : {}),
     openGraph: {
+      type: "website",
+      locale: "pt_BR",
+      siteName: appName,
       title,
       description,
+      ...(seo.canonicalUrl ? { url: seo.canonicalUrl } : {}),
+      ...(ogImages ? { images: ogImages } : {}),
     },
-    applicationName: brand.name || SYSTEM_BRAND_NAME,
+    twitter: {
+      card: seo.twitterCard,
+      title,
+      description,
+      ...(seo.twitterHandle ? { site: seo.twitterHandle, creator: seo.twitterHandle } : {}),
+      ...(seo.ogImageUrl ? { images: [seo.ogImageUrl] } : {}),
+    },
+    applicationName: appName,
     manifest: "/manifest.webmanifest",
     appleWebApp: {
       capable: true,
-      title: brand.name || SYSTEM_BRAND_NAME,
+      title: appName,
       statusBarStyle: "black-translucent",
     },
     icons: {
       icon: [{ url: brand.faviconUrl || SYSTEM_FAVICON, sizes: "192x192", type: "image/png" }],
-      apple: [{ url: brand.faviconUrl || "/icons/apple-touch-icon.png", sizes: "180x180" }],
+      apple: [{ url: seo.appleIconUrl || brand.faviconUrl || "/icons/apple-touch-icon.png", sizes: "180x180" }],
     },
   };
 }
@@ -55,15 +99,70 @@ export async function generateViewport(): Promise<Viewport> {
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const brand = await loadSystemBrand();
+  const [brand, seo] = await Promise.all([loadSystemBrand(), loadPlatformSeo()]);
+  const propertyMetaTags = seo.customMetaTags.filter((tag) => tag.kind === "property");
+  const jsonLd = seo.jsonLdEnabled
+    ? serializeSafeJsonLd(buildPlatformJsonLd(seo, { name: brand.name, logoUrl: brand.logoUrl }))
+    : null;
+
   return (
     <html lang="pt-BR" className={`${dmSans.variable} ${plusJakarta.variable} h-full antialiased`}>
+      <head>
+        {propertyMetaTags.map((tag, idx) => (
+          <meta key={`${tag.key}-${idx}`} property={tag.key} content={tag.content} />
+        ))}
+        {jsonLd ? (
+          <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
+        ) : null}
+        {seo.embedScripts
+          .filter((item) => item.placement === "head")
+          .map((item, idx) => (
+            <Script key={`head-embed-${idx}`} id={`head-embed-${idx}`} src={item.src} strategy="afterInteractive" />
+          ))}
+      </head>
       <body className={`${dmSans.className} min-h-full bg-cream text-ink`}>
         <style>{`:root{${brandCssVars(brand)}}`}</style>
         <BrandingProvider brand={brand}>
           {children}
           <PwaRegister />
         </BrandingProvider>
+
+        {seo.gtmId ? (
+          <Script id="platform-gtm" strategy="afterInteractive">
+            {`(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer',${JSON.stringify(seo.gtmId)});`}
+          </Script>
+        ) : null}
+
+        {seo.ga4Id ? (
+          <>
+            <Script
+              id="platform-ga4-src"
+              src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(seo.ga4Id)}`}
+              strategy="afterInteractive"
+            />
+            <Script id="platform-ga4-init" strategy="afterInteractive">
+              {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config',${JSON.stringify(seo.ga4Id)});`}
+            </Script>
+          </>
+        ) : null}
+
+        {seo.metaPixelId ? (
+          <Script id="platform-meta-pixel" strategy="afterInteractive">
+            {`!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init',${JSON.stringify(seo.metaPixelId)});fbq('track','PageView');`}
+          </Script>
+        ) : null}
+
+        {seo.clarityId ? (
+          <Script id="platform-clarity" strategy="afterInteractive">
+            {`(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script",${JSON.stringify(seo.clarityId)});`}
+          </Script>
+        ) : null}
+
+        {seo.embedScripts
+          .filter((item) => item.placement === "body")
+          .map((item, idx) => (
+            <Script key={`body-embed-${idx}`} id={`body-embed-${idx}`} src={item.src} strategy="afterInteractive" />
+          ))}
       </body>
     </html>
   );

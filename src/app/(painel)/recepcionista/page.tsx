@@ -13,12 +13,25 @@ export default async function RecepcionistaPage() {
     readWhatsAppLive(session.tenantId),
   ]);
 
+  const campaignIdSet = new Set(whatsapp.marketing.config.campaignServiceIds);
+  const campaignServiceNames = catalog.services
+    .filter((svc) => svc.id && campaignIdSet.has(svc.id))
+    .map((svc) => svc.name);
+
   return (
     <ReceptionistBoard
       config={config}
       catalog={catalog}
       salonName={tenant.name}
       whatsappConnected={whatsapp.connected}
+      marketingSummary={{
+        connected: whatsapp.marketing.connected,
+        number: whatsapp.marketing.number,
+        aiEnabled: whatsapp.marketing.config.aiEnabled,
+        aiScopeMode: whatsapp.marketing.config.aiScopeMode,
+        campaignServiceNames,
+        officialReady: Boolean(whatsapp.marketing.resolvedOfficialDigits),
+      }}
       canEdit={canAccess(access, "receptionist", "edit")}
     />
   );

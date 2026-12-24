@@ -90,11 +90,36 @@ export async function testReceptionist(formData: FormData) {
     history = [];
   }
 
-  const [config, catalog, integrations] = await Promise.all([
+  const lineRaw = String(formData.get("whatsAppLine") ?? "primary");
+  const whatsAppLine = lineRaw === "marketing" ? ("marketing" as const) : ("primary" as const);
+
+  const [config, catalog, integrations, tenant] = await Promise.all([
     loadReceptionistConfig(session.tenantId),
     loadReceptionistCatalog(session.tenantId),
     resolvePlatformIntegrations(),
+    prisma.tenant.findUnique({
+      where: { id: session.tenantId },
+      select: {
+        whatsappProvider: true,
+        evolutionNumber: true,
+        metaNumber: true,
+        phone: true,
+        marketingWhatsappJson: true,
+      },
+    }),
   ]);
+  const { parseMarketingWhatsAppConfig, resolveOfficialWhatsAppDigits } = await import(
+    "@/lib/whatsapp-marketing-line"
+  );
+  const marketingConfig = parseMarketingWhatsAppConfig(tenant?.marketingWhatsappJson);
+  const officialWhatsAppDigits = resolveOfficialWhatsAppDigits({
+    override: marketingConfig.officialPhoneOverride,
+    primaryProvider: tenant?.whatsappProvider,
+    primaryEvolutionNumber: tenant?.evolutionNumber,
+    primaryMetaNumber: tenant?.metaNumber,
+    tenantPhone: tenant?.phone,
+  });
+
   const live = normalizeReceptionist({
     ...config,
     name: String(formData.get("name") ?? config.name),
@@ -117,6 +142,9 @@ export async function testReceptionist(formData: FormData) {
     apiKey: integrations.openaiApiKey,
     bookingMode: live.canBook ? "simulate" : "off",
     knownClientName: "Cliente Teste",
+    whatsAppLine,
+    marketingConfig: whatsAppLine === "marketing" ? marketingConfig : null,
+    officialWhatsAppDigits,
   });
   return { text: reply.text, handover: reply.handover, source: reply.source };
 }

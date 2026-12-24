@@ -111,6 +111,7 @@ export default async function AtendimentoPage({
       unread: conversation.unread,
       lastMessageAt: conversation.lastMessageAt.toISOString(),
       botPaused: isConversationBotPaused(conversation),
+      whatsappLine: conversation.whatsappLine === "marketing" ? ("marketing" as const) : ("primary" as const),
       client: linkedClient
         ? {
             id: linkedClient.id,
@@ -172,7 +173,7 @@ export default async function AtendimentoPage({
                 .
               </>
             ) : null}
-            {!live.connected ? (
+            {!live.connected && !live.marketing.connected ? (
               <>
                 {" "}
                 <Link href={settingsPath("whatsapp")} className="font-medium text-wine hover:underline">

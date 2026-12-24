@@ -1,10 +1,18 @@
 import { prisma } from "@/lib/db";
 import { calendarDate, formatDayLabel, formatTime } from "@/lib/dates";
 import { markMarketingReplies } from "@/lib/marketing";
+import { applyGlobalMarketingOptOut } from "@/lib/marketing-dispatch";
 import { extractOnlineBookingCode } from "@/lib/public-booking";
 import { maybeReplyAsReceptionist } from "@/lib/receptionist-runtime";
 import { appointmentPin, whatsappPhoneCandidates } from "@/lib/whatsapp-campaigns";
 import { botPausedUntilFromNow } from "@/lib/whatsapp-copy";
+import {
+  DEFAULT_OPT_OUT_CONFIRMATION,
+  isMarketingOptOutMessage,
+  normalizeWhatsAppLine,
+  parseMarketingWhatsAppConfig,
+  type WhatsAppLine,
+} from "@/lib/whatsapp-marketing-line";
 import { normalizeWhatsAppProvider, type WhatsAppProvider } from "@/lib/whatsapp-meta";
 import { sendSalonWhatsApp } from "@/lib/whatsapp-send";
 
@@ -61,7 +69,9 @@ export async function ingestOutboundFromDevice(input: {
   phone: string;
   body: string;
   waId?: string | null;
+  line?: WhatsAppLine;
 }) {
+  const line = normalizeWhatsAppLine(input.line);
   const phone = input.phone.replace(/\D/g, "");
   const body = input.body.trim();
   if (!phone || !body) return { skipped: "empty" as const };
@@ -95,17 +105,23 @@ export async function ingestOutboundFromDevice(input: {
   const conversation = existingConversation
     ? await prisma.conversation.update({
         where: { id: existingConversation.id },
-        data: { lastMessageAt: new Date(), clientId: client?.id ?? existingConversation.clientId, botPausedUntil: pausedUntil },
+        data: {
+          lastMessageAt: new Date(),
+          clientId: client?.id ?? existingConversation.clientId,
+          botPausedUntil: pausedUntil,
+          whatsappLine: line,
+        },
       })
     : await prisma.conversation.upsert({
         where: { tenantId_phone: { tenantId: input.tenantId, phone: targetPhone } },
-        update: { lastMessageAt: new Date(), clientId: client?.id, botPausedUntil: pausedUntil },
+        update: { lastMessageAt: new Date(), clientId: client?.id, botPausedUntil: pausedUntil, whatsappLine: line },
         create: {
           tenantId: input.tenantId,
           phone: targetPhone,
           clientId: client?.id,
           lastMessageAt: new Date(),
           botPausedUntil: pausedUntil,
+          whatsappLine: line,
         },
       });
 
@@ -127,7 +143,9 @@ export async function ingestInboundWhatsApp(input: {
   body: string;
   waId?: string | null;
   channel: WhatsAppProvider;
+  line?: WhatsAppLine;
 }) {
+  const line = normalizeWhatsAppLine(input.line);
   const phone = input.phone.replace(/\D/g, "");
   const body = input.body.trim();
   if (!phone || !body) return { skipped: "empty" as const, botStatus: "skipped:empty" };
@@ -135,7 +153,7 @@ export async function ingestInboundWhatsApp(input: {
   const [tenant, client, existingConversation] = await Promise.all([
     prisma.tenant.findUnique({
       where: { id: input.tenantId },
-      select: { whatsappProvider: true },
+      select: { whatsappProvider: true, marketingWhatsappJson: true },
     }),
     findMatchingClient(input.tenantId, phone),
     findMatchingConversation(input.tenantId, phone),
@@ -155,12 +173,20 @@ export async function ingestInboundWhatsApp(input: {
           lastMessageAt: new Date(),
           unread: { increment: 1 },
           clientId: client?.id ?? existingConversation.clientId,
+          whatsappLine: line,
         },
       })
     : await prisma.conversation.upsert({
         where: { tenantId_phone: { tenantId: input.tenantId, phone } },
-        update: { lastMessageAt: new Date(), unread: { increment: 1 }, clientId: client?.id },
-        create: { tenantId: input.tenantId, phone, clientId: client?.id, lastMessageAt: new Date(), unread: 1 },
+        update: { lastMessageAt: new Date(), unread: { increment: 1 }, clientId: client?.id, whatsappLine: line },
+        create: {
+          tenantId: input.tenantId,
+          phone,
+          clientId: client?.id,
+          lastMessageAt: new Date(),
+          unread: 1,
+          whatsappLine: line,
+        },
       });
 
   await prisma.message.create({
@@ -180,12 +206,40 @@ export async function ingestInboundWhatsApp(input: {
   }).catch(() => 0);
 
   const active = normalizeWhatsAppProvider(tenant?.whatsappProvider);
-  if (active !== input.channel) {
+  if (line === "primary" && active !== input.channel) {
     return {
       skipped: "other-channel" as const,
       conversationId: conversation.id,
       botStatus: `other-channel:${active}`,
     };
+  }
+
+  const mktConfig = parseMarketingWhatsAppConfig(tenant?.marketingWhatsappJson);
+  if (mktConfig.autoOptOutEnabled && isMarketingOptOutMessage(body)) {
+    await applyGlobalMarketingOptOut(input.tenantId, phone).catch(() => null);
+    await prisma.conversation.update({
+      where: { id: conversation.id },
+      data: { botPausedUntil: botPausedUntilFromNow(24) },
+    });
+    const confirmText = mktConfig.optOutConfirmationText.trim() || DEFAULT_OPT_OUT_CONFIRMATION;
+    const sent = await sendSalonWhatsApp({
+      tenantId: input.tenantId,
+      phone: conversation.phone,
+      text: confirmText,
+      presence: true,
+      line,
+    }).catch(() => ({ sent: false as const }));
+    if (sent.sent) {
+      await prisma.message.create({
+        data: {
+          conversationId: conversation.id,
+          direction: "OUT",
+          body: confirmText,
+          source: "BOT",
+        },
+      });
+    }
+    return { skipped: null, conversationId: conversation.id, botStatus: "opt-out-global" };
   }
 
   const bookingCode = extractOnlineBookingCode(body);
@@ -224,6 +278,7 @@ export async function ingestInboundWhatsApp(input: {
         phone: conversation.phone,
         text: ackText,
         presence: true,
+        line,
       }).catch(() => ({ sent: false as const }));
 
       if (sent.sent) {
@@ -246,6 +301,7 @@ export async function ingestInboundWhatsApp(input: {
     conversationId: conversation.id,
     phone,
     incoming: body,
+    line,
   }).catch((error) => {
     console.error("[receptionist] auto-reply failed:", error);
     return { skipped: "error" as const };

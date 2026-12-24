@@ -30,11 +30,18 @@ export default async function ConfigPage({
       data: { metaVerifyToken: newMetaVerifyToken() },
     });
   }
-  const [whatsapp, resetCounts] = await Promise.all([
+  const [whatsapp, resetCounts, services] = await Promise.all([
     readWhatsAppLive(tenant.id),
     activeTab === "limpar" && canResetData
       ? loadDataResetCounts(tenant.id)
       : Promise.resolve(emptyDataResetCounts()),
+    activeTab === "whatsapp"
+      ? prisma.service.findMany({
+          where: { tenantId: tenant.id, active: true },
+          select: { id: true, name: true, category: { select: { name: true } } },
+          orderBy: { name: "asc" },
+        })
+      : Promise.resolve([]),
   ]);
   return (
     <SettingsBoard
@@ -61,6 +68,7 @@ export default async function ConfigPage({
         cscTokenMasked: tenant.fiscalCscToken ? maskSecret(tenant.fiscalCscToken) : "",
       }}
       whatsapp={whatsapp}
+      services={services.map((s) => ({ id: s.id, name: s.name, categoryName: s.category?.name ?? null }))}
       agendaColors={parseAgendaColorsConfig(tenant.agendaColorsJson)}
       canEditColors={canAccess(access, "settings", "edit") || canAccess(access, "agenda", "edit")}
       canImport={canAccess(access, "clients", "create")}
