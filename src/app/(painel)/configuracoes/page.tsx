@@ -10,6 +10,8 @@ import { newMetaVerifyToken } from "@/lib/whatsapp-meta";
 import { parseAgendaColorsConfig } from "@/lib/agenda-colors";
 import { emptyDataResetCounts } from "@/lib/data-reset";
 import { loadDataResetCounts } from "@/lib/data-reset-server";
+import { moduleDisabledMessage } from "@/lib/platform-modules";
+import { loadEffectiveSalonModulesDetailed } from "@/lib/platform-modules-server";
 import { prisma } from "@/lib/db";
 
 export default async function ConfigPage({
@@ -30,12 +32,21 @@ export default async function ConfigPage({
       data: { metaVerifyToken: newMetaVerifyToken() },
     });
   }
+  const moduleState = await loadEffectiveSalonModulesDetailed(tenant.plan);
+  const marketingWhatsappEnabled = moduleState.effective.marketingWhatsappLine;
+  const marketingWhatsappDisabledMessage = marketingWhatsappEnabled
+    ? undefined
+    : moduleDisabledMessage(
+        "marketingWhatsappLine",
+        !moduleState.global.marketingWhatsappLine ? "global" : "plan",
+        moduleState.planName,
+      );
   const [whatsapp, resetCounts, services] = await Promise.all([
     readWhatsAppLive(tenant.id),
     activeTab === "limpar" && canResetData
       ? loadDataResetCounts(tenant.id)
       : Promise.resolve(emptyDataResetCounts()),
-    activeTab === "whatsapp"
+    activeTab === "whatsapp" && marketingWhatsappEnabled
       ? prisma.service.findMany({
           where: { tenantId: tenant.id, active: true },
           select: { id: true, name: true, category: { select: { name: true } } },
@@ -68,6 +79,8 @@ export default async function ConfigPage({
         cscTokenMasked: tenant.fiscalCscToken ? maskSecret(tenant.fiscalCscToken) : "",
       }}
       whatsapp={whatsapp}
+      marketingWhatsappEnabled={marketingWhatsappEnabled}
+      marketingWhatsappDisabledMessage={marketingWhatsappDisabledMessage}
       services={services.map((s) => ({ id: s.id, name: s.name, categoryName: s.category?.name ?? null }))}
       agendaColors={parseAgendaColorsConfig(tenant.agendaColorsJson)}
       canEditColors={canAccess(access, "settings", "edit") || canAccess(access, "agenda", "edit")}

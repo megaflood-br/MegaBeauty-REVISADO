@@ -9,6 +9,7 @@ import {
   randomHumanDelayMs,
 } from "@/lib/whatsapp-marketing-line";
 import { isMarketingWhatsAppConnected } from "@/lib/whatsapp-send";
+import { checkPlatformModule } from "@/lib/platform-modules-server";
 
 const TRANSACTIONAL_LIMIT = 25;
 const PROMOTIONAL_PASS_LIMIT = 5;
@@ -41,6 +42,7 @@ export async function runDueCampaigns(tenantId: string) {
       where: { id: tenantId },
       select: {
         slug: true,
+        plan: true,
         reminderHours: true,
         mktEvolutionInstance: true,
         mktEvolutionStatus: true,
@@ -106,10 +108,12 @@ export async function runDueCampaigns(tenantId: string) {
     // Respeita opt-out global, pausa automática, isolamento do Oficial A, limite diário e delay humano.
     const mktConfig = parseMarketingWhatsAppConfig(tenant.marketingWhatsappJson);
     const mktHealth = parseMarketingQueueHealth(tenant.mktHealthJson);
-    const mktConnected = isMarketingWhatsAppConnected(tenant);
+    const mktLineAllowed = (await checkPlatformModule("marketingWhatsappLine", tenant.plan)).ok;
+    const mktEnabled = mktLineAllowed && mktConfig.enabled;
+    const mktConnected = mktLineAllowed && isMarketingWhatsAppConnected(tenant);
     const canRunPromotional =
       !mktHealth.paused &&
-      ((mktConfig.enabled && mktConnected) || !mktConfig.enabled || mktConfig.fallbackToPrimary);
+      ((mktEnabled && mktConnected) || !mktEnabled || mktConfig.fallbackToPrimary);
 
     if (!canRunPromotional) {
       return { sent: transactionalSent, transactionalSent, promotionalSent: 0 };

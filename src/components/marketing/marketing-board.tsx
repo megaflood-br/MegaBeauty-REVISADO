@@ -95,6 +95,7 @@ export function MarketingBoard({
   hidePhones?: boolean;
   connected: boolean;
   marketingLine?: {
+    allowed?: boolean;
     connected: boolean;
     enabled: boolean;
     number: string | null;
@@ -360,10 +361,15 @@ export function MarketingBoard({
       ) : (
         <Card className="border-line bg-sand/40 py-3 text-ink-soft">
           <p className="text-xs sm:text-sm">
-            Disparos saindo pelo <strong>WhatsApp Oficial (Número A)</strong> · Hoje: {queue?.sentToday ?? 0}/{queue?.dailyLimit ?? 30}. Recomendamos conectar um número dedicado de campanhas (Número B) para isolar o chip oficial.{" "}
-            <Link href="/configuracoes?tab=whatsapp" className="font-medium text-wine underline">
-              Conectar Número B
-            </Link>
+            Disparos saindo pelo <strong>WhatsApp Oficial (Número A)</strong> · Hoje: {queue?.sentToday ?? 0}/{queue?.dailyLimit ?? 30}.
+            {marketingLine?.allowed !== false ? (
+              <>
+                {" "}Recomendamos conectar um número dedicado de campanhas (Número B) para isolar o chip oficial.{" "}
+                <Link href="/configuracoes?tab=whatsapp" className="font-medium text-wine underline">
+                  Conectar Número B
+                </Link>
+              </>
+            ) : null}
           </p>
         </Card>
       )}

@@ -67,12 +67,14 @@ export function CampaignsBoard({
   connected,
   primaryConnected = connected,
   marketingConnected = false,
+  marketingLineAllowed = true,
 }: {
   campaigns: CampaignRow[];
   canManage: boolean;
   connected: boolean;
   primaryConnected?: boolean;
   marketingConnected?: boolean;
+  marketingLineAllowed?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState<CampaignRow | null>(null);
@@ -81,12 +83,12 @@ export function CampaignsBoard({
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className={cn("grid gap-3", marketingLineAllowed ? "md:grid-cols-2" : "grid-cols-1")}>
         <div className="rounded-2xl border border-line bg-white p-4 text-sm">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
               <ShieldCheck size={16} className="text-emerald-700" />
-              WhatsApp Oficial (Número A) — Transacional
+              WhatsApp Oficial (Número A){marketingLineAllowed ? " — Transacional" : ""}
             </span>
             <span
               className={cn(
@@ -98,32 +100,36 @@ export function CampaignsBoard({
             </span>
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-ink-soft">
-            Dispara sempre avisos de agendamento, confirmação, remarcação, cancelamento, lembrete, PIN, cashback, avaliação e cobranças — nunca afetado por pausas ou quedas do Número B.
+            {marketingLineAllowed
+              ? "Dispara sempre avisos de agendamento, confirmação, remarcação, cancelamento, lembrete, PIN, cashback, avaliação e cobranças — nunca afetado por pausas ou quedas do Número B."
+              : "Dispara avisos de agendamento, confirmação, lembrete, cobranças e campanhas ativas do seu plano pelo número oficial conectado."}
           </p>
         </div>
 
-        <div className="rounded-2xl border border-line bg-white p-4 text-sm">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
-              <Megaphone size={16} className="text-wine" />
-              WhatsApp Marketing (Número B) — Reativação & Promocional
-            </span>
-            <span
-              className={cn(
-                "rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                marketingConnected ? "bg-emerald-50 text-emerald-700" : "bg-sand text-ink-soft",
-              )}
-            >
-              {marketingConnected ? "Conectado" : "Desconectado"}
-            </span>
+        {marketingLineAllowed ? (
+          <div className="rounded-2xl border border-line bg-white p-4 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                <Megaphone size={16} className="text-wine" />
+                WhatsApp Marketing (Número B) — Reativação & Promocional
+              </span>
+              <span
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                  marketingConnected ? "bg-emerald-50 text-emerald-700" : "bg-sand text-ink-soft",
+                )}
+              >
+                {marketingConnected ? "Conectado" : "Desconectado"}
+              </span>
+            </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-ink-soft">
+              Dispara reativação de clientes ociosos (30+ dias), retorno, aniversário, pós-atendimento e renovação de pacotes, respeitando limite diário, delay humano e opt-out global.{" "}
+              <Link href="/configuracoes?tab=whatsapp" className="font-medium text-wine underline">
+                Configurar Número B
+              </Link>
+            </p>
           </div>
-          <p className="mt-1.5 text-xs leading-relaxed text-ink-soft">
-            Dispara reativação de clientes ociosos (30+ dias), retorno, aniversário, pós-atendimento e renovação de pacotes, respeitando limite diário, delay humano e opt-out global.{" "}
-            <Link href="/configuracoes?tab=whatsapp" className="font-medium text-wine underline">
-              Configurar Número B
-            </Link>
-          </p>
-        </div>
+        ) : null}
       </div>
 
       {CAMPAIGN_SECTIONS.map((section) => {

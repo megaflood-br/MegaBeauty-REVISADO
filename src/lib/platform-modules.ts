@@ -136,6 +136,14 @@ export const PLATFORM_MODULES = [
     areaHint: "/marketing (Planner)",
   },
   {
+    key: "marketingWhatsappLine",
+    label: "WhatsApp de Marketing (Número B)",
+    group: "Salão",
+    planConfigurable: true,
+    description: "Segunda conexão WhatsApp (Número B) dedicada a campanhas promocionais, reativação de clientes e atendimento separado do chip oficial.",
+    areaHint: "/configuracoes (WhatsApp) e /marketing",
+  },
+  {
     key: "webImageSearch",
     label: "Busca Automática de Fotos na Internet",
     group: "Global",

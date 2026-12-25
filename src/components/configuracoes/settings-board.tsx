@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Lock } from "lucide-react";
 import { Button, Card, Field, Input, Select } from "@/components/ui";
 import { saveCashbackSettings, saveSettings } from "@/app/actions/settings";
 import { saveFiscalSettings } from "@/app/actions/fiscal";
@@ -46,6 +47,8 @@ export function SettingsBoard({
   cashback,
   fiscal,
   whatsapp,
+  marketingWhatsappEnabled = true,
+  marketingWhatsappDisabledMessage,
   services = [],
   agendaColors,
   canEditColors,
@@ -58,6 +61,8 @@ export function SettingsBoard({
   cashback: CashbackConfig;
   fiscal: FiscalConfig & { hasPlatformToken: boolean; cscTokenMasked: string };
   whatsapp: WhatsAppLive;
+  marketingWhatsappEnabled?: boolean;
+  marketingWhatsappDisabledMessage?: string;
   services?: MarketingServiceOption[];
   agendaColors: AgendaColorsConfig;
   canEditColors: boolean;
@@ -116,12 +121,35 @@ export function SettingsBoard({
             <WhatsAppConnect initial={whatsapp} />
           </Card>
           <Card>
-            <MarketingWhatsAppConnect
-              initial={whatsapp.marketing}
-              serverReady={whatsapp.serverReady}
-              salonName={salon.tradeName?.trim() || salon.name}
-              services={services}
-            />
+            {marketingWhatsappEnabled ? (
+              <MarketingWhatsAppConnect
+                initial={whatsapp.marketing}
+                serverReady={whatsapp.serverReady}
+                salonName={salon.tradeName?.trim() || salon.name}
+                services={services}
+              />
+            ) : (
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-sand text-ink-soft">
+                  <Lock size={16} />
+                </span>
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-semibold text-ink">WhatsApp de Marketing (Número B)</h2>
+                    <span className="rounded-md bg-sand px-2 py-0.5 text-[11px] font-semibold text-ink-soft">
+                      Indisponível no plano
+                    </span>
+                  </div>
+                  <p className="text-sm text-ink-soft">
+                    {marketingWhatsappDisabledMessage ||
+                      "WhatsApp de Marketing (Número B) não está incluído no seu plano atual."}
+                  </p>
+                  <p className="text-xs text-ink-soft">
+                    Os avisos de agenda e o atendimento principal continuam funcionando normalmente pelo WhatsApp Oficial (Número A).
+                  </p>
+                </div>
+              </div>
+            )}
           </Card>
         </div>
       ) : tab === "cashback" ? (

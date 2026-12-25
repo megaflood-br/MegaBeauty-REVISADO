@@ -7,6 +7,7 @@ import {
   type EvolutionConfig,
 } from "@/lib/evolution";
 import { resolvePlatformIntegrations } from "@/lib/integrations";
+import { checkPlatformModule } from "@/lib/platform-modules-server";
 import { evolutionSendFailure, toEvolutionNumber, whatsappPhoneCandidates } from "@/lib/whatsapp-campaigns";
 import { HUMAN_TYPING_DELAY_MS, typingDelayMs } from "@/lib/whatsapp-copy";
 import { normalizeWhatsAppLine, type WhatsAppLine } from "@/lib/whatsapp-marketing-line";
@@ -140,6 +141,7 @@ export async function sendSalonWhatsApp(input: {
     prisma.tenant.findUnique({
       where: { id: input.tenantId },
       select: {
+        plan: true,
         whatsappProvider: true,
         evolutionInstance: true,
         evolutionStatus: true,
@@ -155,6 +157,15 @@ export async function sendSalonWhatsApp(input: {
   if (!tenant) return { sent: false as const, channel: "none" as const, line, error: "Salão não encontrado." };
 
   if (line === "marketing") {
+    const mod = await checkPlatformModule("marketingWhatsappLine", tenant.plan);
+    if (!mod.ok) {
+      return {
+        sent: false as const,
+        channel: "evolution" as const,
+        line,
+        error: mod.error,
+      };
+    }
     const config = {
       url: server.evolutionUrl,
       apiKey: server.evolutionApiKey,

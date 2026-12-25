@@ -48,13 +48,17 @@ export default async function MarketingPage({
   const selectedId = typeof params.c === "string" ? params.c : null;
   const current = visibleTabs.find((item) => item.id === tab) ?? visibleTabs[0];
   const live = tab === "estudio" || tab === "planner" ? null : await readWhatsAppLive(session.tenantId);
-  const marketingLineConnected = Boolean(live?.marketing.connected && live?.marketing.config.enabled);
+  const marketingLineAllowed = modules.marketingWhatsappLine;
+  const marketingLineConnected = Boolean(
+    marketingLineAllowed && live?.marketing.connected && live?.marketing.config.enabled,
+  );
   const connected = Boolean(live?.connected) || marketingLineConnected;
   const marketingLineInfo = live
     ? {
-        connected: live.marketing.connected,
-        enabled: live.marketing.config.enabled,
-        number: live.marketing.number,
+        allowed: marketingLineAllowed,
+        connected: marketingLineAllowed && live.marketing.connected,
+        enabled: marketingLineAllowed && live.marketing.config.enabled,
+        number: marketingLineAllowed ? live.marketing.number : null,
         fallbackToPrimary: live.marketing.config.fallbackToPrimary,
         primaryConnected: live.connected,
       }
@@ -301,6 +305,7 @@ async function ListsPanel({
   hidePhones: boolean;
   connected: boolean;
   marketingLine?: {
+    allowed?: boolean;
     connected: boolean;
     enabled: boolean;
     number: string | null;
@@ -394,6 +399,7 @@ async function CampaignsPanel({
   connected: boolean;
   primaryConnected: boolean;
   marketingLine?: {
+    allowed?: boolean;
     connected: boolean;
     enabled: boolean;
     number: string | null;
@@ -409,6 +415,7 @@ async function CampaignsPanel({
       connected={connected}
       primaryConnected={primaryConnected}
       marketingConnected={Boolean(marketingLine?.connected && marketingLine?.enabled)}
+      marketingLineAllowed={marketingLine?.allowed !== false}
       campaigns={campaigns.map((row) => ({
         id: row.id,
         trigger: row.trigger,

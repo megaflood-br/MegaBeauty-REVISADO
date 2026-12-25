@@ -38,6 +38,7 @@ function revalidateAllPortals() {
   revalidatePath("/promocoes");
   revalidatePath("/fornecedores");
   revalidatePath("/marketing");
+  revalidatePath("/configuracoes");
   revalidatePath("/app");
   revalidatePath("/fornecedor");
   revalidatePath("/parceiro");

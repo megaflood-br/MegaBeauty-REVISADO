@@ -19,6 +19,7 @@ import { formatBRL } from "@/lib/money";
 import { applyCatalogPrice } from "@/lib/promotions";
 import { loadPromoRules } from "@/lib/promo-load";
 import { loadTenantAiQuota } from "@/lib/plan-limits-server";
+import { checkPlatformModule } from "@/lib/platform-modules-server";
 import { sendSalonWhatsApp } from "@/lib/whatsapp-send";
 import { isConfirmReply, isConversationBotPaused, looksLikeReminderPrompt, spin } from "@/lib/whatsapp-copy";
 import {
@@ -1486,6 +1487,8 @@ export async function maybeReplyAsReceptionist(input: {
   ]);
   const marketingConfig = parseMarketingWhatsAppConfig(tenant?.marketingWhatsappJson);
   if (line === "marketing") {
+    const mktMod = await checkPlatformModule("marketingWhatsappLine", tenant?.plan);
+    if (!mktMod.ok) return { skipped: "marketing-line-disabled" as const };
     if (!marketingConfig.aiEnabled) return { skipped: "marketing-ai-off" as const };
   } else if (!config.enabled) {
     return { skipped: "off" as const };

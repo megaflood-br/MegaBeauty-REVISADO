@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { calendarDate, formatTime, rangeOfCalendarDate } from "@/lib/dates";
 import { formatBRL } from "@/lib/money";
 import { resolvePlatformIntegrations } from "@/lib/integrations";
+import { checkPlatformModule } from "@/lib/platform-modules-server";
 import {
   hasInboundWhatsAppChat,
   isMarketingWhatsAppConnected,
@@ -99,6 +100,7 @@ export async function dispatchCampaign(input: {
       select: {
         name: true,
         slug: true,
+        plan: true,
         mktEvolutionInstance: true,
         mktEvolutionStatus: true,
         marketingWhatsappJson: true,
@@ -130,13 +132,15 @@ export async function dispatchCampaign(input: {
   const now = new Date();
   const mktConfig = parseMarketingWhatsAppConfig(tenant.marketingWhatsappJson);
   const mktHealth = parseMarketingQueueHealth(tenant.mktHealthJson, now);
-  const mktConnected = isMarketingWhatsAppConnected(tenant);
+  const mktLineAllowed = promotional ? (await checkPlatformModule("marketingWhatsappLine", tenant.plan)).ok : false;
+  const mktEnabled = mktLineAllowed && mktConfig.enabled;
+  const mktConnected = mktLineAllowed && isMarketingWhatsAppConnected(tenant);
 
   let line: WhatsAppLine = "primary";
   if (promotional) {
-    if (mktConfig.enabled && mktConnected) {
+    if (mktEnabled && mktConnected) {
       line = "marketing";
-    } else if (mktConfig.enabled && !mktConnected && !mktConfig.fallbackToPrimary) {
+    } else if (mktEnabled && !mktConnected && !mktConfig.fallbackToPrimary) {
       if (!input.force) {
         return {
           skipped: true as const,

@@ -25,6 +25,7 @@ import {
   summarizeMarketing,
 } from "@/lib/marketing";
 import { PROMOTIONAL_CAMPAIGN_TRIGGERS } from "@/lib/whatsapp-campaigns";
+import { checkPlatformModule } from "@/lib/platform-modules-server";
 
 type RunnerSlot = {
   running: boolean;
@@ -134,6 +135,7 @@ export async function getMarketingQueueSnapshot(tenantId: string): Promise<Marke
     prisma.tenant.findUnique({
       where: { id: tenantId },
       select: {
+        plan: true,
         whatsappProvider: true,
         evolutionInstance: true,
         evolutionStatus: true,
@@ -160,6 +162,7 @@ export async function getMarketingQueueSnapshot(tenantId: string): Promise<Marke
   const config = parseMarketingWhatsAppConfig(tenant?.marketingWhatsappJson);
   const health = parseMarketingQueueHealth(tenant?.mktHealthJson, now);
   const { limit, warmupDay, warmupStageLabel } = computeEffectiveDailyLimit(config, health.warmupStartedAt, now);
+  const mktLineAllowed = tenant ? (await checkPlatformModule("marketingWhatsappLine", tenant.plan)).ok : false;
 
   return {
     config,
@@ -171,7 +174,7 @@ export async function getMarketingQueueSnapshot(tenantId: string): Promise<Marke
     warmupDay,
     warmupStageLabel,
     nextAttemptAt: nextQueued?.nextAttemptAt?.toISOString() ?? null,
-    mktConnected: isMarketingWhatsAppConnected(tenant),
+    mktConnected: mktLineAllowed && isMarketingWhatsAppConnected(tenant),
     primaryConnected: isSalonWhatsAppConnected(tenant),
   };
 }
@@ -211,6 +214,7 @@ export async function resumeMarketingQueue(tenantId: string, allowMock = false) 
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
     select: {
+      plan: true,
       whatsappProvider: true,
       evolutionInstance: true,
       evolutionStatus: true,
@@ -226,9 +230,11 @@ export async function resumeMarketingQueue(tenantId: string, allowMock = false) 
   if (!tenant) return { error: "Salão não encontrado." };
 
   const config = parseMarketingWhatsAppConfig(tenant.marketingWhatsappJson);
-  const mktConnected = isMarketingWhatsAppConnected(tenant);
+  const mktLineAllowed = (await checkPlatformModule("marketingWhatsappLine", tenant.plan)).ok;
+  const mktEnabled = mktLineAllowed && config.enabled;
+  const mktConnected = mktLineAllowed && isMarketingWhatsAppConnected(tenant);
   const primaryConnected = isSalonWhatsAppConnected(tenant);
-  if (config.enabled && !mktConnected && !config.fallbackToPrimary && !allowMock) {
+  if (mktEnabled && !mktConnected && !config.fallbackToPrimary && !allowMock) {
     return {
       error:
         "Conecte o WhatsApp de Marketing (Número B) em Configurações → WhatsApp antes de retomar a fila.",
@@ -433,6 +439,7 @@ export async function sendMarketingRecipients(
       where: { id: tenantId },
       select: {
         name: true,
+        plan: true,
         whatsappProvider: true,
         evolutionInstance: true,
         evolutionStatus: true,
@@ -470,13 +477,15 @@ export async function sendMarketingRecipients(
     };
   }
 
-  const mktConnected = isMarketingWhatsAppConnected(tenant);
+  const mktLineAllowed = (await checkPlatformModule("marketingWhatsappLine", tenant.plan)).ok;
+  const mktEnabled = mktLineAllowed && config.enabled;
+  const mktConnected = mktLineAllowed && isMarketingWhatsAppConnected(tenant);
   const primaryConnected = isSalonWhatsAppConnected(tenant);
 
   let dispatchLine: WhatsAppLine = "primary";
-  if (config.enabled && mktConnected) {
+  if (mktEnabled && mktConnected) {
     dispatchLine = "marketing";
-  } else if (config.enabled && !mktConnected && !config.fallbackToPrimary) {
+  } else if (mktEnabled && !mktConnected && !config.fallbackToPrimary) {
     if (!allowMock) {
       return {
         error:
@@ -670,6 +679,7 @@ export async function processNextMarketingQueueItem(
       where: { id: tenantId },
       select: {
         name: true,
+        plan: true,
         whatsappProvider: true,
         evolutionInstance: true,
         evolutionStatus: true,
@@ -753,6 +763,17 @@ export async function processNextMarketingQueueItem(
     }
 
     const dispatchLine: WhatsAppLine = nextItem.dispatchLine === "marketing" ? "marketing" : "primary";
+    if (dispatchLine === "marketing") {
+      const mktMod = await checkPlatformModule("marketingWhatsappLine", tenant.plan);
+      if (!mktMod.ok) {
+        health.paused = true;
+        health.pausedAt = now.toISOString();
+        health.pauseReason = mktMod.error;
+        health.lockedUntil = null;
+        await saveHealth(tenantId, health, now);
+        return { processed: false, outcome: "paused", pauseReason: health.pauseReason };
+      }
+    }
     const lineConnected =
       dispatchLine === "marketing"
         ? isMarketingWhatsAppConnected(tenant)

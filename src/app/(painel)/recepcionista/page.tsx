@@ -4,15 +4,17 @@ import { readWhatsAppLive } from "@/lib/whatsapp-live";
 import { ensureReceptionist, loadReceptionistCatalog, loadReceptionistConfig } from "@/lib/receptionist-runtime";
 import { ReceptionistBoard } from "@/components/recepcionista/receptionist-board";
 import { loadTenantAiQuota } from "@/lib/plan-limits-server";
+import { loadEffectiveSalonModules } from "@/lib/platform-modules-server";
 
 export default async function RecepcionistaPage() {
   const { session, access, tenant } = await requireTenant();
   await ensureReceptionist(session.tenantId);
-  const [config, catalog, whatsapp, aiQuota] = await Promise.all([
+  const [config, catalog, whatsapp, aiQuota, modules] = await Promise.all([
     loadReceptionistConfig(session.tenantId),
     loadReceptionistCatalog(session.tenantId),
     readWhatsAppLive(session.tenantId),
     loadTenantAiQuota(session.tenantId, tenant.plan),
+    loadEffectiveSalonModules(tenant.plan),
   ]);
 
   const campaignIdSet = new Set(whatsapp.marketing.config.campaignServiceIds);
@@ -26,14 +28,18 @@ export default async function RecepcionistaPage() {
       catalog={catalog}
       salonName={tenant.name}
       whatsappConnected={whatsapp.connected}
-      marketingSummary={{
-        connected: whatsapp.marketing.connected,
-        number: whatsapp.marketing.number,
-        aiEnabled: whatsapp.marketing.config.aiEnabled,
-        aiScopeMode: whatsapp.marketing.config.aiScopeMode,
-        campaignServiceNames,
-        officialReady: Boolean(whatsapp.marketing.resolvedOfficialDigits),
-      }}
+      marketingSummary={
+        modules.marketingWhatsappLine
+          ? {
+              connected: whatsapp.marketing.connected,
+              number: whatsapp.marketing.number,
+              aiEnabled: whatsapp.marketing.config.aiEnabled,
+              aiScopeMode: whatsapp.marketing.config.aiScopeMode,
+              campaignServiceNames,
+              officialReady: Boolean(whatsapp.marketing.resolvedOfficialDigits),
+            }
+          : undefined
+      }
       aiQuota={aiQuota}
       canEdit={canAccess(access, "receptionist", "edit")}
     />

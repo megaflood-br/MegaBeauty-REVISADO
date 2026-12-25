@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
 import { canAccess } from "@/lib/permissions";
+import { checkPlatformModule } from "@/lib/platform-modules-server";
 import { logoutEvolutionInstance } from "@/lib/evolution";
 import { draftWhatsAppMessage } from "@/lib/openai";
 import { resolvePlatformIntegrations } from "@/lib/integrations";
@@ -285,8 +286,10 @@ export async function disconnectOfficialWhatsApp() {
 }
 
 export async function connectMarketingWhatsAppInstance() {
-  const { session, access } = await requireTenant();
+  const { session, tenant, access } = await requireTenant();
   if (!canAccess(access, "settings", "edit")) return { error: "Sem permissão para alterar conexões." };
+  const mod = await checkPlatformModule("marketingWhatsappLine", tenant.plan);
+  if (!mod.ok) return { error: mod.error };
   try {
     const result = await provisionMarketingWhatsAppInstance(session.tenantId);
     revalidateWhatsApp();
@@ -304,8 +307,10 @@ export async function connectMarketingWhatsAppInstance() {
 }
 
 export async function syncMarketingWhatsAppInstance() {
-  const { session, access } = await requireTenant();
+  const { session, tenant, access } = await requireTenant();
   if (!canAccess(access, "settings", "edit")) return { error: "Sem permissão para alterar conexões." };
+  const mod = await checkPlatformModule("marketingWhatsappLine", tenant.plan);
+  if (!mod.ok) return { error: mod.error };
   try {
     const result = await syncMarketingEvolutionWebhookAndState(session.tenantId);
     revalidateWhatsApp();
@@ -339,10 +344,12 @@ export async function disconnectMarketingWhatsAppInstance() {
 }
 
 export async function saveMarketingWhatsAppSettings(formData: FormData) {
-  const { session, access } = await requireTenant();
+  const { session, tenant, access } = await requireTenant();
   if (!canAccess(access, "settings", "edit") && !canAccess(access, "receptionist", "edit")) {
     return { error: "Sem permissão para configurar o WhatsApp de Marketing." };
   }
+  const mod = await checkPlatformModule("marketingWhatsappLine", tenant.plan);
+  if (!mod.ok) return { error: mod.error };
   let campaignServiceIds: string[] = [];
   const rawServiceIds = String(formData.get("campaignServiceIds") ?? "").trim();
   if (rawServiceIds) {

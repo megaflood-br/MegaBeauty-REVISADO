@@ -35,6 +35,7 @@ function revalidatePlans() {
   revalidatePath("/promocoes");
   revalidatePath("/fornecedores");
   revalidatePath("/marketing");
+  revalidatePath("/configuracoes");
   revalidatePath("/equipe");
   revalidatePath("/app");
 }

@@ -103,6 +103,36 @@ describe("módulos globais da plataforma", () => {
     expect(moduleKeyForPanelPath("/recepcionista")).toBe("virtualReceptionist");
     expect(moduleDisabledMessage("goals", "plan", "Essencial")).toContain("Essencial");
   });
+
+  it("permite ativar ou desativar WhatsApp de Marketing (Número B) por plano e globalmente", () => {
+    expect(PLATFORM_MODULES.some((m) => m.key === "marketingWhatsappLine")).toBe(true);
+    expect(PLAN_CONFIGURABLE_MODULES.some((m) => m.key === "marketingWhatsappLine")).toBe(true);
+
+    const planWithoutNumberB = parsePlanModules(
+      serializePlanModules({
+        ...defaultPlatformModules(),
+        marketingWhatsappLine: false,
+      }),
+    );
+    const effectivePlanOff = mergePlanWithGlobalModules(defaultPlatformModules(), planWithoutNumberB);
+    expect(effectivePlanOff.marketingWhatsappLine).toBe(false);
+    // Marketing remains active even when Número B is disabled on the plan
+    expect(effectivePlanOff.marketing).toBe(true);
+
+    const globalOff = parsePlatformModules(
+      serializePlatformModules(defaultPlatformModules(), {
+        marketingWhatsappLine: false,
+      }),
+    );
+    const effectiveGlobalOff = mergePlanWithGlobalModules(globalOff, defaultPlatformModules());
+    expect(effectiveGlobalOff.marketingWhatsappLine).toBe(false);
+
+    expect(moduleDisabledMessage("marketingWhatsappLine", "plan", "Essencial")).toContain(
+      "WhatsApp de Marketing (Número B)",
+    );
+    expect(moduleDisabledMessage("marketingWhatsappLine", "plan", "Essencial")).toContain("Essencial");
+    expect(moduleDisabledMessage("marketingWhatsappLine", "global")).toContain("administrador da plataforma");
+  });
 });
 
 describe("estúdio de marketing com IA e Instagram", () => {
