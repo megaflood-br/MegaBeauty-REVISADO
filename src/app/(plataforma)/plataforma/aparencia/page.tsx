@@ -47,6 +47,11 @@ export default async function PlataformaAparenciaPage() {
           logoUrl={brand.logoUrl}
           logoDarkUrl={brand.logoDarkUrl || ""}
           faviconUrl={brand.faviconUrl || ""}
+          appleIconUrl={seo.appleIconUrl || ""}
+          pwaIcon192Url={seo.pwaIcon192Url || ""}
+          pwaIcon512Url={seo.pwaIcon512Url || ""}
+          pwaIconMaskableUrl={seo.pwaIconMaskableUrl || ""}
+          pwaIconBgColor={seo.pwaIconBgColor || "#ffffff"}
           primary={brand.primary}
         />
       </section>

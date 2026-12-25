@@ -82,6 +82,10 @@ export async function loadPlatformManifestData() {
     primary: brand.primary || SYSTEM_PRIMARY,
     faviconUrl: brand.faviconUrl || null,
     appleIconUrl: seo.appleIconUrl || null,
+    pwaIcon192Url: seo.pwaIcon192Url || null,
+    pwaIcon512Url: seo.pwaIcon512Url || null,
+    pwaIconMaskableUrl: seo.pwaIconMaskableUrl || null,
+    pwaIconBgColor: seo.pwaIconBgColor || "#ffffff",
   };
 }
 

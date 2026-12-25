@@ -21,6 +21,10 @@ export type PlatformSeoConfig = {
   robotsIndex: boolean;
   ogImageUrl: string;
   appleIconUrl: string;
+  pwaIcon192Url: string;
+  pwaIcon512Url: string;
+  pwaIconMaskableUrl: string;
+  pwaIconBgColor: string;
   twitterHandle: string;
   twitterCard: "summary_large_image" | "summary";
   googleVerification: string;
@@ -49,6 +53,10 @@ export function defaultPlatformSeo(brandName?: string | null): PlatformSeoConfig
     robotsIndex: true,
     ogImageUrl: "",
     appleIconUrl: "",
+    pwaIcon192Url: "",
+    pwaIcon512Url: "",
+    pwaIconMaskableUrl: "",
+    pwaIconBgColor: "#ffffff",
     twitterHandle: "",
     twitterCard: "summary_large_image",
     googleVerification: "",
@@ -188,6 +196,12 @@ export function normalizePlatformSeo(
     robotsIndex: input.robotsIndex !== false,
     ogImageUrl: sanitizeAssetUrl(input.ogImageUrl),
     appleIconUrl: sanitizeAssetUrl(input.appleIconUrl),
+    pwaIcon192Url: sanitizeAssetUrl(input.pwaIcon192Url),
+    pwaIcon512Url: sanitizeAssetUrl(input.pwaIcon512Url),
+    pwaIconMaskableUrl: sanitizeAssetUrl(input.pwaIconMaskableUrl),
+    pwaIconBgColor: /^#[0-9a-f]{6}$/i.test(String(input.pwaIconBgColor ?? "").trim())
+      ? String(input.pwaIconBgColor).trim().toLowerCase()
+      : "#ffffff",
     twitterHandle: sanitizeTwitterHandle(input.twitterHandle),
     twitterCard: input.twitterCard === "summary" ? "summary" : "summary_large_image",
     googleVerification: sanitizeVerificationToken(input.googleVerification),

@@ -28,14 +28,16 @@ async function removeOwned(url?: string | null) {
   }
 }
 
+const MAX_UPLOAD_BASE64_LEN = 2_500_000;
+
 export async function saveTenantLogo(tenantId: string, raw: string | null, previous?: string | null) {
   if (!raw) {
     await removeOwned(previous);
     return null;
   }
   if (raw.startsWith("/uploads/") || raw.startsWith("/branding/")) return raw;
-  const match = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-  if (!match) return previous ?? null;
+  const match = raw.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!match || match[2].length > MAX_UPLOAD_BASE64_LEN) return previous ?? null;
   const dir = path.join(uploadRoot(), "logo", tenantId);
   await mkdir(dir, { recursive: true });
   const name = `${randomBytes(8).toString("hex")}.${extFromMime(match[1])}`;

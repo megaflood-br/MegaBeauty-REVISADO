@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Code2, Globe, Image as ImageIcon, Plus, Search, Share2, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { Button, Card, Field, Input, Select, Textarea } from "@/components/ui";
 import { savePlatformSeo } from "@/app/actions/platform-brand";
-import { readBrandLogo } from "@/lib/product-photo";
+import { generatePwaIconPack, readBrandLogo } from "@/lib/product-photo";
 import type {
   PlatformCustomMetaTag,
   PlatformEmbedScript,
@@ -32,6 +32,10 @@ export function PlatformSeoBoard({
   const [robotsIndex, setRobotsIndex] = useState(initial.robotsIndex);
   const [ogImageUrl, setOgImageUrl] = useState(initial.ogImageUrl);
   const [appleIconUrl, setAppleIconUrl] = useState(initial.appleIconUrl);
+  const [pwaIcon192Url, setPwaIcon192Url] = useState(initial.pwaIcon192Url);
+  const [pwaIcon512Url, setPwaIcon512Url] = useState(initial.pwaIcon512Url);
+  const [pwaIconMaskableUrl, setPwaIconMaskableUrl] = useState(initial.pwaIconMaskableUrl);
+  const [pwaIconBgColor] = useState(initial.pwaIconBgColor || "#ffffff");
   const [twitterHandle, setTwitterHandle] = useState(initial.twitterHandle);
   const [twitterCard, setTwitterCard] = useState<"summary_large_image" | "summary">(initial.twitterCard);
   const [googleVerification, setGoogleVerification] = useState(initial.googleVerification);
@@ -61,9 +65,16 @@ export function PlatformSeoBoard({
     if (!file) return;
     setError(null);
     try {
-      const dataUrl = await readBrandLogo(file);
-      if (target === "og") setOgImageUrl(dataUrl);
-      else setAppleIconUrl(dataUrl);
+      if (target === "og") {
+        const dataUrl = await readBrandLogo(file);
+        setOgImageUrl(dataUrl);
+      } else {
+        const pack = await generatePwaIconPack(file, pwaIconBgColor);
+        setAppleIconUrl(pack.appleIcon180);
+        setPwaIcon192Url(pack.icon192);
+        setPwaIcon512Url(pack.icon512);
+        setPwaIconMaskableUrl(pack.maskable512);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível carregar a imagem.");
     }
@@ -121,6 +132,10 @@ export function PlatformSeoBoard({
       form.set("robotsIndex", robotsIndex ? "1" : "0");
       form.set("ogImageUrl", ogImageUrl);
       form.set("appleIconUrl", appleIconUrl);
+      form.set("pwaIcon192Url", pwaIcon192Url);
+      form.set("pwaIcon512Url", pwaIcon512Url);
+      form.set("pwaIconMaskableUrl", pwaIconMaskableUrl);
+      form.set("pwaIconBgColor", pwaIconBgColor);
       form.set("twitterHandle", twitterHandle);
       form.set("twitterCard", twitterCard);
       form.set("googleVerification", googleVerification);
@@ -320,7 +335,16 @@ export function PlatformSeoBoard({
                     <Upload size={14} /> Enviar ícone App
                   </Button>
                   {appleIconUrl ? (
-                    <Button type="button" variant="ghost" onClick={() => setAppleIconUrl("")}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => {
+                        setAppleIconUrl("");
+                        setPwaIcon192Url("");
+                        setPwaIcon512Url("");
+                        setPwaIconMaskableUrl("");
+                      }}
+                    >
                       Usar padrão
                     </Button>
                   ) : null}

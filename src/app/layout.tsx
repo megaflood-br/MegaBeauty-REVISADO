@@ -6,6 +6,7 @@ import { BrandingProvider } from "@/components/branding-provider";
 import { brandCssVars, SYSTEM_BRAND_NAME, SYSTEM_FAVICON, SYSTEM_PRIMARY } from "@/lib/branding";
 import { loadPlatformSeo, loadSystemBrand } from "@/lib/load-system-brand";
 import { buildPlatformJsonLd, serializeSafeJsonLd } from "@/lib/platform-seo";
+import { iconMimeFromUrl, manifestVersionTag } from "@/lib/pwa-manifest";
 import "./globals.css";
 
 const dmSans = DM_Sans({
@@ -49,6 +50,19 @@ export async function generateMetadata(): Promise<Metadata> {
     ? [{ url: seo.ogImageUrl, width: 1200, height: 630, alt: title }]
     : undefined;
 
+  const browserIconUrl = brand.faviconUrl || seo.pwaIcon192Url || seo.appleIconUrl || SYSTEM_FAVICON;
+  const appleTouchUrl = seo.appleIconUrl || seo.pwaIcon192Url || brand.faviconUrl || "/icons/apple-touch-icon.png";
+  const manifestVer = manifestVersionTag({
+    name: appName,
+    primary: brand.primary,
+    faviconUrl: brand.faviconUrl,
+    appleIconUrl: seo.appleIconUrl,
+    pwaIcon192Url: seo.pwaIcon192Url,
+    pwaIcon512Url: seo.pwaIcon512Url,
+    pwaIconMaskableUrl: seo.pwaIconMaskableUrl,
+    pwaIconBgColor: seo.pwaIconBgColor,
+  });
+
   return {
     ...(metadataBase ? { metadataBase } : {}),
     title,
@@ -75,15 +89,16 @@ export async function generateMetadata(): Promise<Metadata> {
       ...(seo.ogImageUrl ? { images: [seo.ogImageUrl] } : {}),
     },
     applicationName: appName,
-    manifest: "/manifest.webmanifest",
+    manifest: `/manifest.webmanifest?v=${manifestVer}`,
     appleWebApp: {
       capable: true,
       title: appName,
       statusBarStyle: "black-translucent",
     },
     icons: {
-      icon: [{ url: brand.faviconUrl || SYSTEM_FAVICON, sizes: "192x192", type: "image/png" }],
-      apple: [{ url: seo.appleIconUrl || brand.faviconUrl || "/icons/apple-touch-icon.png", sizes: "180x180" }],
+      icon: [{ url: browserIconUrl, sizes: "192x192", type: iconMimeFromUrl(browserIconUrl) }],
+      shortcut: [browserIconUrl],
+      apple: [{ url: appleTouchUrl, sizes: "180x180", type: iconMimeFromUrl(appleTouchUrl) }],
     },
   };
 }

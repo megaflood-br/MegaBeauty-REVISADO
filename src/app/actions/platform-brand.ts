@@ -18,9 +18,54 @@ export async function savePlatformBrand(formData: FormData) {
   const logoDarkUrl =
     (await saveTenantLogo(`${tenant.id}-dark`, logoDarkRaw || SYSTEM_LOGO_DARK, tenant.logoDarkUrl)) || SYSTEM_LOGO_DARK;
   const faviconUrl = await saveTenantLogo(`${tenant.id}-favicon`, faviconRaw || null, tenant.faviconUrl);
+
+  let nextSeoJson: string | undefined;
+  if (formData.has("pwaIconManaged")) {
+    const { parsePlatformSeo, serializePlatformSeo } = await import("@/lib/platform-seo");
+    const current = parsePlatformSeo(tenant.seoSettingsJson, brandName);
+    const appleRaw = String(formData.get("appleIconUrl") ?? "").trim();
+    const pwa192Raw = String(formData.get("pwaIcon192Url") ?? "").trim();
+    const pwa512Raw = String(formData.get("pwaIcon512Url") ?? "").trim();
+    const maskableRaw = String(formData.get("pwaIconMaskableUrl") ?? "").trim();
+    const pwaIconBgColor = parseHexColor(String(formData.get("pwaIconBgColor") ?? ""), "#ffffff");
+
+    const appleIconUrl = appleRaw
+      ? (await saveTenantLogo(`${tenant.id}-apple-icon`, appleRaw, current.appleIconUrl || null)) ?? ""
+      : ((await saveTenantLogo(`${tenant.id}-apple-icon`, null, current.appleIconUrl || null)), "");
+    const pwaIcon192Url = pwa192Raw
+      ? (await saveTenantLogo(`${tenant.id}-pwa-192`, pwa192Raw, current.pwaIcon192Url || null)) ?? ""
+      : ((await saveTenantLogo(`${tenant.id}-pwa-192`, null, current.pwaIcon192Url || null)), "");
+    const pwaIcon512Url = pwa512Raw
+      ? (await saveTenantLogo(`${tenant.id}-pwa-512`, pwa512Raw, current.pwaIcon512Url || null)) ?? ""
+      : ((await saveTenantLogo(`${tenant.id}-pwa-512`, null, current.pwaIcon512Url || null)), "");
+    const pwaIconMaskableUrl = maskableRaw
+      ? (await saveTenantLogo(`${tenant.id}-pwa-maskable`, maskableRaw, current.pwaIconMaskableUrl || null)) ?? ""
+      : ((await saveTenantLogo(`${tenant.id}-pwa-maskable`, null, current.pwaIconMaskableUrl || null)), "");
+
+    nextSeoJson = serializePlatformSeo(
+      {
+        ...current,
+        appleIconUrl,
+        pwaIcon192Url,
+        pwaIcon512Url,
+        pwaIconMaskableUrl,
+        pwaIconBgColor,
+      },
+      brandName,
+    );
+  }
+
   await prisma.tenant.update({
     where: { id: tenant.id },
-    data: { name: brandName, tradeName: brandName, accentColor: primary, logoUrl, logoDarkUrl, faviconUrl },
+    data: {
+      name: brandName,
+      tradeName: brandName,
+      accentColor: primary,
+      logoUrl,
+      logoDarkUrl,
+      faviconUrl,
+      ...(nextSeoJson !== undefined ? { seoSettingsJson: nextSeoJson } : {}),
+    },
   });
   revalidatePath("/", "layout");
   revalidatePath("/");
@@ -29,6 +74,8 @@ export async function savePlatformBrand(formData: FormData) {
   revalidatePath("/login");
   revalidatePath("/cadastro");
   revalidatePath("/apresentacao");
+  revalidatePath("/app");
+  revalidatePath("/manifest.webmanifest");
   return { ok: true as const };
 }
 
@@ -143,13 +190,29 @@ export async function savePlatformSeo(formData: FormData) {
 
   const ogRaw = String(formData.get("ogImageUrl") ?? "").trim();
   const appleIconRaw = String(formData.get("appleIconUrl") ?? "").trim();
+  const hasPack = formData.has("pwaIcon192Url") || formData.has("pwaIcon512Url") || formData.has("pwaIconMaskableUrl");
+  const pwa192Raw = hasPack ? String(formData.get("pwaIcon192Url") ?? "").trim() : appleIconRaw ? current.pwaIcon192Url : "";
+  const pwa512Raw = hasPack ? String(formData.get("pwaIcon512Url") ?? "").trim() : appleIconRaw ? current.pwaIcon512Url : "";
+  const maskableRaw = hasPack ? String(formData.get("pwaIconMaskableUrl") ?? "").trim() : appleIconRaw ? current.pwaIconMaskableUrl : "";
+  const pwaIconBgColor = formData.has("pwaIconBgColor")
+    ? parseHexColor(String(formData.get("pwaIconBgColor") ?? ""), current.pwaIconBgColor || "#ffffff")
+    : current.pwaIconBgColor || "#ffffff";
 
   const ogImageUrl = ogRaw
     ? (await saveTenantLogo(`${tenant.id}-og`, ogRaw, current.ogImageUrl || null)) ?? ""
-    : "";
+    : ((await saveTenantLogo(`${tenant.id}-og`, null, current.ogImageUrl || null)), "");
   const appleIconUrl = appleIconRaw
     ? (await saveTenantLogo(`${tenant.id}-apple-icon`, appleIconRaw, current.appleIconUrl || null)) ?? ""
-    : "";
+    : ((await saveTenantLogo(`${tenant.id}-apple-icon`, null, current.appleIconUrl || null)), "");
+  const pwaIcon192Url = pwa192Raw
+    ? (await saveTenantLogo(`${tenant.id}-pwa-192`, pwa192Raw, current.pwaIcon192Url || null)) ?? ""
+    : ((await saveTenantLogo(`${tenant.id}-pwa-192`, null, current.pwaIcon192Url || null)), "");
+  const pwaIcon512Url = pwa512Raw
+    ? (await saveTenantLogo(`${tenant.id}-pwa-512`, pwa512Raw, current.pwaIcon512Url || null)) ?? ""
+    : ((await saveTenantLogo(`${tenant.id}-pwa-512`, null, current.pwaIcon512Url || null)), "");
+  const pwaIconMaskableUrl = maskableRaw
+    ? (await saveTenantLogo(`${tenant.id}-pwa-maskable`, maskableRaw, current.pwaIconMaskableUrl || null)) ?? ""
+    : ((await saveTenantLogo(`${tenant.id}-pwa-maskable`, null, current.pwaIconMaskableUrl || null)), "");
 
   const seoSettingsJson = serializePlatformSeo(
     {
@@ -161,6 +224,10 @@ export async function savePlatformSeo(formData: FormData) {
       robotsIndex: String(formData.get("robotsIndex") ?? "1") === "1",
       ogImageUrl,
       appleIconUrl,
+      pwaIcon192Url,
+      pwaIcon512Url,
+      pwaIconMaskableUrl,
+      pwaIconBgColor,
       twitterHandle,
       twitterCard: String(formData.get("twitterCard") ?? "") === "summary" ? "summary" : "summary_large_image",
       googleVerification,
@@ -188,6 +255,7 @@ export async function savePlatformSeo(formData: FormData) {
   revalidatePath("/login");
   revalidatePath("/cadastro");
   revalidatePath("/apresentacao");
+  revalidatePath("/app");
   revalidatePath("/manifest.webmanifest");
   return { ok: true as const };
 }
