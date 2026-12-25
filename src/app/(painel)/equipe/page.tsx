@@ -10,12 +10,13 @@ import {
 } from "@/lib/commissions";
 
 import { canAccess } from "@/lib/permissions";
+import { loadTenantTeamQuota } from "@/lib/plan-limits-server";
 
 export default async function EquipePage() {
-  const { session, access } = await requireTenant();
+  const { session, tenant, access } = await requireTenant();
   await ensureProfessionalCommissionRuleTable();
 
-  const [professionals, services, products, allCommissionRules] = await Promise.all([
+  const [professionals, services, products, allCommissionRules, teamQuota] = await Promise.all([
     prisma.professional.findMany({
       where: { tenantId: session.tenantId },
       include: {
@@ -40,6 +41,7 @@ export default async function EquipePage() {
         orderBy: { createdAt: "asc" },
       })
       .catch((): Awaited<ReturnType<typeof prisma.professionalCommissionRule.findMany>> => []),
+    loadTenantTeamQuota(session.tenantId, tenant.plan),
   ]);
 
   const rulesByProfessionalId = new Map<string, (typeof allCommissionRules)[number][]>();
@@ -52,6 +54,7 @@ export default async function EquipePage() {
   return (
     <TeamBoard
       canEdit={canAccess(access, "team", "edit")}
+      teamQuota={teamQuota}
       services={services}
       products={products}
       professionals={professionals.map((p) => ({

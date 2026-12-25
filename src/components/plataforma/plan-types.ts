@@ -9,6 +9,8 @@ export type PlatformPlanRow = {
   priceCents: number;
   interval: PlanInterval;
   trialDays: number;
+  maxProfessionals: number | null;
+  monthlyAiMessagesLimit: number | null;
   features: string[];
   modules: PlatformModulesConfig;
   active: boolean;

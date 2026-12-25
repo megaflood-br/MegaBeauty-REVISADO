@@ -18,6 +18,7 @@ import { resolvePlatformIntegrations } from "@/lib/integrations";
 import { formatBRL } from "@/lib/money";
 import { applyCatalogPrice } from "@/lib/promotions";
 import { loadPromoRules } from "@/lib/promo-load";
+import { loadTenantAiQuota } from "@/lib/plan-limits-server";
 import { sendSalonWhatsApp } from "@/lib/whatsapp-send";
 import { isConfirmReply, isConversationBotPaused, looksLikeReminderPrompt, spin } from "@/lib/whatsapp-copy";
 import {
@@ -1474,6 +1475,7 @@ export async function maybeReplyAsReceptionist(input: {
     prisma.tenant.findUnique({
       where: { id: input.tenantId },
       select: {
+        plan: true,
         whatsappProvider: true,
         evolutionNumber: true,
         metaNumber: true,
@@ -1507,6 +1509,13 @@ export async function maybeReplyAsReceptionist(input: {
         data: { lastMessageAt: new Date() },
       });
       return { skipped: null, handover: false, source: "local" as const };
+    }
+  }
+
+  if (tenant?.plan) {
+    const aiQuota = await loadTenantAiQuota(input.tenantId, tenant.plan);
+    if (!aiQuota.allowed) {
+      return { skipped: "ai-quota-exceeded" as const };
     }
   }
 

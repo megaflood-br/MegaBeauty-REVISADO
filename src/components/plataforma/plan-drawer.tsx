@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Power, SlidersHorizontal, X } from "lucide-react";
+import { Bot, Power, SlidersHorizontal, Users, X } from "lucide-react";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui";
 import { savePlatformPlan } from "@/app/actions/plans";
 import { formatBRL } from "@/lib/money";
@@ -118,6 +118,61 @@ export function PlanDrawer({
             <Field label="Dias de trial">
               <Input name="trialDays" type="number" min={0} defaultValue={plan?.trialDays ?? 14} />
             </Field>
+
+            <section className="space-y-3 rounded-2xl border border-line bg-slate-50/70 p-4">
+              <div>
+                <div className="text-sm font-semibold text-ink">Limites e franquia do plano</div>
+                <p className="text-xs text-ink-soft">
+                  Deixe em branco para manter ilimitado. Os limites passam a valer imediatamente para todas as contas neste plano.
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Limite de profissionais ativos">
+                  <div className="relative">
+                    <Users
+                      size={15}
+                      className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-soft"
+                    />
+                    <Input
+                      name="maxProfessionals"
+                      type="number"
+                      min={1}
+                      max={500}
+                      step={1}
+                      className="pl-9 font-mono tabular-nums"
+                      defaultValue={plan?.maxProfessionals ?? ""}
+                      placeholder="Ilimitado"
+                    />
+                  </div>
+                  <p className="mt-1 text-[11px] text-ink-soft">
+                    Ex.: 3, 5 ou 10. Conta apenas profissionais ativos na equipe.
+                  </p>
+                </Field>
+
+                <Field label="Franquia mensal de mensagens IA">
+                  <div className="relative">
+                    <Bot
+                      size={15}
+                      className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-soft"
+                    />
+                    <Input
+                      name="monthlyAiMessagesLimit"
+                      type="number"
+                      min={0}
+                      max={100000}
+                      step={1}
+                      className="pl-9 font-mono tabular-nums"
+                      defaultValue={plan?.monthlyAiMessagesLimit ?? ""}
+                      placeholder="Ilimitado"
+                    />
+                  </div>
+                  <p className="mt-1 text-[11px] text-ink-soft">
+                    Ex.: 150 ou 500 por mês. Use 0 para bloquear a IA neste plano.
+                  </p>
+                </Field>
+              </div>
+            </section>
+
             <Field label="Itens inclusos (exibidos na vitrine, um por linha)">
               <Textarea
                 name="features"

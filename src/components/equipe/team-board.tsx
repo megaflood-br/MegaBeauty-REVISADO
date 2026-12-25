@@ -20,6 +20,7 @@ import {
 } from "@/lib/team-order";
 import { cn, formatPhoneBR, initials } from "@/lib/utils";
 import { formatWorkDaysSummary } from "@/lib/work-days";
+import type { TenantTeamQuota } from "@/lib/plan-limits";
 import type {
   ProfessionalFormValue,
   TeamCatalogProduct,
@@ -51,11 +52,13 @@ export function TeamBoard({
   services,
   products,
   canEdit = true,
+  teamQuota,
 }: {
   professionals: ProfessionalFormValue[];
   services: TeamCatalogService[];
   products: TeamCatalogProduct[];
   canEdit?: boolean;
+  teamQuota?: TenantTeamQuota;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<"ativos" | "inativos">("ativos");
@@ -150,6 +153,37 @@ export function TeamBoard({
           </Button>
         ) : null}
       </div>
+
+      {teamQuota && teamQuota.maxProfessionals !== null ? (
+        <div
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs",
+            teamQuota.reached
+              ? "border-amber-200 bg-amber-50/70 text-amber-950"
+              : "border-line bg-white text-ink-soft",
+          )}
+        >
+          <div>
+            <span className="font-medium text-ink">
+              Plano {teamQuota.planName}:
+            </span>{" "}
+            <span className="font-mono font-semibold text-ink tabular-nums">
+              {activeList.length}/{teamQuota.maxProfessionals}
+            </span>{" "}
+            profissionais ativos.
+            {teamQuota.reached
+              ? " Limite atingido — desative um profissional ou solicite upgrade para adicionar mais."
+              : null}
+          </div>
+          {!teamQuota.reached && teamQuota.remaining !== null ? (
+            <span className="font-mono tabular-nums">
+              {teamQuota.remaining === 1
+                ? "1 vaga disponível"
+                : `${teamQuota.remaining} vagas disponíveis`}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line">
         <div className="flex gap-1">

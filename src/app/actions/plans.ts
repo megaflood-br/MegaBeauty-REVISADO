@@ -11,6 +11,11 @@ import {
   serializePlanModules,
   type PlatformModuleKey,
 } from "@/lib/platform-modules";
+import {
+  MAX_AI_MESSAGES_CAP,
+  MAX_PROFESSIONALS_CAP,
+  parseOptionalPlanLimit,
+} from "@/lib/plan-limits";
 
 function revalidatePlans() {
   revalidatePath("/plataforma");
@@ -30,6 +35,7 @@ function revalidatePlans() {
   revalidatePath("/promocoes");
   revalidatePath("/fornecedores");
   revalidatePath("/marketing");
+  revalidatePath("/equipe");
   revalidatePath("/app");
 }
 
@@ -71,6 +77,22 @@ export async function savePlatformPlan(formData: FormData) {
   const interval = String(formData.get("interval") ?? "monthly");
   const priceCents = Math.max(0, parseBRLToCents(String(formData.get("price") ?? "0")));
   const trialDays = Math.max(0, toInt(formData.get("trialDays"), 14));
+  const maxProfParsed = parseOptionalPlanLimit(formData.get("maxProfessionals"), {
+    allowZero: false,
+    max: MAX_PROFESSIONALS_CAP,
+  });
+  if (maxProfParsed.error) {
+    return { error: `Limite de profissionais: ${maxProfParsed.error}` };
+  }
+  const aiLimitParsed = parseOptionalPlanLimit(formData.get("monthlyAiMessagesLimit"), {
+    allowZero: true,
+    max: MAX_AI_MESSAGES_CAP,
+  });
+  if (aiLimitParsed.error) {
+    return { error: `Franquia mensal de IA: ${aiLimitParsed.error}` };
+  }
+  const maxProfessionals = maxProfParsed.value;
+  const monthlyAiMessagesLimit = aiLimitParsed.value;
   const features = featuresFromText(String(formData.get("features") ?? ""));
   const modulesJson = parseModulesFromFormData(formData);
   const active = formData.getAll("active").map(String).at(-1) !== "0";
@@ -107,6 +129,8 @@ export async function savePlatformPlan(formData: FormData) {
         priceCents,
         interval,
         trialDays,
+        maxProfessionals,
+        monthlyAiMessagesLimit,
         features,
         ...(modulesJson !== null ? { modulesJson } : {}),
         active,
@@ -124,6 +148,8 @@ export async function savePlatformPlan(formData: FormData) {
         priceCents,
         interval,
         trialDays,
+        maxProfessionals,
+        monthlyAiMessagesLimit,
         features,
         modulesJson: modulesJson ?? "{}",
         active,

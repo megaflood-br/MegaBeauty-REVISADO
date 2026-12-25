@@ -137,6 +137,8 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
       comandaItemFields?.some((field) => field.name === "clientPackageItemId") &&
       userFields?.some((field) => field.name === "onboardingTourStatus") &&
       platformPlanFields?.some((field) => field.name === "modulesJson") &&
+      platformPlanFields?.some((field) => field.name === "maxProfessionals") &&
+      platformPlanFields?.some((field) => field.name === "monthlyAiMessagesLimit") &&
       tenantFields?.some((field) => field.name === "whatsappProvider") &&
       tenantFields?.some((field) => field.name === "metaPhoneNumberId") &&
       tenantFields?.some((field) => field.name === "evolutionQr") &&
@@ -267,14 +269,26 @@ export async function ensurePlatformPlanModulesColumn(): Promise<void> {
       const cols = await unscopedPrisma.$queryRawUnsafe<{ name: string }[]>(
         `PRAGMA table_info("PlatformPlan")`,
       );
-      if (cols.length > 0 && !cols.some((c) => c.name === "modulesJson")) {
-        await unscopedPrisma.$executeRawUnsafe(
-          `ALTER TABLE "PlatformPlan" ADD COLUMN "modulesJson" TEXT NOT NULL DEFAULT '{}'`,
-        );
+      if (cols.length > 0) {
+        if (!cols.some((c) => c.name === "modulesJson")) {
+          await unscopedPrisma.$executeRawUnsafe(
+            `ALTER TABLE "PlatformPlan" ADD COLUMN "modulesJson" TEXT NOT NULL DEFAULT '{}'`,
+          );
+        }
+        if (!cols.some((c) => c.name === "maxProfessionals")) {
+          await unscopedPrisma.$executeRawUnsafe(
+            `ALTER TABLE "PlatformPlan" ADD COLUMN "maxProfessionals" INTEGER`,
+          );
+        }
+        if (!cols.some((c) => c.name === "monthlyAiMessagesLimit")) {
+          await unscopedPrisma.$executeRawUnsafe(
+            `ALTER TABLE "PlatformPlan" ADD COLUMN "monthlyAiMessagesLimit" INTEGER`,
+          );
+        }
       }
     })().catch((err) => {
       globalForPrisma.planModulesColumnReady = undefined;
-      console.error("[db] Failed to ensure PlatformPlan.modulesJson column:", err);
+      console.error("[db] Failed to ensure PlatformPlan columns:", err);
     });
   }
   await globalForPrisma.planModulesColumnReady;

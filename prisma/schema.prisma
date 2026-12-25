@@ -1234,9 +1234,11 @@ model PlatformPlan {
   description String?
   priceCents  Int      @default(0)
   interval    String   @default("monthly")
-  trialDays   Int      @default(14)
-  features    String   @default("[]")
-  modulesJson String   @default("{}")
+  trialDays              Int      @default(14)
+  maxProfessionals       Int?
+  monthlyAiMessagesLimit Int?
+  features               String   @default("[]")
+  modulesJson            String   @default("{}")
   active      Boolean  @default(true)
   highlighted Boolean  @default(false)
   isDefault   Boolean  @default(false)

@@ -8,6 +8,7 @@ import { PlanDrawer } from "@/components/plataforma/plan-drawer";
 import { deletePlatformPlan, setPlatformPlanActive } from "@/app/actions/plans";
 import { useConfirm } from "@/components/confirm-dialog";
 import { formatPlanPrice } from "@/lib/plan-format";
+import { formatAiMessagesLimit, formatProfessionalsLimitShort } from "@/lib/plan-limits";
 import { countEnabledPlanModules, type PlatformModulesConfig } from "@/lib/platform-modules";
 import { cn } from "@/lib/utils";
 import type { PlatformPlanRow } from "@/components/plataforma/plan-types";
@@ -81,11 +82,12 @@ export function PlanBoard({
         {!visible.length ? (
           <p className="px-4 py-12 text-center text-sm text-ink-soft">Nenhum plano cadastrado neste filtro.</p>
         ) : (
-          <table className="w-full min-w-[700px] text-sm">
+          <table className="w-full min-w-[780px] text-sm">
             <thead className="bg-slate-50 text-left text-ink-soft">
               <tr>
                 <th className="px-4 py-2.5 font-medium">Plano</th>
                 <th className="font-medium">Preço</th>
+                <th className="font-medium">Limites</th>
                 <th className="font-medium">Módulos</th>
                 <th className="font-medium">Trial</th>
                 <th className="font-medium">Contas</th>
@@ -110,7 +112,15 @@ export function PlanBoard({
                         <div className="mt-1 text-[11px] text-ink-soft">{plan.features.slice(0, 3).join(" · ")}</div>
                       ) : null}
                     </td>
-                    <td>{formatPlanPrice(plan.priceCents, plan.interval)}</td>
+                    <td className="font-mono tabular-nums">{formatPlanPrice(plan.priceCents, plan.interval)}</td>
+                    <td className="py-3 pr-3">
+                      <div className="text-xs font-medium text-ink tabular-nums">
+                        {formatProfessionalsLimitShort(plan.maxProfessionals)}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-ink-soft tabular-nums">
+                        IA: {formatAiMessagesLimit(plan.monthlyAiMessagesLimit)}
+                      </div>
+                    </td>
                     <td>
                       <button
                         type="button"

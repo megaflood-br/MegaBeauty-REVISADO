@@ -10,6 +10,8 @@ import { digitsOnly } from "@/lib/utils";
 import { zonedDateTime } from "@/lib/dates";
 import { DEFAULT_WORK_DAYS, parseStrictWorkDays, serializeWorkDays } from "@/lib/work-days";
 import { resolveTenantProfessionalOrder } from "@/lib/team-order";
+import { evaluateProfessionalLimit } from "@/lib/plan-limits";
+import { loadTenantTeamQuota } from "@/lib/plan-limits-server";
 import {
   clampCommissionValueCents,
   defaultProfessionalCommissionSettings,
@@ -59,7 +61,7 @@ function flag(formData: FormData, key: string, fallback = true) {
 }
 
 export async function upsertProfessional(formData: FormData) {
-  const { session, access } = await requireTenant();
+  const { session, tenant, access } = await requireTenant();
   if (!canAccess(access, "team", "edit")) return { error: "Sem permissão." };
 
   const id = String(formData.get("id") ?? "");
@@ -150,8 +152,32 @@ export async function upsertProfessional(formData: FormData) {
     if (id) {
       const existing = await prisma.professional.findFirst({ where: { id, tenantId: session.tenantId } });
       if (!existing) return { error: "Profissional não encontrado." };
+      if (!existing.active && active) {
+        const quota = await loadTenantTeamQuota(session.tenantId, tenant.plan);
+        const check = evaluateProfessionalLimit({
+          activeCount: quota.activeCount,
+          maxProfessionals: quota.maxProfessionals,
+          planName: quota.planName,
+          willAddActive: true,
+        });
+        if (!check.allowed && check.message) {
+          return { error: check.message };
+        }
+      }
       await prisma.professional.update({ where: { id }, data });
     } else {
+      if (active) {
+        const quota = await loadTenantTeamQuota(session.tenantId, tenant.plan);
+        const check = evaluateProfessionalLimit({
+          activeCount: quota.activeCount,
+          maxProfessionals: quota.maxProfessionals,
+          planName: quota.planName,
+          willAddActive: true,
+        });
+        if (!check.allowed && check.message) {
+          return { error: check.message };
+        }
+      }
       const last = await prisma.professional.aggregate({
         where: { tenantId: session.tenantId },
         _max: { sortOrder: true },

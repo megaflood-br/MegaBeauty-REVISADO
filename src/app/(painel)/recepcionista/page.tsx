@@ -3,14 +3,16 @@ import { canAccess } from "@/lib/permissions";
 import { readWhatsAppLive } from "@/lib/whatsapp-live";
 import { ensureReceptionist, loadReceptionistCatalog, loadReceptionistConfig } from "@/lib/receptionist-runtime";
 import { ReceptionistBoard } from "@/components/recepcionista/receptionist-board";
+import { loadTenantAiQuota } from "@/lib/plan-limits-server";
 
 export default async function RecepcionistaPage() {
   const { session, access, tenant } = await requireTenant();
   await ensureReceptionist(session.tenantId);
-  const [config, catalog, whatsapp] = await Promise.all([
+  const [config, catalog, whatsapp, aiQuota] = await Promise.all([
     loadReceptionistConfig(session.tenantId),
     loadReceptionistCatalog(session.tenantId),
     readWhatsAppLive(session.tenantId),
+    loadTenantAiQuota(session.tenantId, tenant.plan),
   ]);
 
   const campaignIdSet = new Set(whatsapp.marketing.config.campaignServiceIds);
@@ -32,6 +34,7 @@ export default async function RecepcionistaPage() {
         campaignServiceNames,
         officialReady: Boolean(whatsapp.marketing.resolvedOfficialDigits),
       }}
+      aiQuota={aiQuota}
       canEdit={canAccess(access, "receptionist", "edit")}
     />
   );

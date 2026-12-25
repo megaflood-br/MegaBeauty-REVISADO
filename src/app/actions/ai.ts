@@ -19,6 +19,7 @@ import {
   type AssistantSnapshot,
 } from "@/lib/assistant";
 import { STATUS_LABEL, type AppointmentStatus } from "@/lib/constants";
+import { loadTenantAiQuota } from "@/lib/plan-limits-server";
 import { isWorkingOnDate } from "@/lib/work-days";
 
 function statusLabel(status: string) {
@@ -48,6 +49,16 @@ export async function askAssistant(question: string) {
 
   if (fact) {
     return { source: "local" as const, answer: fact };
+  }
+
+  const aiQuota = await loadTenantAiQuota(session.tenantId, tenant.plan);
+  if (!aiQuota.allowed) {
+    return {
+      source: "local" as const,
+      answer:
+        aiQuota.message ??
+        "A franquia mensal de IA do seu plano foi atingida. Consultas diretas de agenda, faturamento e estoque continuam funcionando normalmente.",
+    };
   }
 
   const [integrations, brandName] = await Promise.all([

@@ -31,6 +31,7 @@ import {
   type ReceptionistPersonality,
   type ReceptionistStyle,
 } from "@/lib/receptionist";
+import type { TenantAiQuota } from "@/lib/plan-limits";
 import { cn } from "@/lib/utils";
 
 type ChatItem = { role: "user" | "assistant"; text: string };
@@ -69,6 +70,7 @@ export function ReceptionistBoard({
   salonName,
   whatsappConnected,
   marketingSummary,
+  aiQuota,
   canEdit,
 }: {
   config: ReceptionistConfig;
@@ -76,6 +78,7 @@ export function ReceptionistBoard({
   salonName: string;
   whatsappConnected: boolean;
   marketingSummary?: MarketingReceptionistSummary;
+  aiQuota?: TenantAiQuota;
   canEdit: boolean;
 }) {
   const router = useRouter();
@@ -225,6 +228,53 @@ export function ReceptionistBoard({
           </span>
         </div>
       </div>
+
+      {aiQuota && aiQuota.limit !== null ? (
+        <div
+          className={cn(
+            "rounded-2xl border px-4 py-3.5",
+            aiQuota.exhausted
+              ? "border-rose-200 bg-rose-50/70"
+              : aiQuota.nearLimit
+                ? "border-amber-200 bg-amber-50/70"
+                : "border-line bg-white",
+          )}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="font-medium text-ink">
+              Franquia mensal de IA · Plano {aiQuota.planName}{" "}
+              <span className="font-normal text-ink-soft">({aiQuota.monthLabel})</span>
+            </div>
+            <div className="font-mono font-semibold text-ink tabular-nums">
+              {aiQuota.limit === 0
+                ? "IA não incluída no plano"
+                : `${aiQuota.used.toLocaleString("pt-BR")} / ${aiQuota.limit.toLocaleString("pt-BR")} mensagens`}
+            </div>
+          </div>
+          {aiQuota.limit > 0 ? (
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-sand">
+              <div
+                className={cn(
+                  "h-full rounded-full transition-all duration-200",
+                  aiQuota.exhausted
+                    ? "bg-rose-600"
+                    : aiQuota.nearLimit
+                      ? "bg-amber-500"
+                      : "bg-emerald-600",
+                )}
+                style={{ width: `${aiQuota.percent ?? 0}%` }}
+              />
+            </div>
+          ) : null}
+          {aiQuota.message ? (
+            <p className="mt-2 text-xs text-ink-soft">{aiQuota.message}</p>
+          ) : aiQuota.remaining !== null ? (
+            <p className="mt-1.5 text-[11px] text-ink-soft tabular-nums">
+              Restam {aiQuota.remaining.toLocaleString("pt-BR")} mensagens automáticas neste mês. Renova todo dia 1º.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,26rem)]">
         <Card className="space-y-5">

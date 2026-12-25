@@ -27,6 +27,8 @@ export default async function PlataformaPlanosPage() {
     priceCents: plan.priceCents,
     interval: plan.interval as PlanInterval,
     trialDays: plan.trialDays,
+    maxProfessionals: plan.maxProfessionals ?? null,
+    monthlyAiMessagesLimit: plan.monthlyAiMessagesLimit ?? null,
     features: parsePlanFeatures(plan.features),
     modules: parsePlanModules(plan.modulesJson),
     active: plan.active,
