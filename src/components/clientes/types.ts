@@ -15,6 +15,7 @@ export type ClientFormValue = {
   rg: string | null;
   imageUrl: string | null;
   referredById: string | null;
+  referredByName?: string | null;
   zip: string | null;
   address: string | null;
   addressNumber: string | null;

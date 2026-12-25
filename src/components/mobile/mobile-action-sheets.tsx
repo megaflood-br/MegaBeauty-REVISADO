@@ -10,10 +10,16 @@ import { MobileBottomSheet } from "@/components/mobile/mobile-sheet";
 
 export type MobileSheetType = "quick" | "appointment" | "comanda" | "client" | null;
 
+export interface MobileAppointmentPrefill {
+  time?: string;
+  professionalId?: string;
+}
+
 export function MobileActionSheets({
   activeSheet,
   data,
   selectedDate,
+  appointmentPrefill,
   onClose,
   onOpenSheet,
   onRefresh,
@@ -23,6 +29,7 @@ export function MobileActionSheets({
   activeSheet: MobileSheetType;
   data: MobileBootstrapPayload;
   selectedDate: string;
+  appointmentPrefill?: MobileAppointmentPrefill | null;
   onClose: () => void;
   onOpenSheet: (sheet: MobileSheetType) => void;
   onRefresh: () => Promise<void>;
@@ -91,9 +98,11 @@ export function MobileActionSheets({
 
       {activeSheet === "appointment" ? (
         <NewAppointmentSheet
-          key={`appt-${selectedDate}-${data.clients.length}`}
+          key={`appt-${selectedDate}-${appointmentPrefill?.time ?? ""}-${appointmentPrefill?.professionalId ?? ""}-${data.clients.length}`}
           data={data}
           defaultDate={selectedDate}
+          defaultTime={appointmentPrefill?.time}
+          defaultProfessionalId={appointmentPrefill?.professionalId}
           onClose={onClose}
           onRefresh={onRefresh}
           onToast={onToast}
@@ -126,12 +135,16 @@ export function MobileActionSheets({
 function NewAppointmentSheet({
   data,
   defaultDate,
+  defaultTime,
+  defaultProfessionalId,
   onClose,
   onRefresh,
   onToast,
 }: {
   data: MobileBootstrapPayload;
   defaultDate: string;
+  defaultTime?: string;
+  defaultProfessionalId?: string;
   onClose: () => void;
   onRefresh: () => Promise<void>;
   onToast: (message: string) => void;
@@ -142,9 +155,11 @@ function NewAppointmentSheet({
       ? data.professionals.filter((p) => p.id === data.user.professionalId)
       : [];
   const initialProfessionalId =
-    data.user.professionalId && selectableProfessionals.some((p) => p.id === data.user.professionalId)
-      ? data.user.professionalId
-      : selectableProfessionals[0]?.id || "";
+    defaultProfessionalId && selectableProfessionals.some((p) => p.id === defaultProfessionalId)
+      ? defaultProfessionalId
+      : data.user.professionalId && selectableProfessionals.some((p) => p.id === data.user.professionalId)
+        ? data.user.professionalId
+        : selectableProfessionals[0]?.id || "";
   const [clientId, setClientId] = useState(data.clients[0]?.id ?? "");
   const [professionalId, setProfessionalId] = useState(initialProfessionalId);
   const [serviceId, setServiceId] = useState(() => {
@@ -152,7 +167,9 @@ function NewAppointmentSheet({
     return filterServicesForProfessional(data.services, initialProf)[0]?.id ?? "";
   });
   const [date, setDate] = useState(defaultDate);
-  const [time, setTime] = useState("10:00");
+  const [time, setTime] = useState(
+    defaultTime && /^\d{2}:\d{2}$/.test(defaultTime) ? defaultTime : "10:00",
+  );
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 

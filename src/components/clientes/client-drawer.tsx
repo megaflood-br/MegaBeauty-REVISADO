@@ -35,6 +35,7 @@ export function ClientDrawer({
   tags,
   hidePhones = false,
   onClose,
+  onSaved,
 }: {
   open: boolean;
   client: ClientFormValue | null;
@@ -42,6 +43,7 @@ export function ClientDrawer({
   tags: string[];
   hidePhones?: boolean;
   onClose: () => void;
+  onSaved?: () => void;
 }) {
   const router = useRouter();
   const confirm = useConfirm();
@@ -73,6 +75,7 @@ export function ClientDrawer({
         return;
       }
       onClose();
+      onSaved?.();
       router.refresh();
     } finally {
       setPending(false);
@@ -94,6 +97,7 @@ export function ClientDrawer({
         return;
       }
       onClose();
+      onSaved?.();
       router.refresh();
     } finally {
       setPending(false);

@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import {
   CalendarPlus,
+  CalendarRange,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  List,
   PlayCircle,
   Receipt,
   Scissors,
@@ -21,6 +23,33 @@ import { STATUS_LABEL, type AppointmentStatus } from "@/lib/constants";
 import { updateAppointmentStatus } from "@/app/actions/appointments";
 import { createComandaFromAppointment } from "@/app/actions/comandas";
 import { MobileBottomSheet } from "@/components/mobile/mobile-sheet";
+import { MobileAgendaTimeline } from "@/components/mobile/mobile-agenda-timeline";
+import type { MobileAppointmentPrefill } from "@/components/mobile/mobile-action-sheets";
+
+type AgendaViewMode = "list" | "timeline";
+const AGENDA_VIEW_STORAGE_KEY = "mobile_agenda_view_mode_v1";
+const AGENDA_VIEW_CHANGE_EVENT = "mobile-agenda-view-change";
+let fallbackAgendaViewMode: AgendaViewMode | null = null;
+
+function readAgendaViewMode(): AgendaViewMode {
+  try {
+    const saved = window.localStorage.getItem(AGENDA_VIEW_STORAGE_KEY);
+    if (saved === "timeline" || saved === "list") return saved;
+  } catch {
+    // Ignore storage errors in private mode
+  }
+  return fallbackAgendaViewMode ?? "list";
+}
+
+function subscribeAgendaViewMode(callback: () => void): () => void {
+  const handler = () => callback();
+  window.addEventListener("storage", handler);
+  window.addEventListener(AGENDA_VIEW_CHANGE_EVENT, handler);
+  return () => {
+    window.removeEventListener("storage", handler);
+    window.removeEventListener(AGENDA_VIEW_CHANGE_EVENT, handler);
+  };
+}
 
 function statusChipStyle(status: string) {
   switch (status) {
@@ -56,13 +85,28 @@ export function MobileAgendaTab({
   selectedAppointment: MobileAppointmentItem | null;
   onSelectDate: (dateStr: string) => void;
   onSelectAppointment: (appt: MobileAppointmentItem | null) => void;
-  onOpenNewAppointment: () => void;
+  onOpenNewAppointment: (prefill?: MobileAppointmentPrefill) => void;
   onRefresh: () => Promise<void>;
   onOpenComanda: (comandaId: string) => void;
   onToast: (message: string) => void;
 }) {
   const [profFilter, setProfFilter] = useState<string>("ALL");
+  const viewMode = useSyncExternalStore<AgendaViewMode>(
+    subscribeAgendaViewMode,
+    readAgendaViewMode,
+    () => "list",
+  );
   const [busyAction, setBusyAction] = useState<string | null>(null);
+
+  function changeViewMode(next: AgendaViewMode) {
+    fallbackAgendaViewMode = next;
+    try {
+      window.localStorage.setItem(AGENDA_VIEW_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage errors in private mode
+    }
+    window.dispatchEvent(new Event(AGENDA_VIEW_CHANGE_EVENT));
+  }
 
   const weekDays = useMemo(
     () => buildMobileWeekStrip(selectedDate, data.today),
@@ -230,7 +274,51 @@ export function MobileAgendaTab({
         </div>
       ) : null}
 
-      {/* Timeline list */}
+      {/* View mode switcher bar (Ocupados vs Grade completa estilo Google Calendar) */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-xs font-semibold text-ink-soft">
+          {filteredAppointments.length === 0
+            ? "Nenhum horário ocupado"
+            : filteredAppointments.length === 1
+              ? "1 horário ocupado"
+              : `${filteredAppointments.length} horários ocupados`}
+        </div>
+
+        <div
+          role="group"
+          aria-label="Modo de visualização da agenda"
+          className="inline-flex rounded-2xl border border-line bg-paper p-1 shadow-xs"
+        >
+          <button
+            type="button"
+            onClick={() => changeViewMode("list")}
+            aria-pressed={viewMode === "list"}
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition active:scale-95 ${
+              viewMode === "list"
+                ? "bg-[var(--brand-secondary,#0f172a)] text-white shadow-xs"
+                : "text-ink-soft hover:text-ink"
+            }`}
+          >
+            <List size={14} />
+            Ocupados
+          </button>
+          <button
+            type="button"
+            onClick={() => changeViewMode("timeline")}
+            aria-pressed={viewMode === "timeline"}
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition active:scale-95 ${
+              viewMode === "timeline"
+                ? "bg-wine text-white shadow-xs"
+                : "text-ink-soft hover:text-ink"
+            }`}
+          >
+            <CalendarRange size={14} />
+            Horários
+          </button>
+        </div>
+      </div>
+
+      {/* Timeline list or Google Calendar day grid */}
       {loadingDate ? (
         <div className="space-y-2.5">
           {[1, 2, 3].map((idx) => (
@@ -247,6 +335,23 @@ export function MobileAgendaTab({
             Peça ao administrador para vincular seu usuário à sua profissional em Usuários para visualizar sua agenda.
           </p>
         </div>
+      ) : viewMode === "timeline" ? (
+        <MobileAgendaTimeline
+          appointments={filteredAppointments}
+          openTime={data.tenant.openTime}
+          closeTime={data.tenant.closeTime}
+          isToday={selectedDate === data.today}
+          showProfessionalName={canViewAllAgenda && profFilter === "ALL"}
+          canCreate={data.permissions.agendaCreate}
+          onSelectAppointment={(appt) => onSelectAppointment(appt)}
+          onSelectEmptySlot={(time) =>
+            onOpenNewAppointment({
+              time,
+              professionalId:
+                canViewAllAgenda && profFilter !== "ALL" ? profFilter : undefined,
+            })
+          }
+        />
       ) : filteredAppointments.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-line bg-paper p-8 text-center">
           <p className="text-base font-bold text-ink">Agenda livre neste dia</p>
@@ -256,7 +361,13 @@ export function MobileAgendaTab({
           {data.permissions.agendaCreate ? (
             <button
               type="button"
-              onClick={onOpenNewAppointment}
+              onClick={() =>
+                onOpenNewAppointment(
+                  canViewAllAgenda && profFilter !== "ALL"
+                    ? { professionalId: profFilter }
+                    : undefined,
+                )
+              }
               className="mt-4 inline-flex min-h-[46px] items-center gap-2 rounded-2xl bg-wine px-5 text-sm font-semibold text-white transition hover:bg-wine-deep active:scale-95"
             >
               <CalendarPlus size={18} />

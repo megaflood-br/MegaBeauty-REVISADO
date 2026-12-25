@@ -23,7 +23,11 @@ import { MobileComandasTab } from "@/components/mobile/mobile-comandas-tab";
 import { MobileChatTab } from "@/components/mobile/mobile-chat-tab";
 import { MobileMoreTab } from "@/components/mobile/mobile-more-tab";
 import { MOBILE_MODULE_META } from "@/components/mobile/modules/mobile-module-viewer";
-import { MobileActionSheets, type MobileSheetType } from "@/components/mobile/mobile-action-sheets";
+import {
+  MobileActionSheets,
+  type MobileAppointmentPrefill,
+  type MobileSheetType,
+} from "@/components/mobile/mobile-action-sheets";
 
 const TAB_LABELS: Record<MobileTabId, string> = {
   hoje: "Hoje",
@@ -49,6 +53,7 @@ export function MobileAppShell({
   const [refreshing, setRefreshing] = useState(false);
   const [loadingDate, setLoadingDate] = useState(false);
   const [activeSheet, setActiveSheet] = useState<MobileSheetType>(null);
+  const [appointmentPrefill, setAppointmentPrefill] = useState<MobileAppointmentPrefill | null>(null);
   const [selectedAppointment, setSelectedAppointment] = useState<MobileAppointmentItem | null>(null);
   const [selectedComandaId, setSelectedComandaId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -308,7 +313,10 @@ export function MobileAppShell({
                 data={data}
                 onNavigateTab={selectTab}
                 onOpenModule={openNativeModule}
-                onOpenNewAppointment={() => setActiveSheet("appointment")}
+                onOpenNewAppointment={() => {
+                  setAppointmentPrefill(null);
+                  setActiveSheet("appointment");
+                }}
                 onOpenNewComanda={() => setActiveSheet("comanda")}
                 onOpenNewClient={() => setActiveSheet("client")}
                 onSelectAppointment={(appt) => {
@@ -330,7 +338,10 @@ export function MobileAppShell({
                 selectedAppointment={selectedAppointment}
                 onSelectDate={handleSelectDate}
                 onSelectAppointment={setSelectedAppointment}
-                onOpenNewAppointment={() => setActiveSheet("appointment")}
+                onOpenNewAppointment={(prefill) => {
+                  setAppointmentPrefill(prefill ?? null);
+                  setActiveSheet("appointment");
+                }}
                 onRefresh={handleRefresh}
                 onOpenComanda={(comandaId) => {
                   setSelectedComandaId(comandaId);
@@ -375,10 +386,12 @@ export function MobileAppShell({
           type="button"
           onClick={() => {
             if (activeTab === "agenda" && data.permissions.agendaCreate) {
+              setAppointmentPrefill(null);
               setActiveSheet("appointment");
             } else if (activeTab === "comandas" && data.permissions.comandasCreate) {
               setActiveSheet("comanda");
             } else {
+              setAppointmentPrefill(null);
               setActiveSheet("quick");
             }
           }}
@@ -436,8 +449,15 @@ export function MobileAppShell({
         activeSheet={activeSheet}
         data={data}
         selectedDate={selectedDate}
-        onClose={() => setActiveSheet(null)}
-        onOpenSheet={setActiveSheet}
+        appointmentPrefill={appointmentPrefill}
+        onClose={() => {
+          setActiveSheet(null);
+          setAppointmentPrefill(null);
+        }}
+        onOpenSheet={(sheet) => {
+          if (sheet !== "appointment") setAppointmentPrefill(null);
+          setActiveSheet(sheet);
+        }}
         onRefresh={handleRefresh}
         onCreatedComanda={(comandaId) => {
           setSelectedComandaId(comandaId);

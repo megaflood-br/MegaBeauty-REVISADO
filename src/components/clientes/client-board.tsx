@@ -1,18 +1,38 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Check, CirclePlay, Plus, Search } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CirclePlay, Loader2, Plus, Search } from "lucide-react";
 import { Button, Input } from "@/components/ui";
 import { ClientDrawer } from "@/components/clientes/client-drawer";
 import { ConfirmProvider, useConfirm } from "@/components/confirm-dialog";
 import { deleteClients } from "@/app/actions/clients";
 import { clientDeleteCopy } from "@/lib/client-delete";
-import { matchesClientSearch } from "@/lib/client-search";
 import { cn, displayPhoneBR, initials } from "@/lib/utils";
 import type { ClientFormValue } from "@/components/clientes/types";
 
-export function ClientBoard(props: { clients: ClientFormValue[]; tags: string[]; hidePhones?: boolean }) {
+type ClientBoardProps = {
+  clients: ClientFormValue[];
+  tags: string[];
+  totalCount?: number;
+  filteredCount?: number;
+  totalPages?: number;
+  pageSize?: number;
+  hidePhones?: boolean;
+};
+
+type ApiClientsResponse = {
+  clients: ClientFormValue[];
+  totalCount: number;
+  filteredCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  tags?: string[];
+  error?: string;
+};
+
+export function ClientBoard(props: ClientBoardProps) {
   return (
     <ConfirmProvider>
       <ClientBoardInner {...props} />
@@ -21,60 +41,195 @@ export function ClientBoard(props: { clients: ClientFormValue[]; tags: string[];
 }
 
 function ClientBoardInner({
-  clients,
-  tags,
+  clients: initialClients,
+  tags: initialTags,
+  totalCount: initialTotalCount,
+  filteredCount: initialFilteredCount,
+  totalPages: initialTotalPages,
+  pageSize = 50,
   hidePhones = false,
-}: {
-  clients: ClientFormValue[];
-  tags: string[];
-  hidePhones?: boolean;
-}) {
+}: ClientBoardProps) {
+  const [clients, setClients] = useState<ClientFormValue[]>(initialClients);
+  const [tags, setTags] = useState<string[]>(initialTags);
+  const [totalCount, setTotalCount] = useState<number>(initialTotalCount ?? initialClients.length);
+  const [filteredCount, setFilteredCount] = useState<number>(
+    initialFilteredCount ?? initialTotalCount ?? initialClients.length,
+  );
+  const [page, setPage] = useState<number>(1);
+  const [totalPages, setTotalPages] = useState<number>(
+    initialTotalPages ?? Math.max(1, Math.ceil((initialTotalCount ?? initialClients.length) / pageSize)),
+  );
+  const [loading, setLoading] = useState<boolean>(false);
+
   const [showActive, setShowActive] = useState(true);
   const [showInactive, setShowInactive] = useState(true);
   const [withPhone, setWithPhone] = useState(true);
   const [withoutPhone, setWithoutPhone] = useState(true);
   const [withDebt, setWithDebt] = useState(true);
   const [withoutDebt, setWithoutDebt] = useState(true);
-  const [tagFilters, setTagFilters] = useState<string[]>(tags);
+  const [tagFilters, setTagFilters] = useState<string[]>(initialTags);
   const [includeUntagged, setIncludeUntagged] = useState(true);
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+
   const router = useRouter();
   const confirm = useConfirm();
-  const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<ClientFormValue | null | undefined>(undefined);
   const [selected, setSelected] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const visible = useMemo(
-    () =>
-      clients.filter((c) => {
-        if (!matchesClientSearch(c, query)) return false;
-        if (c.active && !showActive) return false;
-        if (!c.active && !showInactive) return false;
-        const hasPhone = c.hasPhone ?? Boolean(c.phone);
-        if (hasPhone && !withPhone) return false;
-        if (!hasPhone && !withoutPhone) return false;
-        if (c.hasDebt && !withDebt) return false;
-        if (!c.hasDebt && !withoutDebt) return false;
-        const clientTags = c.tags
-          .split(",")
-          .map((t) => t.trim())
-          .filter(Boolean);
-        if (clientTags.length === 0) return includeUntagged;
-        return clientTags.some((tag) => tagFilters.includes(tag));
-      }),
-    [clients, query, showActive, showInactive, withPhone, withoutPhone, withDebt, withoutDebt, tagFilters, includeUntagged],
+  const listTopRef = useRef<HTMLDivElement>(null);
+  const didMountRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(query.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  const isTagSubsetFiltered = useMemo(() => {
+    if (!includeUntagged) return true;
+    return tags.some((tag) => !tagFilters.includes(tag));
+  }, [includeUntagged, tagFilters, tags]);
+
+  const fetchClientsPage = useCallback(
+    async (
+      targetPage: number,
+      options?: { includeTags?: boolean; scrollToTop?: boolean },
+    ) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      const params = new URLSearchParams();
+      params.set("page", String(targetPage));
+      params.set("limit", String(pageSize));
+      if (debouncedQuery) params.set("q", debouncedQuery);
+      if (!showActive) params.set("showActive", "0");
+      if (!showInactive) params.set("showInactive", "0");
+      if (!withPhone) params.set("withPhone", "0");
+      if (!withoutPhone) params.set("withoutPhone", "0");
+      if (!withDebt) params.set("withDebt", "0");
+      if (!withoutDebt) params.set("withoutDebt", "0");
+      if (isTagSubsetFiltered) {
+        params.set("filterTags", "1");
+        params.set("tags", tagFilters.join(","));
+        if (!includeUntagged) params.set("includeUntagged", "0");
+      }
+      if (options?.includeTags) {
+        params.set("includeTags", "1");
+      }
+
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await fetch(`/api/clientes?${params.toString()}`, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        const payload = (await res.json()) as ApiClientsResponse;
+        if (!res.ok) {
+          setError(payload.error ?? "Não foi possível carregar os clientes.");
+          return;
+        }
+        setClients(payload.clients);
+        setTotalCount(payload.totalCount);
+        setFilteredCount(payload.filteredCount);
+        setPage(payload.page);
+        setTotalPages(payload.totalPages);
+        if (payload.tags) {
+          const nextTags = payload.tags;
+          setTags((prevTags) => {
+            const addedTags = nextTags.filter((t) => !prevTags.includes(t));
+            if (addedTags.length > 0) {
+              setTagFilters((prev) => [...new Set([...prev, ...addedTags])]);
+            }
+            return nextTags;
+          });
+        }
+        if (options?.scrollToTop) {
+          listTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setError("Não foi possível carregar os clientes. Tente novamente.");
+      } finally {
+        if (abortRef.current === controller) {
+          setLoading(false);
+        }
+      }
+    },
+    [
+      debouncedQuery,
+      includeUntagged,
+      isTagSubsetFiltered,
+      pageSize,
+      showActive,
+      showInactive,
+      tagFilters,
+      withDebt,
+      withPhone,
+      withoutDebt,
+      withoutPhone,
+    ],
   );
 
-  const visibleIds = useMemo(() => visible.map((client) => client.id), [visible]);
-  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selected.includes(id));
-  const countLabel =
-    visible.length === clients.length
-      ? `${clients.length.toLocaleString("pt-BR")} cliente${clients.length === 1 ? "" : "s"}`
-      : `${visible.length.toLocaleString("pt-BR")} de ${clients.length.toLocaleString("pt-BR")} clientes`;
+  // Trigger server query when search or any sidebar filter changes (skip initial mount)
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
+    setSelected([]);
+    void fetchClientsPage(1);
+  }, [fetchClientsPage]);
+
+  useEffect(() => {
+    return () => abortRef.current?.abort();
+  }, []);
+
+  const visibleIds = useMemo(() => clients.map((client) => client.id), [clients]);
+  const allVisibleSelected =
+    visibleIds.length > 0 && visibleIds.every((id) => selected.includes(id));
+
+  const rangeStart = filteredCount === 0 ? 0 : (page - 1) * pageSize + 1;
+  const rangeEnd = filteredCount === 0 ? 0 : Math.min(filteredCount, rangeStart + clients.length - 1);
+
+  const countLabel = useMemo(() => {
+    if (totalCount === 0) return "0 clientes";
+    if (filteredCount === totalCount) {
+      if (totalCount <= pageSize) {
+        return `${totalCount.toLocaleString("pt-BR")} cliente${totalCount === 1 ? "" : "s"}`;
+      }
+      return `Mostrando ${rangeStart.toLocaleString("pt-BR")}–${rangeEnd.toLocaleString("pt-BR")} de ${totalCount.toLocaleString("pt-BR")} clientes`;
+    }
+    if (filteredCount === 0) {
+      return `0 de ${totalCount.toLocaleString("pt-BR")} clientes`;
+    }
+    if (filteredCount <= pageSize) {
+      return `${filteredCount.toLocaleString("pt-BR")} de ${totalCount.toLocaleString("pt-BR")} clientes`;
+    }
+    return `Mostrando ${rangeStart.toLocaleString("pt-BR")}–${rangeEnd.toLocaleString("pt-BR")} de ${filteredCount.toLocaleString("pt-BR")} encontrados (${totalCount.toLocaleString("pt-BR")} no total)`;
+  }, [filteredCount, pageSize, rangeEnd, rangeStart, totalCount]);
+
+  const drawerReferrerOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of clients) {
+      map.set(c.id, c.name);
+    }
+    if (editing?.referredById && editing.referredByName && !map.has(editing.referredById)) {
+      map.set(editing.referredById, editing.referredByName);
+    }
+    return [...map.entries()].map(([id, name]) => ({ id, name }));
+  }, [clients, editing]);
 
   function toggleOne(id: string, on: boolean) {
-    setSelected((current) => (on ? [...new Set([...current, id])] : current.filter((item) => item !== id)));
+    setSelected((current) =>
+      on ? [...new Set([...current, id])] : current.filter((item) => item !== id),
+    );
   }
 
   function toggleVisible(on: boolean) {
@@ -84,19 +239,32 @@ function ClientBoardInner({
     });
   }
 
+  function goToPage(nextPage: number) {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage));
+    if (clamped === page || loading) return;
+    setSelected([]);
+    void fetchClientsPage(clamped, { scrollToTop: true });
+  }
+
   async function runDelete(scope: "selected" | "all") {
-    const ids = scope === "all" ? clients.map((client) => client.id) : selected;
-    if (ids.length === 0) {
-      setError(scope === "selected" ? "Marque pelo menos um cliente para excluir." : "Não há clientes para excluir.");
+    const count = scope === "all" ? totalCount : selected.length;
+    if (count === 0) {
+      setError(
+        scope === "selected"
+          ? "Marque pelo menos um cliente para excluir."
+          : "Não há clientes para excluir.",
+      );
       return;
     }
-    const copy = clientDeleteCopy(ids.length, scope === "all" ? "all" : ids.length === 1 ? "one" : "selected");
+    const copy = clientDeleteCopy(count, scope === "all" ? "all" : count === 1 ? "one" : "selected");
     if (!(await confirm(copy))) return;
     setPending(true);
     setError(null);
     const form = new FormData();
     form.set("scope", scope === "all" ? "all" : "ids");
-    form.set("ids", ids.join(","));
+    if (scope === "selected") {
+      form.set("ids", selected.join(","));
+    }
     try {
       const result = await deleteClients(form);
       if (result && "error" in result && result.error) {
@@ -105,6 +273,7 @@ function ClientBoardInner({
       }
       setSelected([]);
       setEditing(undefined);
+      await fetchClientsPage(scope === "all" ? 1 : page, { includeTags: true });
       router.refresh();
     } finally {
       setPending(false);
@@ -112,14 +281,14 @@ function ClientBoardInner({
   }
 
   return (
-    <div className="space-y-4">
+    <div ref={listTopRef} className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
             <h1 className="font-display text-3xl">Clientes</h1>
             <CirclePlay size={16} className="text-ink-soft" />
           </div>
-          <p className="mt-1 text-sm text-ink-soft">{countLabel}</p>
+          <p className="mt-1 text-sm tabular-nums text-ink-soft">{countLabel}</p>
         </div>
         <Button type="button" onClick={() => setEditing(null)}>
           <Plus size={16} />
@@ -147,7 +316,11 @@ function ClientBoardInner({
                 key={tag}
                 label={`#${tag}`}
                 checked={tagFilters.includes(tag)}
-                onChange={(on) => setTagFilters((list) => (on ? [...list, tag] : list.filter((item) => item !== tag)))}
+                onChange={(on) =>
+                  setTagFilters((list) =>
+                    on ? [...new Set([...list, tag])] : list.filter((item) => item !== tag),
+                  )
+                }
               />
             ))}
             <CheckRow label="Sem hashtag" checked={includeUntagged} onChange={setIncludeUntagged} />
@@ -157,14 +330,23 @@ function ClientBoardInner({
         <div className="overflow-hidden rounded-2xl border border-line bg-white">
           <div className="border-b border-line p-3">
             <div className="relative">
-              <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-soft" />
+              <Search
+                size={16}
+                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-soft"
+              />
               <Input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Buscar nome, celular, e-mail ou hashtag"
-                className="pl-9"
+                className="pr-9 pl-9"
                 type="search"
               />
+              {loading ? (
+                <Loader2
+                  size={16}
+                  className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 animate-spin text-ink-soft"
+                />
+              ) : null}
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-slate-50 px-3 py-2.5">
@@ -172,25 +354,36 @@ function ClientBoardInner({
               <SelectBox
                 checked={allVisibleSelected}
                 onChange={toggleVisible}
-                label="Selecionar todos visíveis"
+                label="Selecionar todos desta página"
               />
-              Selecionar todos
+              Selecionar página
             </label>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm text-ink-soft">
-                {selected.length.toLocaleString("pt-BR")} selecionado{selected.length === 1 ? "" : "s"}
+              <span className="text-sm tabular-nums text-ink-soft">
+                {selected.length.toLocaleString("pt-BR")} selecionado
+                {selected.length === 1 ? "" : "s"}
               </span>
-              <Button type="button" variant="ghost" disabled={pending || selected.length === 0} onClick={() => setSelected([])}>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={pending || selected.length === 0}
+                onClick={() => setSelected([])}
+              >
                 Limpar
               </Button>
-              <Button type="button" variant="danger" disabled={pending || selected.length === 0} onClick={() => void runDelete("selected")}>
+              <Button
+                type="button"
+                variant="danger"
+                disabled={pending || selected.length === 0}
+                onClick={() => void runDelete("selected")}
+              >
                 {pending ? "Excluindo..." : "Excluir selecionados"}
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 className="text-red-600"
-                disabled={pending || clients.length === 0}
+                disabled={pending || totalCount === 0}
                 onClick={() => void runDelete("all")}
               >
                 Excluir todos
@@ -198,9 +391,13 @@ function ClientBoardInner({
             </div>
           </div>
           {error ? <p className="px-4 py-2 text-sm text-red-600">{error}</p> : null}
-          {visible.length === 0 ? (
+          {clients.length === 0 ? (
             <p className="px-4 py-12 text-center text-sm text-ink-soft">
-              {query.trim() ? "Nenhum cliente encontrado nessa busca." : "Nenhum cliente neste filtro."}
+              {loading
+                ? "Carregando clientes..."
+                : query.trim()
+                  ? "Nenhum cliente encontrado nessa busca."
+                  : "Nenhum cliente neste filtro."}
             </p>
           ) : (
             <>
@@ -209,8 +406,8 @@ function ClientBoardInner({
                 <span>Nome</span>
                 <span className="hidden text-right sm:block">Celular</span>
               </div>
-              <ul>
-                {visible.map((c) => (
+              <ul className={cn("transition-opacity", loading ? "opacity-60" : "opacity-100")}>
+                {clients.map((c) => (
                   <li key={c.id} className="border-b border-line last:border-0">
                     <div className="grid grid-cols-[44px_minmax(0,1fr)] items-center gap-2 px-3 py-3 hover:bg-slate-50 sm:grid-cols-[44px_1fr_10rem]">
                       <SelectBox
@@ -233,7 +430,9 @@ function ClientBoardInner({
                         </span>
                         <span className="min-w-0">
                           <span className="block truncate font-medium text-blue-700">{c.name}</span>
-                          <span className="block truncate text-xs text-ink-soft sm:hidden">{displayPhoneBR(c.phone, hidePhones)}</span>
+                          <span className="block truncate text-xs text-ink-soft sm:hidden">
+                            {displayPhoneBR(c.phone, hidePhones)}
+                          </span>
                           <span className="block truncate text-xs text-ink-soft">
                             {c.tags
                               ? c.tags
@@ -246,11 +445,47 @@ function ClientBoardInner({
                           </span>
                         </span>
                       </button>
-                      <span className="hidden text-right text-sm text-ink-soft sm:block">{displayPhoneBR(c.phone, hidePhones)}</span>
+                      <span className="hidden text-right text-sm text-ink-soft sm:block">
+                        {displayPhoneBR(c.phone, hidePhones)}
+                      </span>
                     </div>
                   </li>
                 ))}
               </ul>
+
+              {totalPages > 1 ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-slate-50/70 px-4 py-3">
+                  <span className="text-xs font-medium tabular-nums text-ink-soft">
+                    Exibindo {rangeStart.toLocaleString("pt-BR")}–{rangeEnd.toLocaleString("pt-BR")}{" "}
+                    de {filteredCount.toLocaleString("pt-BR")} (50 por página)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={loading || page <= 1}
+                      onClick={() => goToPage(page - 1)}
+                      className="h-9 px-3 text-xs"
+                    >
+                      <ChevronLeft size={14} />
+                      Anterior
+                    </Button>
+                    <span className="px-2 text-xs font-semibold tabular-nums text-ink">
+                      Página {page} de {totalPages}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={loading || page >= totalPages}
+                      onClick={() => goToPage(page + 1)}
+                      className="h-9 px-3 text-xs"
+                    >
+                      Próxima
+                      <ChevronRight size={14} />
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
             </>
           )}
         </div>
@@ -261,10 +496,11 @@ function ClientBoardInner({
           key={editing?.id ?? "new"}
           open
           client={editing}
-          clients={clients.map((c) => ({ id: c.id, name: c.name }))}
+          clients={drawerReferrerOptions}
           tags={tags}
           hidePhones={hidePhones}
           onClose={() => setEditing(undefined)}
+          onSaved={() => void fetchClientsPage(page, { includeTags: true })}
         />
       ) : null}
     </div>
@@ -311,10 +547,23 @@ function FilterGroup({ title, children }: { title: string; children: ReactNode }
   );
 }
 
-function CheckRow({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {
+function CheckRow({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
   return (
     <label className="flex cursor-pointer items-center gap-2 text-sm">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="accent-blue-600" />
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="accent-blue-600"
+      />
       {label}
     </label>
   );
