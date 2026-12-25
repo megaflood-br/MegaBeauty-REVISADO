@@ -22,7 +22,7 @@ export default async function PublicBookingPage({ params }: { params: Promise<{ 
       },
       professionals: {
         where: { active: true, generateAgenda: true },
-        orderBy: { name: "asc" },
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
         include: { serviceLinks: true },
       },
     },

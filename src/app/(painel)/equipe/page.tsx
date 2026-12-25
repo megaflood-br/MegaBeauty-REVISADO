@@ -9,8 +9,10 @@ import {
   parseProfessionalCommissionSettings,
 } from "@/lib/commissions";
 
+import { canAccess } from "@/lib/permissions";
+
 export default async function EquipePage() {
-  const { session } = await requireTenant();
+  const { session, access } = await requireTenant();
   await ensureProfessionalCommissionRuleTable();
 
   const [professionals, services, products, allCommissionRules] = await Promise.all([
@@ -49,6 +51,7 @@ export default async function EquipePage() {
 
   return (
     <TeamBoard
+      canEdit={canAccess(access, "team", "edit")}
       services={services}
       products={products}
       professionals={professionals.map((p) => ({

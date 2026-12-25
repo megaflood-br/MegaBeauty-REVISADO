@@ -9,6 +9,7 @@ import { ROLES, type Role } from "@/lib/constants";
 import { digitsOnly } from "@/lib/utils";
 import { zonedDateTime } from "@/lib/dates";
 import { DEFAULT_WORK_DAYS, parseStrictWorkDays, serializeWorkDays } from "@/lib/work-days";
+import { resolveTenantProfessionalOrder } from "@/lib/team-order";
 import {
   clampCommissionValueCents,
   defaultProfessionalCommissionSettings,
@@ -349,5 +350,65 @@ export async function inviteTeamUser(formData: FormData) {
     },
   });
   revalidatePath("/equipe");
+  return { ok: true };
+}
+
+export async function reorderProfessionals(orderedIds: string[]) {
+  const { session, access } = await requireTenant();
+  if (!canAccess(access, "team", "edit")) {
+    return { error: "Sem permissão para reordenar profissionais." };
+  }
+
+  if (!Array.isArray(orderedIds) || orderedIds.length === 0 || orderedIds.length > 500) {
+    return { error: "Lista de ordenação inválida." };
+  }
+
+  const sanitizedInput = orderedIds
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  if (sanitizedInput.length === 0) {
+    return { error: "Lista de ordenação inválida." };
+  }
+
+  try {
+    const existing = await prisma.professional.findMany({
+      where: { tenantId: session.tenantId },
+      select: { id: true, sortOrder: true },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    });
+
+    if (existing.length === 0) {
+      return { ok: true };
+    }
+
+    const existingIds = existing.map((item) => item.id);
+    const currentOrderById = new Map(existing.map((item) => [item.id, item.sortOrder]));
+    const resolvedIds = resolveTenantProfessionalOrder(sanitizedInput, existingIds);
+
+    const updates = resolvedIds
+      .map((id, index) => ({ id, nextOrder: index + 1 }))
+      .filter(({ id, nextOrder }) => currentOrderById.get(id) !== nextOrder);
+
+    if (updates.length > 0) {
+      await prisma.$transaction(
+        updates.map(({ id, nextOrder }) =>
+          prisma.professional.updateMany({
+            where: { id, tenantId: session.tenantId },
+            data: { sortOrder: nextOrder },
+          }),
+        ),
+      );
+    }
+  } catch (err) {
+    console.error("reorderProfessionals", err);
+    return { error: "Não foi possível salvar a nova ordem dos profissionais." };
+  }
+
+  revalidatePath("/equipe");
+  revalidatePath("/agenda");
+  revalidatePath("/comissoes");
+  revalidatePath("/agendar", "layout");
   return { ok: true };
 }

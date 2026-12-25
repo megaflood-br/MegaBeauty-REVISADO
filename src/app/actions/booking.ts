@@ -201,7 +201,7 @@ export async function submitPublicBooking(formData: FormData): Promise<PublicBoo
           ...(anyProfessional ? {} : { id: requestedProfessionalId }),
         },
         include: { serviceLinks: { select: { serviceId: true } } },
-        orderBy: { name: "asc" },
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       }),
     ]);
 
