@@ -2,10 +2,19 @@
 
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { Bot, ImageIcon } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { BookOpen, Bot, ImageIcon, X } from "lucide-react";
 import { Button, Card, Field, Input, Select, Textarea } from "@/components/ui";
 import { saveReceptionist, testReceptionist } from "@/app/actions/receptionist";
+import { saveServiceKnowledge } from "@/app/actions/services";
+import { ServiceKnowledgeEditor } from "@/components/servicos/service-knowledge-editor";
 import { readProductPhoto } from "@/lib/product-photo";
+import {
+  defaultServiceKnowledge,
+  isServiceKnowledgeActive,
+  serializeServiceKnowledge,
+  type ServiceKnowledge,
+} from "@/lib/service-knowledge";
 import { settingsPath } from "@/lib/settings";
 import {
   RECEPTIONIST_FEATURES,
@@ -69,6 +78,7 @@ export function ReceptionistBoard({
   marketingSummary?: MarketingReceptionistSummary;
   canEdit: boolean;
 }) {
+  const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [enabled, setEnabled] = useState(config.enabled);
   const [name, setName] = useState(config.name);
@@ -96,6 +106,42 @@ export function ReceptionistBoard({
       text: `Oi! Sou a ${config.name}, recepcionista do ${salonName}. Como posso te ajudar hoje?`,
     },
   ]);
+
+  // Inline Service Knowledge Base quick-editor state
+  const [kbService, setKbService] = useState<ReceptionistCatalog["services"][number] | null>(null);
+  const [kbDraft, setKbDraft] = useState<ServiceKnowledge>(defaultServiceKnowledge());
+  const [kbAftercare, setKbAftercare] = useState("");
+  const [kbError, setKbError] = useState<string | null>(null);
+  const [kbSaving, startKbSave] = useTransition();
+
+  function openKnowledgeEditor(svc: ReceptionistCatalog["services"][number]) {
+    setKbService(svc);
+    setKbDraft(svc.knowledge ? { ...svc.knowledge, faq: svc.knowledge.faq.map((f) => ({ ...f })) } : defaultServiceKnowledge());
+    setKbAftercare(svc.aftercare ?? "");
+    setKbError(null);
+  }
+
+  function handleSaveKnowledge() {
+    if (!kbService?.id) return;
+    setKbError(null);
+    startKbSave(async () => {
+      const form = new FormData();
+      form.set("serviceId", kbService.id!);
+      form.set("aiKnowledgeJson", serializeServiceKnowledge(kbDraft));
+      form.set("aftercare", kbAftercare);
+      const res = await saveServiceKnowledge(form);
+      if (res && "error" in res && res.error) {
+        setKbError(res.error);
+        return;
+      }
+      setKbService(null);
+      router.refresh();
+    });
+  }
+
+  const filledKnowledgeCount = catalog.services.filter((svc) =>
+    isServiceKnowledgeActive(svc.knowledge ?? defaultServiceKnowledge(), svc.aftercare),
+  ).length;
 
   function toggleFeature(key: ReceptionistFeatureKey) {
     setFeatures((current) => ({ ...current, [key]: !current[key] }));
@@ -456,11 +502,129 @@ export function ReceptionistBoard({
               {testing ? "Pensando..." : "Enviar teste"}
             </Button>
             <p className="text-xs text-ink-soft">
-              {catalog.services.length} serviços e {catalog.professionals.length} profissionais no catálogo.
+              {catalog.services.length} serviços e {catalog.professionals.length} profissionais no catálogo ·{" "}
+              {filledKnowledgeCount} com ficha técnica IA.
             </p>
           </div>
         </Card>
       </div>
+
+      <Card className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sand text-wine">
+              <BookOpen size={17} />
+            </div>
+            <div>
+              <h2 className="font-semibold text-ink">Base de Conhecimento dos Serviços</h2>
+              <p className="mt-0.5 text-xs text-ink-soft">
+                A IA responde dúvidas técnicas (como funciona, preparo, cuidados pós e contraindicações) usando{" "}
+                <strong>somente</strong> as fichas aprovadas abaixo — nunca pesquisa na internet e encaminha dúvidas
+                clínicas sensíveis para avaliação da profissional.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            <span className="rounded-lg border border-line bg-sand/50 px-2.5 py-1 font-medium text-ink">
+              {filledKnowledgeCount} de {catalog.services.length} preenchidos
+            </span>
+            <Link href="/servicos" className="font-medium text-wine hover:underline">
+              Gerenciar em Serviços
+            </Link>
+          </div>
+        </div>
+
+        {catalog.services.length === 0 ? (
+          <p className="text-sm text-ink-soft">Cadastre serviços ativos para preencher a base de conhecimento da IA.</p>
+        ) : (
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {catalog.services.map((svc) => {
+              const k = svc.knowledge ?? defaultServiceKnowledge();
+              const active = isServiceKnowledgeActive(k, svc.aftercare);
+              return (
+                <div
+                  key={svc.id ?? svc.name}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-line bg-white px-3.5 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-ink">{svc.name}</p>
+                    <p className="text-[11px] text-ink-soft">
+                      {active ? (
+                        <span className="font-medium text-emerald-700">Ficha aprovada</span>
+                      ) : !k.enabled ? (
+                        <span className="text-amber-700">Pausada na IA</span>
+                      ) : (
+                        <span>Sem ficha técnica</span>
+                      )}
+                      {k.faq.length ? ` · ${k.faq.length} FAQ` : ""}
+                    </p>
+                  </div>
+                  {svc.id ? (
+                    <Button
+                      type="button"
+                      variant={active ? "ghost" : "outline"}
+                      className="h-8 shrink-0 px-2.5 text-xs"
+                      onClick={() => openKnowledgeEditor(svc)}
+                    >
+                      {canEdit ? (active ? "Editar" : "Preencher") : "Ver"}
+                    </Button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {kbService ? (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <button
+            type="button"
+            className="absolute inset-0 bg-slate-900/40"
+            aria-label="Fechar"
+            onClick={() => setKbService(null)}
+          />
+          <aside className="relative flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-line px-5 py-4">
+              <div>
+                <h2 className="text-lg font-semibold">Base IA · {kbService.name}</h2>
+                <p className="text-xs text-ink-soft">
+                  Informações aprovadas para respostas no WhatsApp Oficial (A) e Marketing (B).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setKbService(null)}
+                className="rounded-lg p-1 text-ink-soft hover:bg-sand"
+                aria-label="Fechar"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+              <ServiceKnowledgeEditor
+                serviceName={kbService.name}
+                value={kbDraft}
+                aftercare={kbAftercare}
+                disabled={!canEdit}
+                onChange={setKbDraft}
+                onAftercareChange={setKbAftercare}
+              />
+              {kbError ? <p className="mt-3 text-sm text-red-600">{kbError}</p> : null}
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-4">
+              <Button type="button" variant="ghost" onClick={() => setKbService(null)}>
+                {canEdit ? "Cancelar" : "Fechar"}
+              </Button>
+              {canEdit ? (
+                <Button type="button" disabled={kbSaving} onClick={handleSaveKnowledge}>
+                  {kbSaving ? "Salvando..." : "Salvar ficha IA"}
+                </Button>
+              ) : null}
+            </div>
+          </aside>
+        </div>
+      ) : null}
     </div>
   );
 }

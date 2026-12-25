@@ -31,12 +31,16 @@ const helperEnv = {
 
 // Only block before Next.js if @prisma/client has never been generated yet.
 if (plan.needsGenerate) {
-  const prismaBin = resolveLocalBin("prisma");
-  execFileSync(prismaBin.cmd, [...prismaBin.prefixArgs, "generate"], {
-    cwd,
-    env: { ...helperEnv, DATABASE_URL: plan.databaseUrl },
-    stdio: "inherit",
-  });
+  try {
+    const prismaBin = resolveLocalBin("prisma");
+    execFileSync(prismaBin.cmd, [...prismaBin.prefixArgs, "generate"], {
+      cwd,
+      env: { ...helperEnv, DATABASE_URL: plan.databaseUrl },
+      stdio: "inherit",
+    });
+  } catch (err) {
+    console.error("[dev] prisma generate failed before boot:", err instanceof Error ? err.message : err);
+  }
 }
 
 // Clear stale Next.js 16 dev lock if a previous process exited abruptly (keep types cache for faster boots).
@@ -100,7 +104,7 @@ function startBackgroundDbSetup() {
   });
 }
 
-function scheduleBackgroundDbSetup(delayMs = 1500) {
+function scheduleBackgroundDbSetup(delayMs = 500) {
   if (shuttingDown || dbChild || !plan.needsPush) return;
   if (dbTimer) clearTimeout(dbTimer);
   dbTimer = setTimeout(() => {
@@ -118,18 +122,18 @@ function warmRootThenRunDb(targetPort) {
       res.resume();
       res.on("end", () => {
         warmReq = null;
-        scheduleBackgroundDbSetup(1500);
+        scheduleBackgroundDbSetup(500);
       });
     },
   );
   warmReq.on("error", () => {
     warmReq = null;
-    scheduleBackgroundDbSetup(1500);
+    scheduleBackgroundDbSetup(500);
   });
   warmReq.on("timeout", () => {
     warmReq?.destroy();
     warmReq = null;
-    scheduleBackgroundDbSetup(1500);
+    scheduleBackgroundDbSetup(500);
   });
 }
 

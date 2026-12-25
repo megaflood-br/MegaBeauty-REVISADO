@@ -14,10 +14,13 @@ import { formatBRL } from "@/lib/money";
 import { readProductPhoto } from "@/lib/product-photo";
 import { formatEquivalentUnits, formatStockQty, stockUnitLabel } from "@/lib/stock";
 import { cn, initials } from "@/lib/utils";
+import { parseServiceKnowledge, serializeServiceKnowledge, type ServiceKnowledge } from "@/lib/service-knowledge";
+import { ServiceKnowledgeEditor } from "@/components/servicos/service-knowledge-editor";
 import type { ServiceFormValue } from "@/components/servicos/types";
 
 const TABS = [
   { id: "cadastro", label: "Cadastro" },
+  { id: "ia", label: "Base IA (WhatsApp)" },
   { id: "configuracoes", label: "Configurações" },
   { id: "cashback", label: "Cashback" },
   { id: "cuidados", label: "Cuidados" },
@@ -63,6 +66,10 @@ export function ServiceDrawer({
   const [active, setActive] = useState(service?.active ?? true);
   const [online, setOnline] = useState(service?.onlineBooking ?? true);
   const [favorite, setFavorite] = useState(service?.favorite ?? false);
+  const [aftercare, setAftercare] = useState(service?.aftercare ?? "");
+  const [aiKnowledge, setAiKnowledge] = useState<ServiceKnowledge>(() =>
+    parseServiceKnowledge(service?.aiKnowledgeJson),
+  );
   const [consumed, setConsumed] = useState(
     service?.products.length
       ? service.products.map((row) => ({ productId: row.productId, quantity: String(row.quantity).replace(".", ",") }))
@@ -83,6 +90,8 @@ export function ServiceDrawer({
     formData.set("favorite", favorite ? "1" : "");
     formData.set("color", color);
     formData.set("imageUrl", imageUrl);
+    formData.set("aftercare", aftercare);
+    formData.set("aiKnowledgeJson", serializeServiceKnowledge(aiKnowledge));
     formData.set("hasConsumedProducts", "1");
     formData.delete("consumedProductId");
     formData.delete("consumedQty");
@@ -300,6 +309,16 @@ export function ServiceDrawer({
                 </Field>
               </div>
 
+              <div className={tab === "ia" ? "block" : "hidden"}>
+                <ServiceKnowledgeEditor
+                  serviceName={name}
+                  value={aiKnowledge}
+                  aftercare={aftercare}
+                  onChange={setAiKnowledge}
+                  onAftercareChange={setAftercare}
+                />
+              </div>
+
               <div className={tab === "configuracoes" ? "grid gap-4" : "hidden"}>
                 <ToggleRow label="Serviço ativo" hint="Aparece na agenda e no agendamento." checked={active} onChange={setActive} />
                 <ToggleRow label="Disponível no agendamento online" checked={online} onChange={setOnline} />
@@ -318,10 +337,14 @@ export function ServiceDrawer({
                   <Textarea
                     name="aftercare"
                     placeholder="Orientações enviadas ao cliente depois do serviço"
-                    defaultValue={service?.aftercare ?? ""}
+                    value={aftercare}
+                    onChange={(e) => setAftercare(e.target.value)}
                     className="min-h-40"
                   />
                 </Field>
+                <p className="text-xs text-ink-soft">
+                  Este texto também é lido automaticamente pela recepcionista IA na aba <strong>Base IA (WhatsApp)</strong>.
+                </p>
               </div>
 
               <div className={tab === "retorno" ? "grid max-w-sm gap-3" : "hidden"}>

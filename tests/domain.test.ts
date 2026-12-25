@@ -24,6 +24,16 @@ import {
   resolveOfficialWhatsAppDigits,
   serializeMarketingWhatsAppConfig,
 } from "@/lib/whatsapp-marketing-line";
+import {
+  asksClinicalOrSensitiveQuestion,
+  asksServiceDetails,
+  formatServiceKnowledgeForPrompt,
+  formatSingleServiceKnowledge,
+  isServiceKnowledgeActive,
+  parseServiceKnowledge,
+  serializeServiceKnowledge,
+  suggestServiceKnowledgeTemplate,
+} from "@/lib/service-knowledge";
 import { marketingInstanceNameForTenant } from "@/lib/integrations";
 import {
   aggregateConsumedProducts,
@@ -4836,6 +4846,123 @@ describe("WhatsApp de Marketing (Número B) e transferência inteligente para Of
     }
   });
 });
+
+describe("base de conhecimento por serviço (IA)", () => {
+  it("normaliza ficha técnica, sugere modelos editáveis e detecta dúvidas clínicas sensíveis", () => {
+    const laserTpl = suggestServiceKnowledgeTemplate("Depilação a Laser Axilas");
+    expect(laserTpl?.id).toBe("laser");
+    expect(suggestServiceKnowledgeTemplate("Limpeza de Pele Profunda")?.id).toBe("limpeza_pele");
+    expect(suggestServiceKnowledgeTemplate("Manicure em Gel")?.id).toBe("unhas");
+
+    const serialized = serializeServiceKnowledge({
+      enabled: true,
+      howItWorks: "  Laser de diodo resfriado\u0000 com conforto.  ",
+      preparation: "Raspar com lâmina 24h antes.",
+      sessionsInfo: "8 a 10 sessões.",
+      contraindications: "Não realizamos em gestantes.",
+      faq: [
+        { question: "Dói?", answer: "Sensação leve graças à ponteira resfriada." },
+        { question: "", answer: "Inválida sem pergunta" },
+      ],
+      requireEvalForClinical: true,
+    });
+    const parsed = parseServiceKnowledge(serialized);
+    expect(parsed.howItWorks).toBe("Laser de diodo resfriado com conforto.");
+    expect(parsed.faq).toHaveLength(1);
+    expect(isServiceKnowledgeActive(parsed)).toBe(true);
+    expect(isServiceKnowledgeActive({ ...parsed, enabled: false })).toBe(false);
+
+    // Clinical safety detection
+    expect(asksClinicalOrSensitiveQuestion("Estou grávida, posso fazer depilação a laser?")).toBe(true);
+    expect(asksClinicalOrSensitiveQuestion("Tomo Roacutan, tem problema fazer limpeza de pele?")).toBe(true);
+    expect(asksClinicalOrSensitiveQuestion("Estou amamentando, posso fazer progressiva?")).toBe(true);
+    expect(asksClinicalOrSensitiveQuestion("Como funciona a depilação a laser?")).toBe(false);
+    expect(asksClinicalOrSensitiveQuestion("Quero agendar depilação amanhã às 14h")).toBe(false);
+
+    // Service details detection
+    expect(asksServiceDetails("Como funciona a depilação a laser?")).toBe(true);
+    expect(asksServiceDetails("Preciso raspar antes da sessão?")).toBe(true);
+    expect(asksServiceDetails("Quais cuidados depois da sessão?")).toBe(true);
+    expect(asksServiceDetails("Quantas sessões são necessárias?")).toBe(true);
+  });
+
+  it("injeta a base aprovada no prompt e responde dúvidas técnicas e clínicas com segurança no fallback local", () => {
+    const laserKnowledge = parseServiceKnowledge(
+      serializeServiceKnowledge({
+        enabled: true,
+        howItWorks: "Usamos laser de diodo com ponteira resfriada que atua direto na raiz do pelo.",
+        preparation: "Raspe com lâmina 24h antes e não use cera.",
+        sessionsInfo: "Média de 8 a 10 sessões a cada 30 dias.",
+        contraindications: "Não aplicamos em gestantes ou sobre pele recém-bronzeada.",
+        faq: [{ question: "Depilação a laser dói?", answer: "A ponteira resfriada torna a sessão bem confortável." }],
+        requireEvalForClinical: true,
+      }),
+    );
+
+    const kbCatalog = {
+      salon: "Studio Aurora",
+      city: "Atibaia",
+      hours: "09:00 às 19:00",
+      services: [
+        {
+          id: "svc-laser",
+          name: "Depilação a Laser",
+          durationMin: 30,
+          price: "R$ 150,00",
+          professionals: ["Sandy"],
+          aftercare: "Evite sol direto por 7 dias e use protetor FPS 50+.",
+          knowledge: laserKnowledge,
+        },
+      ],
+      professionals: [
+        { name: "Sandy", nickname: null, specialty: "Estética", services: ["Depilação a Laser"], today: ["14:00"], tomorrow: [] },
+      ],
+    };
+
+    const promptBlock = formatServiceKnowledgeForPrompt(kbCatalog.services, { focusServiceNames: ["Depilação a Laser"] });
+    expect(promptBlock).toContain("BASE DE CONHECIMENTO OFICIAL DOS SERVIÇOS");
+    expect(promptBlock).toContain("laser de diodo com ponteira resfriada");
+    expect(promptBlock).toContain("Raspe com lâmina 24h antes");
+    expect(formatSingleServiceKnowledge(kbCatalog.services[0])).toContain("Evite sol direto por 7 dias");
+
+    const systemPrompt = buildReceptionistSystemPrompt(
+      { ...DEFAULT_RECEPTIONIST, name: "Luna" },
+      kbCatalog,
+      null,
+      { focusServiceNames: ["Depilação a Laser"], hasKnowledgeTool: true, clinicalQuestionDetected: true },
+    );
+    expect(systemPrompt).toContain("REGRA DE INFORMAÇÕES TÉCNICAS E SEGURANÇA CLÍNICA");
+    expect(systemPrompt).toContain("get_service_knowledge");
+    expect(systemPrompt).toContain("ATENÇÃO NESTA MENSAGEM");
+
+    const cfg = normalizeReceptionist({ name: "Luna", emoji: "nenhum" });
+    const howReply = localReceptionistReply({
+      config: cfg,
+      catalog: kbCatalog,
+      incoming: "Como funciona a depilação a laser?",
+    });
+    expect(howReply.handover).toBe(false);
+    expect(howReply.text).toContain("laser de diodo com ponteira resfriada");
+
+    const prepReply = localReceptionistReply({
+      config: cfg,
+      catalog: kbCatalog,
+      incoming: "Preciso raspar antes da depilação a laser?",
+    });
+    expect(prepReply.handover).toBe(false);
+    expect(prepReply.text).toContain("lâmina 24h antes");
+
+    const clinicalReply = localReceptionistReply({
+      config: cfg,
+      catalog: kbCatalog,
+      incoming: "Estou grávida, posso fazer depilação a laser?",
+    });
+    expect(clinicalReply.handover).toBe(true);
+    expect(clinicalReply.text).toMatch(/avaliação técnica/i);
+    expect(clinicalReply.text).toContain("gestantes");
+  });
+});
+
 
 
 

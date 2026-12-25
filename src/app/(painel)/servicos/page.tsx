@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { ensureSeoAndMarketingWhatsAppColumns, prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
 import { canAccess } from "@/lib/permissions";
 import { ServiceBoard } from "@/components/servicos/service-board";
@@ -6,6 +6,7 @@ import { loadPlatformModules } from "@/lib/platform-modules-server";
 
 export default async function ServicosPage() {
   const { session, access } = await requireTenant();
+  await ensureSeoAndMarketingWhatsAppColumns();
   const [modules, services, categories, products] = await Promise.all([
     loadPlatformModules(),
     prisma.service.findMany({
@@ -41,6 +42,7 @@ export default async function ServicosPage() {
         favorite: s.favorite,
         description: s.description,
         aftercare: s.aftercare,
+        aiKnowledgeJson: s.aiKnowledgeJson,
         returnAfterDays: s.returnAfterDays,
         priceType: s.priceType,
         imageUrl: s.imageUrl,

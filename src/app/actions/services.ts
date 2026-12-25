@@ -1,15 +1,20 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/db";
+import { ensureSeoAndMarketingWhatsAppColumns, prisma } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
 import { canAccess } from "@/lib/permissions";
 import { parseBRLToCents } from "@/lib/money";
 import { roundStockQty } from "@/lib/stock";
+import { parseServiceKnowledge, serializeServiceKnowledge } from "@/lib/service-knowledge";
 
 export async function upsertService(formData: FormData) {
-  const { session } = await requireTenant();
+  const { session, access } = await requireTenant();
+  await ensureSeoAndMarketingWhatsAppColumns();
   const id = String(formData.get("id") ?? "");
+  if (!canAccess(access, "services", id ? "edit" : "create")) {
+    return { error: "Você não tem permissão para alterar serviços." };
+  }
   const name = String(formData.get("name") ?? "").trim();
   const durationMin = Number(formData.get("durationMin") ?? 15);
   const safeDuration = Number.isFinite(durationMin) && durationMin > 0 ? durationMin : 15;
@@ -70,6 +75,11 @@ export async function upsertService(formData: FormData) {
     .filter(([productId]) => validProductIds.has(productId))
     .map(([productId, quantity]) => ({ productId, quantity }));
 
+  const hasAiKnowledge = formData.has("aiKnowledgeJson");
+  const aiKnowledgeJson = hasAiKnowledge
+    ? serializeServiceKnowledge(parseServiceKnowledge(String(formData.get("aiKnowledgeJson") ?? "")))
+    : undefined;
+
   const data = {
     name,
     durationMin: safeDuration,
@@ -87,6 +97,7 @@ export async function upsertService(formData: FormData) {
     active,
     onlineBooking,
     favorite,
+    ...(aiKnowledgeJson !== undefined ? { aiKnowledgeJson } : {}),
     fiscalCode: String(formData.get("fiscalCode") ?? "").trim() || null,
     issPct: toNullableInt(formData.get("issPct")),
   };
@@ -119,11 +130,51 @@ export async function upsertService(formData: FormData) {
     return { error: "Não foi possível salvar o serviço. Confira os campos e tente de novo." };
   }
   revalidatePath("/servicos");
+  revalidatePath("/recepcionista");
   revalidatePath("/estoque");
   revalidatePath("/agenda");
   revalidatePath("/comandas");
   revalidatePath("/comissoes");
   return { ok: true };
+}
+
+export async function saveServiceKnowledge(formData: FormData) {
+  const { session, access } = await requireTenant();
+  if (!canAccess(access, "services", "edit") && !canAccess(access, "receptionist", "edit")) {
+    return { error: "Sem permissão para editar a base de conhecimento dos serviços." };
+  }
+  await ensureSeoAndMarketingWhatsAppColumns();
+
+  const serviceId = String(formData.get("serviceId") ?? "").trim();
+  if (!serviceId) return { error: "Serviço inválido." };
+
+  const existing = await prisma.service.findFirst({
+    where: { id: serviceId, tenantId: session.tenantId },
+    select: { id: true },
+  });
+  if (!existing) return { error: "Serviço não encontrado." };
+
+  const rawKnowledge = String(formData.get("aiKnowledgeJson") ?? "{}");
+  const normalizedJson = serializeServiceKnowledge(parseServiceKnowledge(rawKnowledge));
+  const aftercare = String(formData.get("aftercare") ?? "").trim().slice(0, 700) || null;
+
+  try {
+    await prisma.service.update({
+      where: { id: existing.id },
+      data: {
+        aiKnowledgeJson: normalizedJson,
+        aftercare,
+      },
+    });
+  } catch (err) {
+    console.error("saveServiceKnowledge", err);
+    return { error: "Não foi possível salvar a ficha técnica do serviço." };
+  }
+
+  revalidatePath("/servicos");
+  revalidatePath("/recepcionista");
+  revalidatePath("/atendimento");
+  return { ok: true as const };
 }
 
 export async function toggleService(id: string, active: boolean) {

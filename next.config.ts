@@ -77,6 +77,7 @@ const nextConfig: NextConfig = {
   experimental: {
     cpus: 2,
     webpackMemoryOptimizations: true,
+    optimizePackageImports: ["lucide-react", "recharts", "date-fns"],
     serverActions: {
       bodySizeLimit: "8mb",
       allowedOrigins: buildAllowedServerActionOrigins(),

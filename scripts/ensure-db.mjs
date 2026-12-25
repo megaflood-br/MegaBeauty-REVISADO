@@ -118,8 +118,18 @@ function writeStamp(dbFilePath) {
   }
 }
 
+function hasGeneratedPrismaClient() {
+  if (!fs.existsSync(prismaClientEntryPath)) return false;
+  try {
+    const sample = fs.readFileSync(prismaClientEntryPath, "utf8").slice(0, 512);
+    return !sample.includes("did not initialize yet");
+  } catch {
+    return false;
+  }
+}
+
 export function getDbSetupPlan() {
-  const needsGenerate = !fs.existsSync(prismaClientEntryPath);
+  const needsGenerate = !hasGeneratedPrismaClient();
   const databaseUrl = resolveDatabaseUrl();
   if (!databaseUrl.startsWith("file:")) {
     return {

@@ -34,6 +34,7 @@ import {
   type OnboardingStep,
   type OnboardingTourStatus,
 } from "@/lib/onboarding";
+import { useSidebarCollapsed } from "@/components/sidebar-layout";
 import { cn } from "@/lib/utils";
 
 type TourMode = "closed" | "modal" | "dock";
@@ -233,31 +234,51 @@ export function OnboardingProvider({
 
 export function SidebarTourTrigger() {
   const onboarding = useOnboarding();
+  const collapsed = useSidebarCollapsed();
   if (!onboarding || !onboarding.state.canRunTour || onboarding.state.totalCount === 0) {
     return null;
   }
   const { state, openModal, mode } = onboarding;
   const remaining = state.totalCount - state.completedCount;
+  const label = remaining > 0 ? "Tour e recursos" : "Rever tour e recursos";
 
   return (
-    <div className="border-t border-white/10 px-3 py-2.5">
+    <div className={cn("border-t border-white/[0.08] py-2.5", collapsed ? "px-3 md:px-2" : "px-3")}>
       <button
         type="button"
         onClick={() => openModal(state.nextStepIndex, "setup")}
+        title={collapsed ? `${label} (${state.completedCount}/${state.totalCount})` : undefined}
+        aria-label={`${label} (${state.completedCount} de ${state.totalCount})`}
         className={cn(
-          "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wine",
+          "relative flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wine",
+          collapsed && "md:mx-auto md:h-10 md:w-10 md:justify-center md:gap-0 md:p-0",
           mode !== "closed"
-            ? "bg-white/15 text-white"
-            : "bg-white/[0.06] text-slate-200 hover:bg-white/10 hover:text-white",
+            ? "border-white/15 bg-white/15 text-white"
+            : "border-white/[0.07] bg-white/[0.045] text-slate-200 hover:border-white/15 hover:bg-white/[0.1] hover:text-white",
         )}
       >
-        <Compass size={16} className="shrink-0 text-rose" />
-        <span className="min-w-0 flex-1 truncate">
-          {remaining > 0 ? "Tour e recursos" : "Rever tour e recursos"}
+        <span
+          className={cn(
+            "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose/15 text-rose",
+            collapsed && "md:h-auto md:w-auto md:bg-transparent",
+          )}
+        >
+          <Compass size={16} strokeWidth={1.85} className="shrink-0" />
         </span>
-        <span className="shrink-0 font-mono text-[11px] tabular-nums text-slate-300">
+        <span className={cn("min-w-0 flex-1 truncate", collapsed && "md:hidden")}>{label}</span>
+        <span
+          className={cn(
+            "shrink-0 font-mono text-[11px] tabular-nums text-slate-300",
+            collapsed && "md:hidden",
+          )}
+        >
           {state.completedCount}/{state.totalCount}
         </span>
+        {collapsed && remaining > 0 ? (
+          <span className="hidden md:flex absolute -top-1 -right-1 h-4 min-w-4 items-center justify-center rounded-full bg-rose px-1 font-mono text-[9px] font-bold leading-none tabular-nums text-white ring-2 ring-[#090e1a]">
+            {remaining}
+          </span>
+        ) : null}
       </button>
     </div>
   );

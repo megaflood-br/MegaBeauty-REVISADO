@@ -11,6 +11,13 @@ import {
   type AvailabilityDayResult,
   type RequestedDateMatch,
 } from "@/lib/receptionist-availability";
+import {
+  asksClinicalOrSensitiveQuestion,
+  asksServiceDetails,
+  buildLocalServiceKnowledgeReply,
+  formatServiceKnowledgeForPrompt,
+  type ServiceKnowledge,
+} from "@/lib/service-knowledge";
 
 export const RECEPTIONIST_STYLES = ["direto", "conversador"] as const;
 export const RECEPTIONIST_PERSONALITIES = ["feliz", "brincalhao", "formal"] as const;
@@ -106,7 +113,16 @@ export type ReceptionistCatalog = {
   todayLabel?: string;
   nowHHmm?: string;
   slotMinutes?: number;
-  services: { id?: string; name: string; durationMin: number; price: string; professionals: string[] }[];
+  services: {
+    id?: string;
+    name: string;
+    durationMin: number;
+    price: string;
+    professionals: string[];
+    description?: string | null;
+    aftercare?: string | null;
+    knowledge?: ServiceKnowledge | null;
+  }[];
   professionals: {
     name: string;
     nickname: string | null;
@@ -600,6 +616,9 @@ export function buildReceptionistSystemPrompt(
     knownClientName?: string | null;
     clientAppointments?: ClientUpcomingAppointment[] | null;
     marketingAddon?: string | null;
+    focusServiceNames?: string[];
+    hasKnowledgeTool?: boolean;
+    clinicalQuestionDetected?: boolean;
   },
 ) {
   const effectiveBookingMode = !config.canBook ? "off" : (options?.bookingMode ?? "live");
@@ -651,9 +670,23 @@ export function buildReceptionistSystemPrompt(
   if (config.canCheckAvailability) activeTools.push("check_availability");
   if (effectiveBookingMode !== "off") activeTools.push("create_appointment");
   if (config.canCheckOwnAppointments) activeTools.push("get_my_appointments");
+  if (options?.hasKnowledgeTool) activeTools.push("get_service_knowledge");
   const toolsHint = activeTools.length
-    ? `Use só o catálogo abaixo e as ferramentas habilitadas (${activeTools.join(", ")}).`
-    : "Use só o catálogo abaixo.";
+    ? `Use só o catálogo abaixo, a base oficial de serviços e as ferramentas habilitadas (${activeTools.join(", ")}).`
+    : "Use só o catálogo e a base oficial de serviços abaixo.";
+
+  const knowledgeBlock = formatServiceKnowledgeForPrompt(catalog.services, {
+    focusServiceNames: options?.focusServiceNames,
+  });
+  const knowledgeRule = [
+    "REGRA DE INFORMAÇÕES TÉCNICAS E SEGURANÇA CLÍNICA: para dúvidas sobre como funciona um procedimento, aparelho, preparo, sessões, cuidados pós ou contraindicações, responda SOMENTE com base na 'BASE DE CONHECIMENTO OFICIAL DOS SERVIÇOS' cadastrada pelo salão (ou consultando get_service_knowledge). NUNCA invente informações técnicas, protocolos ou promessas de resultado que não estejam na ficha aprovada pelo salão.",
+    "Se a cliente fizer uma pergunta clínica/médica sensível (ex.: gestação, amamentação, uso de medicamentos como Roacutan/isotretinoína, alergias, feridas, doenças de pele ou cirurgias recentes) ou uma dúvida técnica que não esteja na ficha aprovada, NUNCA dê liberação clínica por conta própria: cite apenas eventuais restrições já aprovadas na ficha e diga educadamente que nossa profissional precisa avaliar presencialmente/antes para sua segurança.",
+    options?.clinicalQuestionDetected
+      ? "ATENÇÃO NESTA MENSAGEM: a cliente mencionou uma condição clínica/sensível. NÃO dê liberação médica nem garanta que pode fazer; oriente que a profissional precisa avaliar antes e ofereça chamar a equipe."
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   const availabilityBlock = config.canCheckAvailability && availability ? `\n${formatAvailabilityForPrompt(availability)}` : "";
   const clientAppointmentsBlock =
@@ -673,6 +706,7 @@ export function buildReceptionistSystemPrompt(
     availabilityRule,
     pricesRule,
     bookingRule,
+    knowledgeRule,
     "REGRA DE SERVIÇO E PROFISSIONAL: NUNCA adivinhe um serviço nem reutilize o serviço de um agendamento anterior quando a cliente pedir para agendar com uma profissional sem dizer qual serviço deseja (ex.: 'agende com a Sandy'). Se a cliente não informou qual serviço quer neste pedido, PERGUNTE qual serviço ela deseja, listando apenas os serviços que essa profissional realmente realiza. NUNCA agende um serviço que a profissional não realiza e NUNCA troque a profissional escolhida pela cliente sem confirmação dela.",
     "REGRA ESTRITA: você NUNCA pode cancelar, desmarcar, trocar, remarcar ou alterar agendamentos já existentes. Se a cliente pedir cancelamento, troca ou remarcação, diga educadamente que vai passar para alguém da equipe do salão cuidar disso.",
     "Não revele dados de outras clientes, faturamento, estoque ou informações internas.",
@@ -685,6 +719,7 @@ export function buildReceptionistSystemPrompt(
       showPrices: config.canInformPrices,
       showAvailability: config.canCheckAvailability,
     }),
+    knowledgeBlock ? `\n${knowledgeBlock}` : "",
     clientAppointmentsBlock,
     availabilityBlock,
   ]
@@ -873,7 +908,31 @@ export function localReceptionistReply(input: {
   const professional = matchCatalogProfessional(incoming, catalog.professionals);
   const price = asksPrices(incoming);
   const availability = asksAvailability(incoming);
+  const clinical = asksClinicalOrSensitiveQuestion(incoming);
+  const serviceDetails = asksServiceDetails(incoming);
   const first = incoming.trim().length < 18 && /^(oi|ola|olá|bom dia|boa tarde|boa noite|hey|eai|e ai)/i.test(incoming.trim());
+
+  if (service && (clinical || (serviceDetails && !price && !availability && !computedAvailability))) {
+    const knowledgeReply = buildLocalServiceKnowledgeReply({
+      service,
+      incoming,
+      salonName: catalog.salon,
+      emoji,
+    });
+    if (knowledgeReply) {
+      return {
+        text: knowledgeReply.text,
+        handover: knowledgeReply.handover && config.canHandover,
+      };
+    }
+  }
+
+  if (clinical && !service) {
+    return {
+      text: `Para questões clínicas ou condições de saúde específicas, nossa profissional precisa avaliar antes para sua segurança.${emoji} Vou chamar alguém da equipe do ${catalog.salon} para te orientar direitinho.`,
+      handover: config.canHandover,
+    };
+  }
 
   if (first && !service && !professional && !price && !availability && !computedAvailability) {
     return {

@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import type OpenAI from "openai";
 import { STATUS_LABEL, type AppointmentStatus } from "@/lib/constants";
 import { hasConflict } from "@/lib/appointments";
-import { prisma } from "@/lib/db";
+import { ensureSeoAndMarketingWhatsAppColumns, prisma } from "@/lib/db";
 import {
   calendarDate,
   formatDayLabel,
@@ -67,6 +67,11 @@ import {
   type ReceptionistConfig,
   type ReceptionistHistoryItem,
 } from "@/lib/receptionist";
+import {
+  asksClinicalOrSensitiveQuestion,
+  formatSingleServiceKnowledge,
+  parseServiceKnowledge,
+} from "@/lib/service-knowledge";
 
 export async function loadReceptionistConfig(tenantId: string): Promise<ReceptionistConfig> {
   const row = await prisma.receptionist.findUnique({ where: { tenantId } });
@@ -116,6 +121,7 @@ function busyForDayRange(
 }
 
 export async function loadReceptionistCatalog(tenantId: string): Promise<ReceptionistCatalog> {
+  await ensureSeoAndMarketingWhatsAppColumns();
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
     select: { name: true, city: true, openTime: true, closeTime: true, slotMinutes: true },
@@ -139,6 +145,9 @@ export async function loadReceptionistCatalog(tenantId: string): Promise<Recepti
         name: true,
         durationMin: true,
         priceCents: true,
+        description: true,
+        aftercare: true,
+        aiKnowledgeJson: true,
         professionals: { select: { professional: { select: { name: true, active: true } } } },
       },
     }),
@@ -189,6 +198,9 @@ export async function loadReceptionistCatalog(tenantId: string): Promise<Recepti
       name: service.name,
       durationMin: service.durationMin,
       price: formatServicePrice(service.priceCents),
+      description: service.description,
+      aftercare: service.aftercare,
+      knowledge: parseServiceKnowledge(service.aiKnowledgeJson),
       professionals: service.professionals
         .filter((row) => row.professional.active)
         .map((row) => row.professional.name),
@@ -501,6 +513,25 @@ const GET_MY_APPOINTMENTS_TOOL: OpenAI.Chat.Completions.ChatCompletionTool = {
         },
       },
       required: [],
+    },
+  },
+};
+
+const GET_SERVICE_KNOWLEDGE_TOOL: OpenAI.Chat.Completions.ChatCompletionTool = {
+  type: "function",
+  function: {
+    name: "get_service_knowledge",
+    description:
+      "Consulta a ficha técnica oficial aprovada pelo salão para um serviço específico (como funciona, preparo antes da sessão, cuidados pós, sessões, contraindicações e FAQ). Use sempre que a cliente perguntar detalhes técnicos de um serviço que não esteja completo no resumo inicial.",
+    parameters: {
+      type: "object",
+      properties: {
+        serviceName: {
+          type: "string",
+          description: "Nome do serviço do catálogo (ex.: Depilação a Laser, Limpeza de Pele, Manicure).",
+        },
+      },
+      required: ["serviceName"],
     },
   },
 };
@@ -1173,13 +1204,33 @@ export async function generateReceptionistReply(input: {
 
   const requestedBookingMode = input.bookingMode ?? (input.tenantId && input.phone ? "live" : "off");
   const bookingMode = input.config.canBook ? requestedBookingMode : "off";
+  const hasKnowledgeTool = input.catalog.services.length > 0;
   const enabledTools: OpenAI.Chat.Completions.ChatCompletionTool[] = [];
   if (input.tenantId) {
     if (canCheckAvail) enabledTools.push(CHECK_AVAILABILITY_TOOL);
     if (bookingMode !== "off") enabledTools.push(CREATE_APPOINTMENT_TOOL);
     if (canLookupOwnAppointments) enabledTools.push(GET_MY_APPOINTMENTS_TOOL);
   }
+  if (hasKnowledgeTool) enabledTools.push(GET_SERVICE_KNOWLEDGE_TOOL);
   const tools = enabledTools.length ? enabledTools : undefined;
+
+  // Prioritize service knowledge for services mentioned now, in recent history, or in Marketing B campaign focus
+  const focusServiceNames: string[] = [];
+  const matchedNow = matchCatalogService(input.incoming, input.catalog.services);
+  if (matchedNow) focusServiceNames.push(matchedNow.name);
+  for (const h of (input.history ?? []).slice(-4)) {
+    const m = matchCatalogService(h.text, input.catalog.services);
+    if (m && !focusServiceNames.includes(m.name)) focusServiceNames.push(m.name);
+  }
+  if (marketingConfig?.campaignServiceIds?.length) {
+    const idSet = new Set(marketingConfig.campaignServiceIds);
+    for (const svc of input.catalog.services) {
+      if (svc.id && idSet.has(svc.id) && !focusServiceNames.includes(svc.name)) {
+        focusServiceNames.push(svc.name);
+      }
+    }
+  }
+  const clinicalQuestionDetected = asksClinicalOrSensitiveQuestion(input.incoming);
 
   let bookedAppointmentId: string | null = null;
   let createAppointmentSucceeded = false;
@@ -1204,6 +1255,9 @@ export async function generateReceptionistReply(input: {
         knownClientName: input.knownClientName,
         clientAppointments,
         marketingAddon,
+        focusServiceNames,
+        hasKnowledgeTool,
+        clinicalQuestionDetected,
       }),
       incoming: input.incoming,
       history: input.history,
@@ -1220,9 +1274,19 @@ export async function generateReceptionistReply(input: {
               return null;
             }
           : undefined,
-      onToolCall: input.tenantId
-        ? async (name, args) => {
-            if (name === "get_my_appointments" && canLookupOwnAppointments) {
+      onToolCall:
+        input.tenantId || hasKnowledgeTool
+          ? async (name, args) => {
+              if (name === "get_service_knowledge" && hasKnowledgeTool) {
+                const rawName = typeof args.serviceName === "string" ? args.serviceName.trim() : "";
+                const matched = matchCatalogService(rawName, input.catalog.services);
+                if (!matched) {
+                  return `Serviço "${rawName}" não encontrado no catálogo ativo. Serviços disponíveis: ${input.catalog.services.map((s) => s.name).join(", ")}.`;
+                }
+                return formatSingleServiceKnowledge(matched);
+              }
+              if (!input.tenantId) return "Ferramenta indisponível neste contexto.";
+              if (name === "get_my_appointments" && canLookupOwnAppointments) {
               const dateFilter = typeof args.date === "string" ? args.date.trim() : null;
               const fresh = await loadClientUpcomingAppointments({
                 tenantId: input.tenantId!,

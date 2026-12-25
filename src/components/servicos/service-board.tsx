@@ -9,6 +9,7 @@ import { ServiceDrawer } from "@/components/servicos/service-drawer";
 import { deleteService, toggleServiceFavorite } from "@/app/actions/services";
 import { formatBRL } from "@/lib/money";
 import { minutesToLabel } from "@/lib/dates";
+import { isServiceKnowledgeActive, parseServiceKnowledge } from "@/lib/service-knowledge";
 import { cn, initials } from "@/lib/utils";
 import type { ServiceFormValue } from "@/components/servicos/types";
 
@@ -146,9 +147,14 @@ export function ServiceBoard({
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="truncate font-medium text-blue-700">{s.name}</span>
                           <Tag size={14} className="shrink-0 text-slate-400" />
+                          {isServiceKnowledgeActive(parseServiceKnowledge(s.aiKnowledgeJson), s.aftercare) ? (
+                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                              Base IA
+                            </span>
+                          ) : null}
                         </div>
                         <div className="text-xs text-ink-soft">
                           {s.categoryName ?? "Sem categoria"} · {minutesToLabel(s.durationMin)}

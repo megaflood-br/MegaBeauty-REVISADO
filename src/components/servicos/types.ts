@@ -12,6 +12,7 @@ export type ServiceFormValue = {
   favorite: boolean;
   description: string | null;
   aftercare: string | null;
+  aiKnowledgeJson: string;
   returnAfterDays: number | null;
   priceType: string;
   imageUrl: string | null;

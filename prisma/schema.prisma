@@ -394,6 +394,7 @@ model Service {
   imageUrl      String?
   onlineBooking Boolean  @default(true)
   description   String?
+  aiKnowledgeJson String @default("{}")
   fiscalCode    String?
   issPct        Int?
   createdAt     DateTime @default(now())

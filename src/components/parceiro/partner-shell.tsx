@@ -3,13 +3,14 @@
 import { FolderOpen, Handshake, Link2, Palette, LayoutDashboard, Megaphone, Users, Wallet } from "lucide-react";
 import { stopImpersonation } from "@/app/actions/platform";
 import { ConfirmProvider } from "@/components/confirm-dialog";
-import { SidebarLayout, type SidebarNavItem } from "@/components/sidebar-layout";
+import { SidebarLayout, useSidebarSurface, type SidebarNavItem } from "@/components/sidebar-layout";
 import {
   OnboardingProvider,
   SidebarTourTrigger,
   useOnboarding,
 } from "@/components/onboarding/onboarding-provider";
 import type { OnboardingState } from "@/lib/onboarding";
+import { cn } from "@/lib/utils";
 
 const NAV: SidebarNavItem[] = [
   { href: "/parceiro", label: "Painel", icon: LayoutDashboard, exact: true },
@@ -20,6 +21,24 @@ const NAV: SidebarNavItem[] = [
   { href: "/parceiro/clientes", label: "Clientes", icon: Users },
   { href: "/parceiro/financeiro", label: "Financeiro", icon: Wallet },
 ];
+
+function PartnerHeaderBadge() {
+  const surface = useSidebarSurface();
+  const isLight = surface === "light";
+  return (
+    <span
+      title="Painel de Parceiro"
+      className={cn(
+        "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border",
+        isLight
+          ? "border-line bg-paper text-ink-soft shadow-2xs"
+          : "border-white/[0.08] bg-white/[0.045] text-slate-300",
+      )}
+    >
+      <Handshake size={17} strokeWidth={1.75} />
+    </span>
+  );
+}
 
 function PartnerShellLayout({
   children,
@@ -42,7 +61,7 @@ function PartnerShellLayout({
       title={brandName}
       userName={userName}
       items={items}
-      headerAction={<Handshake size={16} className="text-slate-400" />}
+      headerAction={<PartnerHeaderBadge />}
       footerAction={<SidebarTourTrigger />}
       highlightedHref={onboarding?.highlightedHref ?? null}
       banner={

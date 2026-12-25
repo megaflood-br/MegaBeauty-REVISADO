@@ -119,6 +119,7 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
   const professionalFields = models?.Professional?.fields;
   const clientFields = models?.Client?.fields;
   const marketingRecipientFields = models?.MarketingRecipient?.fields;
+  const serviceFields = models?.Service?.fields;
   return Boolean(
     productFields?.some((field) => field.name === "imageUrl") &&
       tenantFields?.some((field) => field.name === "servedCities") &&
@@ -152,7 +153,8 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
       tenantFields?.some((field) => field.name === "mktHealthJson") &&
       conversationFields?.some((field) => field.name === "whatsappLine") &&
       clientFields?.some((field) => field.name === "marketingOptOutAt") &&
-      marketingRecipientFields?.some((field) => field.name === "nextAttemptAt"),
+      marketingRecipientFields?.some((field) => field.name === "nextAttemptAt") &&
+      serviceFields?.some((field) => field.name === "aiKnowledgeJson"),
   );
 }
 
@@ -400,6 +402,15 @@ export async function ensureSeoAndMarketingWhatsAppColumns(): Promise<void> {
         }
         await unscopedPrisma.$executeRawUnsafe(
           `CREATE INDEX IF NOT EXISTS "MarketingRecipient_tenantId_status_nextAttemptAt_idx" ON "MarketingRecipient"("tenantId", "status", "nextAttemptAt")`,
+        );
+      }
+
+      const serviceCols = await unscopedPrisma.$queryRawUnsafe<{ name: string }[]>(
+        `PRAGMA table_info("Service")`,
+      );
+      if (serviceCols.length > 0 && !serviceCols.some((c) => c.name === "aiKnowledgeJson")) {
+        await unscopedPrisma.$executeRawUnsafe(
+          `ALTER TABLE "Service" ADD COLUMN "aiKnowledgeJson" TEXT NOT NULL DEFAULT '{}'`,
         );
       }
     })().catch((err) => {
