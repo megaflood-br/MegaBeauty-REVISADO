@@ -42,6 +42,12 @@ export async function savePlatformBrand(formData: FormData) {
       ? (await saveTenantLogo(`${tenant.id}-pwa-maskable`, maskableRaw, current.pwaIconMaskableUrl || null)) ?? ""
       : ((await saveTenantLogo(`${tenant.id}-pwa-maskable`, null, current.pwaIconMaskableUrl || null)), "");
 
+    const pwaSplashEnabled = String(formData.get("pwaSplashEnabled") ?? "1") === "1";
+    const rawSplashTheme = String(formData.get("pwaSplashTheme") ?? "");
+    const pwaSplashTheme: "dark" | "light" | "brand" =
+      rawSplashTheme === "light" || rawSplashTheme === "brand" ? rawSplashTheme : "dark";
+    const pwaSplashTagline = String(formData.get("pwaSplashTagline") ?? "").trim().slice(0, 60);
+
     nextSeoJson = serializePlatformSeo(
       {
         ...current,
@@ -50,6 +56,9 @@ export async function savePlatformBrand(formData: FormData) {
         pwaIcon512Url,
         pwaIconMaskableUrl,
         pwaIconBgColor,
+        pwaSplashEnabled,
+        pwaSplashTheme,
+        pwaSplashTagline,
       },
       brandName,
     );
@@ -228,6 +237,9 @@ export async function savePlatformSeo(formData: FormData) {
       pwaIcon512Url,
       pwaIconMaskableUrl,
       pwaIconBgColor,
+      pwaSplashEnabled: current.pwaSplashEnabled,
+      pwaSplashTheme: current.pwaSplashTheme,
+      pwaSplashTagline: current.pwaSplashTagline,
       twitterHandle,
       twitterCard: String(formData.get("twitterCard") ?? "") === "summary" ? "summary" : "summary_large_image",
       googleVerification,

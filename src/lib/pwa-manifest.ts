@@ -103,3 +103,20 @@ export function manifestVersionTag(input: {
   }
   return (hash >>> 0).toString(36);
 }
+
+export type PwaSplashTheme = "dark" | "light" | "brand";
+
+export function resolveSplashBackgroundColor(input: {
+  theme: PwaSplashTheme;
+  primary?: string | null;
+  iconBgColor?: string | null;
+}): string {
+  if (input.theme === "dark") return "#0b1120";
+  if (input.theme === "brand") {
+    const primary = (input.primary ?? "").trim();
+    return /^#[0-9a-f]{6}$/i.test(primary) ? primary : "#ff0447";
+  }
+  const light = (input.iconBgColor ?? "").trim();
+  return /^#[0-9a-f]{6}$/i.test(light) ? light : "#ffffff";
+}
+

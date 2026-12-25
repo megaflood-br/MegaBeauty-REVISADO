@@ -1,12 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ImageIcon, Smartphone } from "lucide-react";
+import { ImageIcon, Play, Smartphone } from "lucide-react";
 import { savePlatformBrand } from "@/app/actions/platform-brand";
+import { PwaSplashScreen } from "@/components/pwa-splash-screen";
 import { Button, Card, Field, Input } from "@/components/ui";
 import { generatePwaIconPack, readBrandLogo } from "@/lib/product-photo";
 import { SYSTEM_BRAND_NAME, SYSTEM_FAVICON, SYSTEM_LOGO, SYSTEM_LOGO_DARK, SYSTEM_PRIMARY } from "@/lib/branding";
-import { manifestShortName } from "@/lib/pwa-manifest";
+import { manifestShortName, type PwaSplashTheme } from "@/lib/pwa-manifest";
 import { useRouter } from "next/navigation";
 
 export function AppearanceBoard({
@@ -19,6 +20,9 @@ export function AppearanceBoard({
   pwaIcon512Url = "",
   pwaIconMaskableUrl = "",
   pwaIconBgColor = "#ffffff",
+  pwaSplashEnabled = true,
+  pwaSplashTheme = "dark",
+  pwaSplashTagline = "",
   primary,
 }: {
   brandName: string;
@@ -30,6 +34,9 @@ export function AppearanceBoard({
   pwaIcon512Url?: string;
   pwaIconMaskableUrl?: string;
   pwaIconBgColor?: string;
+  pwaSplashEnabled?: boolean;
+  pwaSplashTheme?: PwaSplashTheme;
+  pwaSplashTagline?: string;
   primary: string;
 }) {
   const router = useRouter();
@@ -51,6 +58,12 @@ export function AppearanceBoard({
   const [iconMaskable, setIconMaskable] = useState(pwaIconMaskableUrl || "");
   const [iconBg, setIconBg] = useState(pwaIconBgColor || "#ffffff");
   const [iconBusy, setIconBusy] = useState(false);
+
+  // Animated PWA splash screen
+  const [splashEnabled, setSplashEnabled] = useState(pwaSplashEnabled);
+  const [splashTheme, setSplashTheme] = useState<PwaSplashTheme>(pwaSplashTheme);
+  const [splashTagline, setSplashTagline] = useState(pwaSplashTagline);
+  const [previewSplash, setPreviewSplash] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -121,6 +134,9 @@ export function AppearanceBoard({
     formData.set("pwaIcon512Url", icon512);
     formData.set("pwaIconMaskableUrl", iconMaskable);
     formData.set("pwaIconBgColor", iconBg);
+    formData.set("pwaSplashEnabled", splashEnabled ? "1" : "0");
+    formData.set("pwaSplashTheme", splashTheme);
+    formData.set("pwaSplashTagline", splashTagline.trim().slice(0, 60));
     await savePlatformBrand(formData);
     setBusy(false);
     setSaved(true);
@@ -401,6 +417,83 @@ export function AppearanceBoard({
             <p className="text-[11px] leading-relaxed text-ink-soft">
               Dica: depois de salvar, quem já tinha o aplicativo instalado no celular só precisa remover o atalho antigo da tela inicial e instalar novamente para o Android/iPhone atualizar o ícone.
             </p>
+
+            <div className="space-y-3 border-t border-line pt-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-ink">
+                  <input
+                    type="checkbox"
+                    checked={splashEnabled}
+                    onChange={(event) => {
+                      setSplashEnabled(event.target.checked);
+                      setSaved(false);
+                    }}
+                    className="h-4 w-4 rounded border-line accent-wine"
+                  />
+                  Tela de abertura animada (Splash Screen) ao iniciar o app
+                </label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => setPreviewSplash(true)}
+                >
+                  <Play size={12} /> Pré-visualizar abertura
+                </Button>
+              </div>
+
+              {splashEnabled ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <span className="text-xs font-medium text-ink-soft">Tema da abertura</span>
+                    <div className="flex gap-1.5">
+                      {(
+                        [
+                          { id: "dark", label: "Escuro" },
+                          { id: "light", label: "Claro" },
+                          { id: "brand", label: "Cor da marca" },
+                        ] as const
+                      ).map((option) => {
+                        const active = splashTheme === option.id;
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            onClick={() => {
+                              setSplashTheme(option.id);
+                              setSaved(false);
+                            }}
+                            className={
+                              active
+                                ? "rounded-lg border border-wine bg-white px-2.5 py-1.5 text-xs font-semibold text-wine shadow-2xs"
+                                : "rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink-soft hover:border-wine/50 hover:text-ink"
+                            }
+                          >
+                            {option.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-ink-soft" htmlFor="pwaSplashTagline">
+                      Subtítulo curto (opcional)
+                    </label>
+                    <Input
+                      id="pwaSplashTagline"
+                      value={splashTagline}
+                      maxLength={60}
+                      onChange={(event) => {
+                        setSplashTagline(event.target.value);
+                        setSaved(false);
+                      }}
+                      placeholder="Ex: Gestão inteligente para salões"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+              ) : null}
+            </div>
           </div>
 
           <Field label="Cor primária">
@@ -458,6 +551,19 @@ export function AppearanceBoard({
           </Button>
         </form>
       </Card>
+
+      {previewSplash ? (
+        <PwaSplashScreen
+          enabled
+          preview
+          theme={splashTheme}
+          brandName={name.trim() || SYSTEM_BRAND_NAME}
+          tagline={splashTagline.trim()}
+          iconUrl={previewStandardIcon}
+          primaryColor={color}
+          onFinish={() => setPreviewSplash(false)}
+        />
+      ) : null}
     </div>
   );
 }

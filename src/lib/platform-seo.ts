@@ -25,6 +25,9 @@ export type PlatformSeoConfig = {
   pwaIcon512Url: string;
   pwaIconMaskableUrl: string;
   pwaIconBgColor: string;
+  pwaSplashEnabled: boolean;
+  pwaSplashTheme: "dark" | "light" | "brand";
+  pwaSplashTagline: string;
   twitterHandle: string;
   twitterCard: "summary_large_image" | "summary";
   googleVerification: string;
@@ -57,6 +60,9 @@ export function defaultPlatformSeo(brandName?: string | null): PlatformSeoConfig
     pwaIcon512Url: "",
     pwaIconMaskableUrl: "",
     pwaIconBgColor: "#ffffff",
+    pwaSplashEnabled: true,
+    pwaSplashTheme: "dark",
+    pwaSplashTagline: "",
     twitterHandle: "",
     twitterCard: "summary_large_image",
     googleVerification: "",
@@ -202,6 +208,12 @@ export function normalizePlatformSeo(
     pwaIconBgColor: /^#[0-9a-f]{6}$/i.test(String(input.pwaIconBgColor ?? "").trim())
       ? String(input.pwaIconBgColor).trim().toLowerCase()
       : "#ffffff",
+    pwaSplashEnabled: input.pwaSplashEnabled !== false,
+    pwaSplashTheme:
+      input.pwaSplashTheme === "light" || input.pwaSplashTheme === "brand"
+        ? input.pwaSplashTheme
+        : "dark",
+    pwaSplashTagline: String(input.pwaSplashTagline ?? "").trim().replace(/[<>]/g, "").slice(0, 60),
     twitterHandle: sanitizeTwitterHandle(input.twitterHandle),
     twitterCard: input.twitterCard === "summary" ? "summary" : "summary_large_image",
     googleVerification: sanitizeVerificationToken(input.googleVerification),

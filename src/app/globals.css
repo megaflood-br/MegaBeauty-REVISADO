@@ -78,6 +78,102 @@ textarea {
   letter-spacing: -0.03em;
 }
 
+@keyframes pwaSplashIconIn {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.84);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pwaSplashTextIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pwaSplashSheen {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.6;
+  }
+  100% {
+    transform: translateX(220%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes pwaSplashGlow {
+  0%,
+  100% {
+    opacity: 0.32;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 0.56;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes pwaSplashBar {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.pwa-splash-icon {
+  animation: pwaSplashIconIn 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pwa-splash-text {
+  animation: pwaSplashTextIn 520ms cubic-bezier(0.22, 1, 0.36, 1) 180ms both;
+}
+
+.pwa-splash-tagline {
+  animation: pwaSplashTextIn 520ms cubic-bezier(0.22, 1, 0.36, 1) 280ms both;
+}
+
+.pwa-splash-sheen {
+  animation: pwaSplashSheen 1050ms cubic-bezier(0.4, 0, 0.2, 1) 240ms both;
+}
+
+.pwa-splash-glow {
+  animation: pwaSplashGlow 2200ms ease-in-out infinite;
+}
+
+.pwa-splash-bar {
+  animation: pwaSplashBar 1100ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pwa-splash-icon,
+  .pwa-splash-text,
+  .pwa-splash-tagline,
+  .pwa-splash-sheen,
+  .pwa-splash-glow,
+  .pwa-splash-bar {
+    animation: none !important;
+  }
+}
+
 .agenda-scroll {
   position: relative;
   width: 100%;

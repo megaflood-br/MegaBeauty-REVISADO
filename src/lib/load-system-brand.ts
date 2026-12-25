@@ -86,6 +86,9 @@ export async function loadPlatformManifestData() {
     pwaIcon512Url: seo.pwaIcon512Url || null,
     pwaIconMaskableUrl: seo.pwaIconMaskableUrl || null,
     pwaIconBgColor: seo.pwaIconBgColor || "#ffffff",
+    pwaSplashEnabled: seo.pwaSplashEnabled,
+    pwaSplashTheme: seo.pwaSplashTheme,
+    pwaSplashTagline: seo.pwaSplashTagline,
   };
 }
 

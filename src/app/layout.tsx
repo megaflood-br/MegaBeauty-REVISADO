@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import { DM_Sans, Plus_Jakarta_Sans } from "next/font/google";
 import { PwaRegister } from "@/components/pwa-register";
+import { PwaSplashScreen } from "@/components/pwa-splash-screen";
 import { BrandingProvider } from "@/components/branding-provider";
 import { brandCssVars, SYSTEM_BRAND_NAME, SYSTEM_FAVICON, SYSTEM_PRIMARY } from "@/lib/branding";
 import { loadPlatformSeo, loadSystemBrand } from "@/lib/load-system-brand";
@@ -120,6 +121,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     ? serializeSafeJsonLd(buildPlatformJsonLd(seo, { name: brand.name, logoUrl: brand.logoUrl }))
     : null;
 
+  const splashIconUrl =
+    seo.pwaIcon512Url || seo.appleIconUrl || seo.pwaIcon192Url || brand.faviconUrl || "/icons/icon-512.png";
+
   return (
     <html lang="pt-BR" className={`${dmSans.variable} ${plusJakarta.variable} h-full antialiased`}>
       <head>
@@ -138,6 +142,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body className={`${dmSans.className} min-h-full bg-cream text-ink`}>
         <style>{`:root{${brandCssVars(brand)}}`}</style>
         <BrandingProvider brand={brand}>
+          <PwaSplashScreen
+            enabled={seo.pwaSplashEnabled}
+            theme={seo.pwaSplashTheme}
+            brandName={brand.name}
+            tagline={seo.pwaSplashTagline}
+            iconUrl={splashIconUrl}
+            primaryColor={brand.primary || SYSTEM_PRIMARY}
+          />
           {children}
           <PwaRegister />
         </BrandingProvider>

@@ -52,6 +52,9 @@ export default async function PlataformaAparenciaPage() {
           pwaIcon512Url={seo.pwaIcon512Url || ""}
           pwaIconMaskableUrl={seo.pwaIconMaskableUrl || ""}
           pwaIconBgColor={seo.pwaIconBgColor || "#ffffff"}
+          pwaSplashEnabled={seo.pwaSplashEnabled}
+          pwaSplashTheme={seo.pwaSplashTheme}
+          pwaSplashTagline={seo.pwaSplashTagline}
           primary={brand.primary}
         />
       </section>

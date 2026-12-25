@@ -4,6 +4,7 @@ import {
   iconMimeFromUrl,
   manifestShortName,
   manifestVersionTag,
+  resolveSplashBackgroundColor,
 } from "@/lib/pwa-manifest";
 import { parsePlatformSeo, serializePlatformSeo } from "@/lib/platform-seo";
 
@@ -93,10 +94,20 @@ describe("PWA manifest e ícones personalizáveis", () => {
       JSON.stringify({
         pwaIcon192Url: "javascript:alert(1)",
         pwaIconBgColor: "red;background:url(evil)",
+        pwaSplashTheme: "invalid",
+        pwaSplashTagline: "  <b>Gestão</b> inteligente  ",
       }),
       "Floody",
     );
     expect(unsafe.pwaIcon192Url).toBe("");
     expect(unsafe.pwaIconBgColor).toBe("#ffffff");
+    expect(unsafe.pwaSplashTheme).toBe("dark");
+    expect(unsafe.pwaSplashTagline).toBe("bGestão/b inteligente");
+  });
+
+  it("alinha a cor de fundo do manifest ao tema da splash screen", () => {
+    expect(resolveSplashBackgroundColor({ theme: "dark", primary: "#ff0447" })).toBe("#0b1120");
+    expect(resolveSplashBackgroundColor({ theme: "brand", primary: "#1d4ed8" })).toBe("#1d4ed8");
+    expect(resolveSplashBackgroundColor({ theme: "light", iconBgColor: "#f8fafc" })).toBe("#f8fafc");
   });
 });
