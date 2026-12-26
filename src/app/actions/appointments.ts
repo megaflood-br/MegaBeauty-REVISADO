@@ -6,7 +6,13 @@ import { ensureAppointmentComandaColumn, ensureProfessionalCommissionRuleTable, 
 import { checkPlatformModule } from "@/lib/platform-modules-server";
 import { requireTenant } from "@/lib/tenant";
 import { canAccess, canBlockAgendaSlots, canViewAllAgenda } from "@/lib/permissions";
-import { hasConflict, professionalPerformsService, validateScheduleBlockWindow } from "@/lib/appointments";
+import {
+  hasConflict,
+  overlaps,
+  professionalPerformsService,
+  validateScheduleBlockWindow,
+  type AppointmentConflictInfo,
+} from "@/lib/appointments";
 import { resolveLinkedComanda } from "@/lib/comandas";
 import { calculateCommission } from "@/lib/commissions";
 import { nextStock, roundStockQty } from "@/lib/stock";
@@ -34,7 +40,13 @@ async function loadBusy(tenantId: string, professionalId: string, excludeId?: st
       status: { notIn: ["CANCELLED"] },
       ...(excludeId ? { id: { not: excludeId } } : {}),
     },
-    select: { id: true, startAt: true, endAt: true },
+    select: {
+      id: true,
+      startAt: true,
+      endAt: true,
+      client: { select: { name: true } },
+      items: { select: { service: { select: { name: true } } } },
+    },
   });
 }
 
@@ -79,6 +91,7 @@ export async function saveAppointment(payload: {
   status: string;
   colorId?: string | null;
   notes?: string;
+  allowOverlap?: boolean;
   items: AppointmentItemInput[];
 }) {
   const { session, tenant, access } = await requireTenant();
@@ -150,14 +163,12 @@ export async function saveAppointment(payload: {
     }
   }
 
+  const conflictMap = new Map<string, AppointmentConflictInfo>();
   for (const item of resolved) {
     const [busy, blocks] = await Promise.all([
       loadBusy(session.tenantId, item.professionalId, payload.id),
       loadBlocks(session.tenantId, item.professionalId),
     ]);
-    if (hasConflict({ id: payload.id, start: item.start, end: item.end }, busy.map((b) => ({ id: b.id, start: b.startAt, end: b.endAt })))) {
-      return { error: "Este horário conflita com outro agendamento do profissional." };
-    }
     const matchingBlock = blocks.find((b) =>
       hasConflict({ start: item.start, end: item.end }, [{ start: b.startAt, end: b.endAt }]),
     );
@@ -168,6 +179,32 @@ export async function saveAppointment(payload: {
           : "Este horário está bloqueado na agenda da profissional.",
       };
     }
+    if (!payload.allowOverlap) {
+      const profName = profById.get(item.professionalId)?.name ?? "Profissional";
+      for (const existing of busy) {
+        if (payload.id && existing.id === payload.id) continue;
+        if (overlaps({ start: item.start, end: item.end }, { start: existing.startAt, end: existing.endAt })) {
+          if (!conflictMap.has(existing.id)) {
+            conflictMap.set(existing.id, {
+              id: existing.id,
+              clientName: existing.client.name,
+              professionalName: profName,
+              startTime: formatTime(existing.startAt),
+              endTime: formatTime(existing.endAt),
+              services: existing.items.map((row) => row.service.name),
+            });
+          }
+        }
+      }
+    }
+  }
+
+  if (!payload.allowOverlap && conflictMap.size > 0) {
+    return {
+      conflict: true as const,
+      conflicts: Array.from(conflictMap.values()),
+      error: "Este horário conflita com outro agendamento do profissional.",
+    };
   }
 
   const startAt = resolved.reduce((min, item) => (item.start < min ? item.start : min), resolved[0].start);

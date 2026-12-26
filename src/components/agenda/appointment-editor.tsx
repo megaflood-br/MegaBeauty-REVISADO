@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Bot, CheckCircle2, MessageCircle, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, Bot, CheckCircle2, MessageCircle, Plus, Trash2, X } from "lucide-react";
 import { deleteAppointment, saveAppointment, updateAppointmentStatus } from "@/app/actions/appointments";
 import { createComandaFromAppointment } from "@/app/actions/comandas";
 import { Button, Select } from "@/components/ui";
@@ -14,8 +14,13 @@ import {
   resolveAppointmentColor,
   type AgendaColorsConfig,
 } from "@/lib/agenda-colors";
-import { formatTime, minutesToLabel } from "@/lib/dates";
-import { filterServicesForProfessional, professionalPerformsService } from "@/lib/appointments";
+import { formatTime, minutesInTz, minutesToLabel, parseHHmm } from "@/lib/dates";
+import {
+  filterServicesForProfessional,
+  formatConflictSummary,
+  professionalPerformsService,
+  type AppointmentConflictInfo,
+} from "@/lib/appointments";
 import { formatBRL } from "@/lib/money";
 import { displayPhoneBR, initials } from "@/lib/utils";
 import type { AgendaAppointment, AgendaClient, AgendaProfessional, AgendaService } from "@/components/agenda/types";
@@ -120,6 +125,36 @@ export function AppointmentEditor({
     currentValidServicesCount +
     sameDayComandaGrouping.otherUnlinked.reduce((sum, appt) => sum + Math.max(1, appt.items.length), 0);
 
+  const liveConflicts = useMemo<AppointmentConflictInfo[]>(() => {
+    if (apptDate !== date) return [];
+    const found = new Map<string, AppointmentConflictInfo>();
+    for (const row of items) {
+      if (!row.professionalId || !row.time) continue;
+      const startMin = parseHHmm(row.time);
+      const dur = row.durationMin || serviceById.get(row.serviceId)?.durationMin || 30;
+      const endMin = startMin + dur;
+      for (const existing of dayAppointments) {
+        if (existing.id === appointment?.id || existing.status === "CANCELLED") continue;
+        if (existing.professionalId !== row.professionalId) continue;
+        const exStart = new Date(existing.startAt);
+        const exEnd = new Date(existing.endAt);
+        const exStartMin = minutesInTz(exStart);
+        const exEndMin = Math.max(exStartMin + 5, minutesInTz(exEnd));
+        if (startMin < exEndMin && endMin > exStartMin && !found.has(existing.id)) {
+          found.set(existing.id, {
+            id: existing.id,
+            clientName: existing.client.name,
+            professionalName: professionalById.get(existing.professionalId)?.name ?? "Profissional",
+            startTime: formatTime(exStart),
+            endTime: formatTime(exEnd),
+            services: existing.items.map((i) => i.service.name),
+          });
+        }
+      }
+    }
+    return Array.from(found.values());
+  }, [appointment?.id, apptDate, date, dayAppointments, items, professionalById, serviceById]);
+
   function updateRow(key: string, patch: Partial<ItemRow>) {
     setItems((rows) =>
       rows.map((row) => {
@@ -144,7 +179,7 @@ export function AppointmentEditor({
     setError(null);
     const payload = items.filter((item) => item.serviceId);
     startTransition(async () => {
-      const result = await saveAppointment({
+      let result = await saveAppointment({
         id: appointment?.id,
         clientId,
         date: apptDate,
@@ -152,11 +187,30 @@ export function AppointmentEditor({
         colorId: colorId || null,
         items: payload,
       });
+      if ("conflict" in result && result.conflict) {
+        const proceed = await confirm({
+          title: "Horário sobreposto — confirmar encaixe?",
+          description: `Este horário conflita com: ${formatConflictSummary(result.conflicts)}. Deseja agendar mesmo assim?`,
+          confirmLabel: "Agendar mesmo assim",
+          cancelLabel: "Voltar e ajustar",
+          danger: false,
+        });
+        if (!proceed) return;
+        result = await saveAppointment({
+          id: appointment?.id,
+          clientId,
+          date: apptDate,
+          status,
+          colorId: colorId || null,
+          allowOverlap: true,
+          items: payload,
+        });
+      }
       if ("error" in result && result.error) {
         setError(result.error);
         return;
       }
-      if (thenComanda && result.ok) {
+      if (thenComanda && "ok" in result && result.ok) {
         const comanda = await createComandaFromAppointment(result.id);
         if ("error" in comanda && comanda.error) {
           setError(comanda.error);
@@ -198,7 +252,7 @@ export function AppointmentEditor({
     setError(null);
     const payload = items.filter((item) => item.serviceId);
     startTransition(async () => {
-      const result = hasFormChanges()
+      let result = hasFormChanges()
         ? await saveAppointment({
             id: appointment.id,
             clientId,
@@ -208,6 +262,25 @@ export function AppointmentEditor({
             items: payload,
           })
         : await updateAppointmentStatus(appointment.id, "CONFIRMED");
+      if ("conflict" in result && result.conflict && "conflicts" in result && Array.isArray(result.conflicts)) {
+        const proceed = await confirm({
+          title: "Horário sobreposto — confirmar encaixe?",
+          description: `Este horário conflita com: ${formatConflictSummary(result.conflicts)}. Deseja aprovar e encaixar mesmo assim?`,
+          confirmLabel: "Agendar mesmo assim",
+          cancelLabel: "Voltar e ajustar",
+          danger: false,
+        });
+        if (!proceed) return;
+        result = await saveAppointment({
+          id: appointment.id,
+          clientId,
+          date: apptDate,
+          status: "CONFIRMED",
+          colorId: colorId || null,
+          allowOverlap: true,
+          items: payload,
+        });
+      }
       if ("error" in result && result.error) {
         setError(result.error);
         return;
@@ -432,7 +505,10 @@ export function AppointmentEditor({
                         options={professionals.map((p) => ({ value: p.id, label: p.name }))}
                       />
                     <Select value={row.time} onChange={(e) => updateRow(row.key, { time: e.target.value })}>
-                      {slots.map((slot) => (
+                      {(slots.includes(row.time) || !row.time
+                        ? slots
+                        : [...slots, row.time].sort((a, b) => parseHHmm(a) - parseHHmm(b))
+                      ).map((slot) => (
                         <option key={slot} value={slot}>
                           {slot}
                         </option>
@@ -503,6 +579,18 @@ export function AppointmentEditor({
                     ). Ao criar a comanda, todos os serviços do dia serão agrupados em uma única comanda.
                   </p>
                 )}
+              </div>
+            ) : null}
+            {liveConflicts.length > 0 ? (
+              <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+                <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" />
+                <div>
+                  <p className="font-semibold">Atenção: horário sobreposto (encaixe)</p>
+                  <p className="mt-0.5">
+                    Este horário coincide com {formatConflictSummary(liveConflicts)}. Você ainda pode salvar normalmente
+                    se quiser encaixar o atendimento.
+                  </p>
+                </div>
               </div>
             ) : null}
             {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}

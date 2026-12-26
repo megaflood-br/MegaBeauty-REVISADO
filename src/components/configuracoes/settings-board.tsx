@@ -24,6 +24,7 @@ import type { CashbackConfig } from "@/lib/cashback";
 import type { DataResetCounts } from "@/lib/data-reset";
 import type { WhatsAppLive } from "@/lib/whatsapp-live";
 import { loadPlatformBrandName } from "@/lib/load-system-brand";
+import { AGENDA_SLOT_MINUTE_OPTIONS, normalizeSlotMinutes } from "@/lib/appointments";
 
 export type SalonSettingsValue = {
   name: string;
@@ -34,6 +35,7 @@ export type SalonSettingsValue = {
   city: string | null;
   openTime: string;
   closeTime: string;
+  slotMinutes: number;
   reminderHours: number;
   slug: string;
   logoUrl: string;
@@ -207,12 +209,21 @@ function SalonForm({ salon }: { salon: SalonSettingsValue }) {
         <Field label="Cidade">
           <SalonCityField defaultValue={resolveCityLabel(salon.city)} />
         </Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Field label="Abre">
             <Input name="openTime" type="time" defaultValue={salon.openTime} />
           </Field>
           <Field label="Fecha">
             <Input name="closeTime" type="time" defaultValue={salon.closeTime} />
+          </Field>
+          <Field label="Espaçamento da agenda">
+            <Select name="slotMinutes" defaultValue={String(normalizeSlotMinutes(salon.slotMinutes))}>
+              {AGENDA_SLOT_MINUTE_OPTIONS.map((min) => (
+                <option key={min} value={String(min)}>
+                  De {min} em {min} min
+                </option>
+              ))}
+            </Select>
           </Field>
         </div>
         <Field label="Lembrete (horas antes)">

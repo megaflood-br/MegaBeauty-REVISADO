@@ -14,6 +14,7 @@ import {
   serializeAgendaColorsConfig,
   type AgendaColorsConfig,
 } from "@/lib/agenda-colors";
+import { normalizeSlotMinutes } from "@/lib/appointments";
 
 function toInt(raw: FormDataEntryValue | null, fallback: number) {
   const value = Number(String(raw ?? "").replace(",", "."));
@@ -40,6 +41,7 @@ export async function saveSettings(formData: FormData) {
       city: resolveCityLabel(String(formData.get("city") ?? "")) || null,
       openTime: String(formData.get("openTime") ?? "08:00"),
       closeTime: String(formData.get("closeTime") ?? "20:00"),
+      slotMinutes: normalizeSlotMinutes(formData.get("slotMinutes"), tenant.slotMinutes),
       reminderHours: Number(formData.get("reminderHours") ?? 24),
       technicalResponsible: String(formData.get("technicalResponsible") ?? "").trim(),
       technicalRegistry: String(formData.get("technicalRegistry") ?? "").trim(),
@@ -48,6 +50,8 @@ export async function saveSettings(formData: FormData) {
   });
   revalidatePath("/configuracoes");
   revalidatePath("/agenda");
+  revalidatePath("/app");
+  revalidatePath(`/agendar/${tenant.slug}`);
   revalidatePath("/fornecedores");
   revalidatePath("/pops");
   revalidatePath("/documentacao");

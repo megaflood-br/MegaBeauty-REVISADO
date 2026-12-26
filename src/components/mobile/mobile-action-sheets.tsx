@@ -1,10 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarPlus, Receipt, UserPlus } from "lucide-react";
+import { AlertTriangle, CalendarPlus, Receipt, UserPlus } from "lucide-react";
 import type { MobileBootstrapPayload } from "@/lib/mobile-api-server";
 import { saveAppointment } from "@/app/actions/appointments";
-import { filterServicesForProfessional, professionalPerformsService } from "@/lib/appointments";
+import {
+  filterServicesForProfessional,
+  formatConflictSummary,
+  professionalPerformsService,
+  type AppointmentConflictInfo,
+} from "@/lib/appointments";
 import { formatBRL } from "@/lib/money";
 import { MobileBottomSheet } from "@/components/mobile/mobile-sheet";
 
@@ -172,11 +177,13 @@ function NewAppointmentSheet({
   );
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const [pendingConflicts, setPendingConflicts] = useState<AppointmentConflictInfo[] | null>(null);
 
   const selectedProfessional = selectableProfessionals.find((p) => p.id === professionalId) ?? null;
   const availableServices = filterServicesForProfessional(data.services, selectedProfessional);
 
   function handleProfessionalChange(nextProfessionalId: string) {
+    setPendingConflicts(null);
     setProfessionalId(nextProfessionalId);
     const nextProf = selectableProfessionals.find((p) => p.id === nextProfessionalId) ?? null;
     if (!professionalPerformsService(nextProf, serviceId)) {
@@ -185,8 +192,7 @@ function NewAppointmentSheet({
     }
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitBooking(allowOverlap: boolean) {
     if (!clientId || !professionalId || !serviceId) {
       onToast("Selecione cliente, profissional e serviço.");
       return;
@@ -199,6 +205,7 @@ function NewAppointmentSheet({
         date,
         status: "CONFIRMED",
         notes: notes.trim() || undefined,
+        allowOverlap,
         items: [
           {
             serviceId,
@@ -208,16 +215,26 @@ function NewAppointmentSheet({
           },
         ],
       });
+      if (res && "conflict" in res && res.conflict) {
+        setPendingConflicts(res.conflicts);
+        return;
+      }
       if (res && "error" in res && res.error) {
         onToast(res.error);
         return;
       }
-      onToast("Horário agendado com sucesso!");
+      setPendingConflicts(null);
+      onToast(allowOverlap ? "Encaixe agendado com sucesso!" : "Horário agendado com sucesso!");
       await onRefresh();
       onClose();
     } finally {
       setSaving(false);
     }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    await submitBooking(false);
   }
 
   return (
@@ -264,7 +281,10 @@ function NewAppointmentSheet({
           <label className="mb-1 block text-xs font-semibold text-ink-soft">Serviço</label>
           <select
             value={serviceId}
-            onChange={(e) => setServiceId(e.target.value)}
+            onChange={(e) => {
+              setPendingConflicts(null);
+              setServiceId(e.target.value);
+            }}
             required
             className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
           >
@@ -286,7 +306,10 @@ function NewAppointmentSheet({
             <input
               type="date"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                setPendingConflicts(null);
+                setDate(e.target.value);
+              }}
               required
               className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
             />
@@ -296,7 +319,10 @@ function NewAppointmentSheet({
             <input
               type="time"
               value={time}
-              onChange={(e) => setTime(e.target.value)}
+              onChange={(e) => {
+                setPendingConflicts(null);
+                setTime(e.target.value);
+              }}
               required
               className="h-12 w-full rounded-2xl border border-line bg-paper px-3.5 text-sm text-ink"
             />
@@ -314,13 +340,45 @@ function NewAppointmentSheet({
           />
         </div>
 
-        <button
-          type="submit"
-          disabled={saving}
-          className="mt-2 h-13 w-full rounded-2xl bg-wine text-sm font-bold text-white shadow-sm transition hover:bg-wine-deep active:scale-[0.98] disabled:opacity-55"
-        >
-          {saving ? "Salvando horário..." : "Confirmar agendamento"}
-        </button>
+        {pendingConflicts && pendingConflicts.length > 0 ? (
+          <div className="space-y-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
+            <div className="flex items-start gap-2">
+              <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" />
+              <div>
+                <p className="font-bold">Horário sobreposto (encaixe)</p>
+                <p className="mt-0.5">
+                  Este horário coincide com {formatConflictSummary(pendingConflicts)}. Deseja agendar mesmo assim?
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setPendingConflicts(null)}
+                className="h-11 rounded-xl border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-950 active:scale-[0.98]"
+              >
+                Ajustar horário
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void submitBooking(true)}
+                className="h-11 rounded-xl bg-amber-600 px-3 text-xs font-bold text-white shadow-xs active:scale-[0.98] disabled:opacity-55"
+              >
+                {saving ? "Salvando..." : "Agendar mesmo assim"}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="submit"
+            disabled={saving}
+            className="mt-2 h-13 w-full rounded-2xl bg-wine text-sm font-bold text-white shadow-sm transition hover:bg-wine-deep active:scale-[0.98] disabled:opacity-55"
+          >
+            {saving ? "Salvando horário..." : "Confirmar agendamento"}
+          </button>
+        )}
       </form>
     </MobileBottomSheet>
   );

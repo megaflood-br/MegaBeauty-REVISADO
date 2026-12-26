@@ -39,6 +39,12 @@ import {
   type AgendaColorsConfig,
 } from "@/lib/agenda-colors";
 import {
+  agendaSlotHeightPx,
+  computeOverlapClusterLayout,
+  normalizeSlotMinutes,
+  shouldShowAgendaSlotLabel,
+} from "@/lib/appointments";
+import {
   buildSlots,
   formatDayLabel,
   formatTime,
@@ -47,8 +53,8 @@ import {
   shiftCalendarDate,
 } from "@/lib/dates";
 
-const SLOT_H = 28;
 const HEADER_H = 80;
+const MIN_EVENT_H = 22;
 
 type Placed = {
   appt: AgendaAppointment;
@@ -65,6 +71,7 @@ function placeAppointments(
   openMin: number,
   closeMin: number,
   slotMinutes: number,
+  slotHeight: number,
 ): Placed[] {
   const visible: Omit<Placed, "lane" | "lanes">[] = [];
 
@@ -72,7 +79,7 @@ function placeAppointments(
     const start = new Date(appt.startAt);
     const end = new Date(appt.endAt);
     const startMin = minutesInTz(start);
-    const endMin = Math.max(startMin + slotMinutes, minutesInTz(end));
+    const endMin = Math.max(startMin + 5, minutesInTz(end));
     const clippedStart = Math.max(startMin, openMin);
     const clippedEnd = Math.min(endMin, closeMin);
     if (clippedEnd <= clippedStart) continue;
@@ -80,31 +87,16 @@ function placeAppointments(
       appt,
       start,
       end,
-      top: ((clippedStart - openMin) / slotMinutes) * SLOT_H,
-      height: Math.max(SLOT_H, ((clippedEnd - clippedStart) / slotMinutes) * SLOT_H),
+      top: ((clippedStart - openMin) / slotMinutes) * slotHeight,
+      height: Math.max(MIN_EVENT_H, ((clippedEnd - clippedStart) / slotMinutes) * slotHeight),
     });
   }
 
-  const sorted = visible.sort((a, b) => a.top - b.top || b.height - a.height);
-  const laneEnds: number[] = [];
-  const withLane = sorted.map((item) => {
-    let lane = laneEnds.findIndex((end) => end <= item.top + 0.5);
-    if (lane < 0) {
-      lane = laneEnds.length;
-      laneEnds.push(item.top + item.height);
-    } else {
-      laneEnds[lane] = item.top + item.height;
-    }
-    return { ...item, lane, lanes: 1 };
-  });
-
-  return withLane.map((item) => {
-    const overlapping = withLane.filter(
-      (other) => other.top < item.top + item.height - 0.5 && other.top + other.height > item.top + 0.5,
-    );
-    const lanes = Math.max(...overlapping.map((o) => o.lane), item.lane) + 1;
-    return { ...item, lanes };
-  });
+  return computeOverlapClusterLayout(visible).map(({ item, lane, lanes }) => ({
+    ...item,
+    lane,
+    lanes,
+  }));
 }
 
 type PlacedBlock = {
@@ -120,13 +112,14 @@ function placeBlocks(
   openMin: number,
   closeMin: number,
   slotMinutes: number,
+  slotHeight: number,
 ): PlacedBlock[] {
   const placed: PlacedBlock[] = [];
   for (const block of items) {
     const start = new Date(block.startAt);
     const end = new Date(block.endAt);
     const startMin = minutesInTz(start);
-    const endMin = Math.max(startMin + slotMinutes, minutesInTz(end));
+    const endMin = Math.max(startMin + 5, minutesInTz(end));
     const clippedStart = Math.max(startMin, openMin);
     const clippedEnd = Math.min(endMin, closeMin);
     if (clippedEnd <= clippedStart) continue;
@@ -134,8 +127,8 @@ function placeBlocks(
       block,
       start,
       end,
-      top: ((clippedStart - openMin) / slotMinutes) * SLOT_H,
-      height: Math.max(SLOT_H, ((clippedEnd - clippedStart) / slotMinutes) * SLOT_H),
+      top: ((clippedStart - openMin) / slotMinutes) * slotHeight,
+      height: Math.max(MIN_EVENT_H, ((clippedEnd - clippedStart) / slotMinutes) * slotHeight),
     });
   }
   return placed;
@@ -187,7 +180,12 @@ export function AgendaBoard({
   agendaColors?: AgendaColorsConfig;
 }) {
   const router = useRouter();
-  const slots = useMemo(() => buildSlots(openTime, closeTime, slotMinutes), [openTime, closeTime, slotMinutes]);
+  const effectiveSlotMinutes = normalizeSlotMinutes(slotMinutes, 15);
+  const slotHeight = agendaSlotHeightPx(effectiveSlotMinutes);
+  const slots = useMemo(
+    () => buildSlots(openTime, closeTime, normalizeSlotMinutes(slotMinutes, 15)),
+    [openTime, closeTime, slotMinutes],
+  );
   const [colorsConfig, setColorsConfig] = useState<AgendaColorsConfig>(() => agendaColors ?? defaultAgendaColorsConfig());
   const [colorsModalOpen, setColorsModalOpen] = useState(false);
   const [draft, setDraft] = useState<{ professionalId: string; time: string } | null>(null);
@@ -203,7 +201,7 @@ export function AgendaBoard({
 
   const openMin = parseHHmm(openTime);
   const closeMin = parseHHmm(closeTime);
-  const gridHeight = slots.length * SLOT_H;
+  const gridHeight = slots.length * slotHeight;
   const defaultBlockStart = slots.includes("12:00") ? "12:00" : slots[0] ?? openTime;
 
   function copyPublicBookingLink() {
@@ -484,26 +482,40 @@ export function AgendaBoard({
         >
           <div className="agenda-day-gutter sticky left-0 z-30 bg-sand">
             <div className="sticky top-0 z-30 border-b border-line bg-sand" style={{ height: HEADER_H }} />
-            {slots.map((slot) => (
-              <div key={slot} className="border-b border-line/70 px-1 text-[10px] text-ink-soft" style={{ height: SLOT_H }}>
-                {slot.endsWith(":00") ? slot : ""}
-              </div>
-            ))}
+            {slots.map((slot) => {
+              const labelKind = shouldShowAgendaSlotLabel(slot, effectiveSlotMinutes);
+              return (
+                <div
+                  key={slot}
+                  className={`flex items-start px-1.5 pt-0.5 text-[10px] tabular-nums leading-none ${
+                    labelKind === "major"
+                      ? "border-b border-line font-semibold text-ink/80"
+                      : "border-b border-line/60 text-ink-soft/75"
+                  }`}
+                  style={{ height: slotHeight }}
+                >
+                  {labelKind !== "none" ? slot : ""}
+                </div>
+              );
+            })}
           </div>
           {professionals.map((pro) => {
             const placed = placeAppointments(
               appointments.filter((a) => a.professionalId === pro.id),
               openMin,
               closeMin,
-              slotMinutes,
+              effectiveSlotMinutes,
+              slotHeight,
             );
             const placedBlocks = placeBlocks(
               blocks.filter((b) => b.professionalId === pro.id),
               openMin,
               closeMin,
-              slotMinutes,
+              effectiveSlotMinutes,
+              slotHeight,
             );
             const slotInteractive = canCreate || canBlockSlots;
+            const horizontalInsetPx = canCreate ? 18 : 8;
             return (
               <div key={pro.id} className="agenda-day-col border-l border-line">
                 <div
@@ -530,8 +542,12 @@ export function AgendaBoard({
                   ) : null}
                 </div>
                 <div className="relative overflow-hidden" style={{ height: gridHeight }}>
-                  {slots.map((slot) =>
-                    slotInteractive ? (
+                  {slots.map((slot) => {
+                    const isHourMark = slot.endsWith(":00");
+                    const borderClass = isHourMark
+                      ? "border-b border-line/90"
+                      : "border-b border-dashed border-line/65";
+                    return slotInteractive ? (
                       <button
                         key={slot}
                         type="button"
@@ -539,8 +555,13 @@ export function AgendaBoard({
                           if (canCreate) setDraft({ professionalId: pro.id, time: slot });
                           else if (canBlockSlots) setBlockDraft({ professionalId: pro.id, time: slot });
                         }}
-                        className="block w-full border-b border-dashed border-line/80 hover:bg-gold-soft/40"
-                        style={{ height: SLOT_H }}
+                        className={`block w-full ${borderClass} hover:bg-gold-soft/40`}
+                        style={{ height: slotHeight }}
+                        title={
+                          canCreate
+                            ? `Agendar às ${slot} com ${pro.name} (também permite encaixe)`
+                            : `Bloquear horário ${slot} de ${pro.name}`
+                        }
                         aria-label={
                           canCreate ? `Novo horário ${slot} com ${pro.name}` : `Bloquear horário ${slot} de ${pro.name}`
                         }
@@ -548,12 +569,12 @@ export function AgendaBoard({
                     ) : (
                       <div
                         key={slot}
-                        className="block w-full cursor-default border-b border-dashed border-line/80"
-                        style={{ height: SLOT_H }}
+                        className={`block w-full cursor-default ${borderClass}`}
+                        style={{ height: slotHeight }}
                         aria-hidden
                       />
-                    ),
-                  )}
+                    );
+                  })}
                   {placedBlocks.map((item) => (
                     <button
                       key={item.block.id}
@@ -564,7 +585,7 @@ export function AgendaBoard({
                         if (!canBlockSlots) return;
                         setSelectedBlock(item.block);
                       }}
-                      className={`absolute left-1 right-1 overflow-hidden rounded-lg border border-black/10 px-2 py-1 text-left shadow-xs transition ${
+                      className={`absolute left-1 right-1 z-5 overflow-hidden rounded-lg border border-black/10 px-2 py-1 text-left shadow-xs transition ${
                         blockTheme.textDark ? "text-slate-800" : "text-white"
                       } ${canBlockSlots ? "hover:brightness-95" : "cursor-default"}`}
                       style={{
@@ -579,16 +600,22 @@ export function AgendaBoard({
                           {item.block.reason || blockTheme.label}
                         </span>
                       </div>
-                      <div className="text-[10px] opacity-80">
+                      <div className="text-[10px] opacity-80 tabular-nums">
                         {formatTime(item.start)}–{formatTime(item.end)}
                       </div>
                     </button>
                   ))}
                   {placed.map((item) => {
                     const service = item.appt.items[0]?.service;
-                    const width = `calc((100% - 8px) / ${item.lanes})`;
-                    const left = `calc(4px + ${item.lane} * (100% - 8px) / ${item.lanes})`;
+                    const serviceText =
+                      item.appt.items.length > 1
+                        ? item.appt.items.map((i) => i.service.name).join(" + ")
+                        : service?.name;
+                    const width = `calc((100% - ${horizontalInsetPx}px) / ${item.lanes})`;
+                    const left = `calc(4px + ${item.lane} * (100% - ${horizontalInsetPx}px) / ${item.lanes})`;
                     const theme = resolveAppointmentColor(colorsConfig, item.appt.status, item.appt.colorId);
+                    const isOverlapping = item.lanes > 1;
+                    const isCompact = item.height < 42;
                     return (
                       <button
                         key={item.appt.id}
@@ -599,47 +626,66 @@ export function AgendaBoard({
                           if (!canEdit) return;
                           setSelected(item.appt);
                         }}
-                        className={`absolute overflow-hidden rounded-lg px-2 py-1 text-left shadow-sm ${
+                        title={`${formatTime(item.start)} - ${formatTime(item.end)} · ${item.appt.client.name}${serviceText ? ` · ${serviceText}` : ""}`}
+                        className={`absolute flex flex-col justify-start overflow-hidden rounded-lg px-2 py-1 text-left shadow-sm transition-shadow hover:z-30 hover:shadow-md ${
                           theme.textDark ? "text-slate-900" : "text-white"
-                        } ${canEdit ? "" : "cursor-default"}`}
+                        } ${isOverlapping ? "ring-[1.5px] ring-white/95" : "ring-1 ring-black/5"} ${
+                          canEdit ? "" : "cursor-default"
+                        }`}
                         style={{
                           top: item.top,
                           height: item.height,
                           left,
                           width,
+                          zIndex: 10 + item.lane,
                           background: theme.color,
                         }}
                       >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="truncate text-xs font-semibold leading-tight">{item.appt.client.name}</span>
-                          {item.appt.status === "AI_BOOKED" ? (
-                            <span
-                              className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
-                                theme.textDark ? "bg-black/10" : "bg-white/20"
-                              }`}
-                              title="Agendado pela IA — aguardando conferência"
-                            >
-                              <Bot size={10} /> IA
+                        {isCompact ? (
+                          <div className="flex items-center justify-between gap-1 leading-tight">
+                            <span className="truncate text-[11px] font-semibold">
+                              {item.appt.client.name}
                             </span>
-                          ) : theme.isCustom ? (
-                            <span
-                              className={`inline-flex max-w-[84px] shrink-0 truncate rounded px-1 py-0.5 text-[9px] font-semibold ${
-                                theme.textDark ? "bg-black/10" : "bg-white/20"
-                              }`}
-                              title={theme.label}
-                            >
-                              {theme.label}
+                            <span className="shrink-0 text-[10px] tabular-nums opacity-90">
+                              {formatTime(item.start)}
                             </span>
-                          ) : null}
-                        </div>
-                        <div className="truncate text-[11px] opacity-90">
-                          {item.appt.items.length > 1
-                            ? item.appt.items.map((i) => i.service.name).join(" + ")
-                            : service?.name}
-                        </div>
-                        <div className="text-[10px] opacity-80">
-                          {formatTime(item.start)}–{formatTime(item.end)}
-                        </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex items-center justify-between gap-1 leading-tight">
+                              <span className="truncate text-[10px] font-medium tabular-nums opacity-95">
+                                {formatTime(item.start)} - {formatTime(item.end)}
+                              </span>
+                              {item.appt.status === "AI_BOOKED" ? (
+                                <span
+                                  className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
+                                    theme.textDark ? "bg-black/10" : "bg-white/20"
+                                  }`}
+                                  title="Agendado pela IA — aguardando conferência"
+                                >
+                                  <Bot size={10} /> IA
+                                </span>
+                              ) : theme.isCustom ? (
+                                <span
+                                  className={`inline-flex max-w-[76px] shrink-0 truncate rounded px-1 py-0.5 text-[9px] font-semibold ${
+                                    theme.textDark ? "bg-black/10" : "bg-white/20"
+                                  }`}
+                                  title={theme.label}
+                                >
+                                  {theme.label}
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="truncate text-xs font-semibold leading-tight">
+                              {item.appt.client.name}
+                            </div>
+                            {serviceText && item.height >= 52 ? (
+                              <div className="truncate text-[11px] leading-tight opacity-90">
+                                {serviceText}
+                              </div>
+                            ) : null}
+                          </>
+                        )}
                       </button>
                     );
                   })}

@@ -66,6 +66,7 @@ export default async function ConfigPage({
         city: tenant.city,
         openTime: tenant.openTime,
         closeTime: tenant.closeTime,
+        slotMinutes: tenant.slotMinutes,
         reminderHours: tenant.reminderHours,
         slug: tenant.slug,
         logoUrl: tenant.logoUrl ?? "",
