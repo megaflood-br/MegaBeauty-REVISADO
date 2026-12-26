@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Pencil, Trash2, X } from "lucide-react";
+import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button, Card, Field, Input, Select } from "@/components/ui";
 import { SearchSelect } from "@/components/search-select";
 import { ConfirmDeleteButton } from "@/components/confirm-delete-button";
@@ -12,7 +12,13 @@ import {
   removeComandaItemForm,
   updateComandaItemPrice,
 } from "@/app/actions/comandas";
-import { formatBRL } from "@/lib/money";
+import {
+  pickNextPaymentMethodKey,
+  splitEvenlyCents,
+  summarizeSplitPayments,
+} from "@/lib/comandas";
+import { formatBRL, parseBRLToCents } from "@/lib/money";
+import { createClientKey } from "@/lib/utils";
 
 function centsToInput(cents: number) {
   return (cents / 100).toFixed(2).replace(".", ",");
@@ -375,23 +381,150 @@ export function CloseComandaForm({
   methods: { id: string; code: string; name: string; accountName: string }[];
 }) {
   const router = useRouter();
-  const defaultMethodId =
-    methods.find((m) => m.code === "PIX")?.id ?? methods[0]?.id ?? "";
+  const baseTotalCents = totalCents + Math.max(0, defaultDiscountCents);
+
+  const methodOptions = useMemo(() => {
+    if (methods.length > 0) {
+      return methods.map((m) => ({
+        key: `id:${m.id}`,
+        id: m.id,
+        code: m.code,
+        label: `${m.name} · ${m.accountName}`,
+        shortLabel: m.name,
+      }));
+    }
+    return [
+      { key: "code:PIX", id: "", code: "PIX", label: "Pix", shortLabel: "Pix" },
+      { key: "code:CASH", id: "", code: "CASH", label: "Dinheiro", shortLabel: "Dinheiro" },
+      { key: "code:CREDIT", id: "", code: "CREDIT", label: "Crédito", shortLabel: "Crédito" },
+      { key: "code:DEBIT", id: "", code: "DEBIT", label: "Débito", shortLabel: "Débito" },
+    ];
+  }, [methods]);
+
+  const defaultOption =
+    methodOptions.find((m) => m.code === "PIX") ?? methodOptions[0];
+
   const [discount, setDiscount] = useState(centsToInput(defaultDiscountCents));
-  const [paymentMethodId, setPaymentMethodId] = useState(defaultMethodId);
+  const [rows, setRows] = useState<{ key: string; methodKey: string; amount: string }[]>(() => [
+    {
+      key: createClientKey(),
+      methodKey: defaultOption?.key ?? "code:PIX",
+      amount: centsToInput(totalCents),
+    },
+  ]);
+  const [autoSyncSingle, setAutoSyncSingle] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const discountCents = Math.max(0, parseBRLToCents(discount));
+  const netTotalCents = Math.max(0, baseTotalCents - discountCents);
+
+  const effectiveRows = useMemo(() => {
+    if (rows.length === 1 && autoSyncSingle) {
+      return [{ ...rows[0], amount: centsToInput(netTotalCents) }];
+    }
+    return rows;
+  }, [rows, autoSyncSingle, netTotalCents]);
+
+  const summary = useMemo(
+    () =>
+      summarizeSplitPayments(
+        netTotalCents,
+        effectiveRows.map((r) => parseBRLToCents(r.amount)),
+      ),
+    [netTotalCents, effectiveRows],
+  );
+
+  function handleAddPaymentRow() {
+    setError(null);
+    const nextMethod = pickNextPaymentMethodKey(
+      methodOptions,
+      effectiveRows.map((r) => r.methodKey),
+    );
+    const nextMethodKey = nextMethod?.key ?? defaultOption?.key ?? "code:PIX";
+
+    if (effectiveRows.length === 1 && summary.remainingCents === 0 && netTotalCents > 0) {
+      const [firstHalf, secondHalf] = splitEvenlyCents(netTotalCents, 2);
+      setAutoSyncSingle(false);
+      setRows([
+        { ...effectiveRows[0], amount: centsToInput(firstHalf) },
+        { key: createClientKey(), methodKey: nextMethodKey, amount: centsToInput(secondHalf) },
+      ]);
+      return;
+    }
+
+    setAutoSyncSingle(false);
+    setRows([
+      ...effectiveRows,
+      {
+        key: createClientKey(),
+        methodKey: nextMethodKey,
+        amount: summary.remainingCents > 0 ? centsToInput(summary.remainingCents) : "",
+      },
+    ]);
+  }
+
+  function handleSplitEvenly() {
+    if (effectiveRows.length < 2 || netTotalCents <= 0) return;
+    const parts = splitEvenlyCents(netTotalCents, effectiveRows.length);
+    setAutoSyncSingle(false);
+    setRows(effectiveRows.map((row, idx) => ({ ...row, amount: centsToInput(parts[idx] ?? 0) })));
+    setError(null);
+  }
+
+  function handleRemoveRow(rowKey: string) {
+    setError(null);
+    const remainingRows = effectiveRows.filter((r) => r.key !== rowKey);
+    if (remainingRows.length <= 1) {
+      const only = remainingRows[0] ?? {
+        key: createClientKey(),
+        methodKey: defaultOption?.key ?? "code:PIX",
+        amount: centsToInput(netTotalCents),
+      };
+      setAutoSyncSingle(true);
+      setRows([{ ...only, amount: centsToInput(netTotalCents) }]);
+      return;
+    }
+    setRows(remainingRows);
+  }
+
+  function handleUpdateRow(rowKey: string, patch: { methodKey?: string; amount?: string }) {
+    setError(null);
+    if (patch.amount !== undefined) {
+      setAutoSyncSingle(false);
+    }
+    setRows(effectiveRows.map((r) => (r.key === rowKey ? { ...r, ...patch } : r)));
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+
+    if (netTotalCents > 0) {
+      if (!summary.hasValidRows) {
+        setError("Informe um valor maior que zero em cada forma de pagamento.");
+        return;
+      }
+      if (!summary.isCovered) {
+        setError(`Falta ${formatBRL(summary.remainingCents)} para cobrir o total da comanda.`);
+        return;
+      }
+    }
+
     setPending(true);
     try {
       const fd = new FormData();
       fd.set("comandaId", comandaId);
-      if (totalCents > 0) {
+      if (baseTotalCents > 0) {
         fd.set("discount", discount);
-        if (paymentMethodId) fd.set("paymentMethodId", paymentMethodId);
+      }
+      if (netTotalCents > 0) {
+        for (const row of effectiveRows) {
+          const opt = methodOptions.find((m) => m.key === row.methodKey) ?? defaultOption;
+          fd.append("payMethod", opt?.code ?? "PIX");
+          fd.append("payMethodId", opt?.id ?? "");
+          fd.append("payAmount", row.amount);
+        }
       } else {
         fd.set("method", "PACKAGE");
       }
@@ -406,41 +539,169 @@ export function CloseComandaForm({
     }
   }
 
-  return (
-    <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col items-end gap-2">
-      <div className="flex flex-wrap items-end gap-3">
-        {totalCents > 0 ? (
-          <>
-            <Field label="Desconto">
-              <Input
-                name="discount"
-                value={discount}
-                onChange={(e) => setDiscount(e.target.value)}
-              />
-            </Field>
-            <Field label="Pagamento">
-              <Select
-                name="paymentMethodId"
-                value={paymentMethodId}
-                onChange={(e) => setPaymentMethodId(e.target.value)}
-              >
-                {methods.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} · {m.accountName}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </>
-        ) : null}
+  if (baseTotalCents === 0) {
+    return (
+      <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col items-end gap-2">
         <Button type="submit" variant="success" disabled={pending}>
+          {pending ? "Fechando..." : "Fechar e dar baixa no pacote"}
+        </Button>
+        {error ? <p className="text-xs text-red-600">{error}</p> : null}
+      </form>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={(e) => void handleSubmit(e)}
+      className="w-full max-w-2xl space-y-3 rounded-xl border border-line bg-slate-50/70 p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-semibold text-ink">Fechamento e pagamento</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {effectiveRows.length >= 2 && netTotalCents > 0 ? (
+            <button
+              type="button"
+              onClick={handleSplitEvenly}
+              className="text-xs font-medium text-ink-soft underline-offset-2 hover:text-ink hover:underline"
+            >
+              Dividir igual
+            </button>
+          ) : null}
+          {netTotalCents > 0 && effectiveRows.length < 6 ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleAddPaymentRow}
+              className="h-8 px-2.5 text-xs whitespace-nowrap"
+            >
+              <Plus size={14} />
+              {summary.remainingCents > 0
+                ? `Adicionar restante (${formatBRL(summary.remainingCents)})`
+                : "Adicionar forma de pagamento"}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-[150px_1fr]">
+        <Field label="Desconto (R$)">
+          <div className="relative">
+            <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs text-ink-soft">
+              R$
+            </span>
+            <Input
+              name="discount"
+              inputMode="decimal"
+              value={discount}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setDiscount(e.target.value.replace(/[^0-9.,]/g, ""))}
+              className="bg-white pl-9 tabular-nums"
+            />
+          </div>
+        </Field>
+
+        {netTotalCents > 0 ? (
+          <div className="space-y-2">
+            {effectiveRows.map((row, index) => (
+              <div
+                key={row.key}
+                className="grid items-end gap-2 sm:grid-cols-[1fr_132px_auto]"
+              >
+                <Field label={index === 0 ? "Forma de pagamento" : `Forma ${index + 1}`}>
+                  <Select
+                    value={row.methodKey}
+                    onChange={(e) => handleUpdateRow(row.key, { methodKey: e.target.value })}
+                    className="bg-white"
+                  >
+                    {methodOptions.map((m) => (
+                      <option key={m.key} value={m.key}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label={index === 0 ? "Valor (R$)" : "Valor"}>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs text-ink-soft">
+                      R$
+                    </span>
+                    <Input
+                      inputMode="decimal"
+                      value={row.amount}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) =>
+                        handleUpdateRow(row.key, {
+                          amount: e.target.value.replace(/[^0-9.,]/g, ""),
+                        })
+                      }
+                      className="bg-white pl-9 text-right tabular-nums"
+                      aria-label={`Valor da forma de pagamento ${index + 1}`}
+                    />
+                  </div>
+                </Field>
+                {effectiveRows.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveRow(row.key)}
+                    aria-label={`Remover forma de pagamento ${index + 1}`}
+                    title="Remover forma de pagamento"
+                    className="flex h-11 w-10 items-center justify-center rounded-lg border border-line bg-white text-ink-soft hover:bg-sand hover:text-red-600"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                ) : (
+                  <div className="hidden sm:block" />
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="flex items-end pb-2 text-sm text-ink-soft">
+            Desconto cobre 100% da comanda.
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
+          <span className="text-ink-soft">
+            Total a pagar: <strong className="text-ink">{formatBRL(netTotalCents)}</strong>
+          </span>
+          {netTotalCents > 0 ? (
+            <>
+              <span aria-hidden="true" className="text-ink-soft">·</span>
+              <span className="text-ink-soft">
+                Informado: <strong className="text-ink">{formatBRL(summary.paidCents)}</strong>
+              </span>
+              <span aria-hidden="true" className="text-ink-soft">·</span>
+              {summary.remainingCents > 0 ? (
+                <span className="font-semibold text-amber-700">
+                  Falta {formatBRL(summary.remainingCents)}
+                </span>
+              ) : summary.changeCents > 0 ? (
+                <span className="font-semibold text-blue-700">
+                  Troco {formatBRL(summary.changeCents)}
+                </span>
+              ) : (
+                <span className="font-semibold text-emerald-700">Valor fechado</span>
+              )}
+            </>
+          ) : null}
+        </div>
+        <Button
+          type="submit"
+          variant="success"
+          disabled={pending || (netTotalCents > 0 && !summary.isCovered)}
+          className="whitespace-nowrap"
+        >
           {pending
             ? "Fechando..."
-            : totalCents === 0
-              ? "Fechar e dar baixa no pacote"
-              : "Fechar comanda"}
+            : netTotalCents === 0
+              ? "Fechar comanda"
+              : `Fechar comanda · ${formatBRL(netTotalCents)}`}
         </Button>
       </div>
+
       {error ? <p className="text-xs text-red-600">{error}</p> : null}
     </form>
   );

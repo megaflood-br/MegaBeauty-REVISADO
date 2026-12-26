@@ -28,6 +28,15 @@ export default async function ComandasPage() {
               },
             },
           },
+          transactions: {
+            where: { type: "INCOME" },
+            orderBy: { createdAt: "asc" },
+            select: {
+              method: true,
+              amountCents: true,
+              paymentMethodConfig: { select: { name: true } },
+            },
+          },
         },
         orderBy: { occurredAt: "desc" },
       }),
@@ -88,6 +97,11 @@ export default async function ComandasPage() {
         creditCents: c.creditCents,
         cashbackCents: c.cashbackCents,
         paymentMethod: c.paymentMethod,
+        payments: c.transactions.map((tx) => ({
+          method: tx.method,
+          label: tx.paymentMethodConfig?.name || tx.method,
+          amountCents: tx.amountCents,
+        })),
         occurredAt: calendarDate(c.occurredAt),
         totalCents: comandaTotal({
           items: c.items,

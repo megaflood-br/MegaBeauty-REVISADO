@@ -7,7 +7,7 @@ import { emitComandaInvoice } from "@/app/actions/fiscal";
 import { displayPhoneBR, formAction } from "@/lib/utils";
 import { formatBRL } from "@/lib/money";
 import { formatStockQty, roundStockQty } from "@/lib/stock";
-import { comandaSubtotal, comandaTotal, itemLineTotal } from "@/lib/comandas";
+import { comandaSubtotal, comandaTotal, formatComandaPaymentsSummary, itemLineTotal } from "@/lib/comandas";
 import { COMANDA_STATUS_COLOR, COMANDA_STATUS_LABEL, type ComandaStatus } from "@/lib/constants";
 import { loadFinanceCatalog } from "@/lib/finance-catalog";
 import { calendarDate } from "@/lib/dates";
@@ -68,6 +68,16 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
         stockMoves: {
           include: { product: { select: { id: true, name: true, unit: true } } },
           orderBy: { createdAt: "desc" },
+        },
+        transactions: {
+          where: { type: "INCOME" },
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            method: true,
+            amountCents: true,
+            paymentMethodConfig: { select: { name: true } },
+          },
         },
       },
     }),
@@ -259,8 +269,24 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
           ) : null}
           {closed ? (
             <div className="flex flex-wrap items-center gap-3">
-              <p className="text-sm text-ink-soft">
-                Paga via {financeMethodLabel(comanda.paymentMethod ?? "", catalog.methods.find((m) => m.code === comanda.paymentMethod)?.name)}
+              <p className="text-sm text-ink-soft tabular-nums">
+                Paga via{" "}
+                {comanda.transactions.length > 0
+                  ? formatComandaPaymentsSummary(
+                      comanda.transactions.map((tx) => ({
+                        label: financeMethodLabel(
+                          tx.method,
+                          tx.paymentMethodConfig?.name ??
+                            catalog.methods.find((m) => m.code === tx.method)?.name,
+                        ),
+                        amountCents: tx.amountCents,
+                      })),
+                      formatBRL,
+                    )
+                  : financeMethodLabel(
+                      comanda.paymentMethod ?? "",
+                      catalog.methods.find((m) => m.code === comanda.paymentMethod)?.name,
+                    )}
               </p>
               {canReopen ? (
                 <ReopenComandaButton comandaId={comanda.id} comandaNumber={comanda.number} />

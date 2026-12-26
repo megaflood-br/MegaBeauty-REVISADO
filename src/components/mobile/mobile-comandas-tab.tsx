@@ -17,6 +17,13 @@ import type { MobileBootstrapPayload, MobileComandaItem } from "@/lib/mobile-api
 import { formatBRL, parseBRLToCents } from "@/lib/money";
 import { PAYMENT_LABEL, type PaymentMethod } from "@/lib/constants";
 import {
+  formatComandaPaymentsSummary,
+  pickNextPaymentMethodKey,
+  splitEvenlyCents,
+  summarizeSplitPayments,
+} from "@/lib/comandas";
+import { createClientKey } from "@/lib/utils";
+import {
   addComandaItem,
   closeComanda,
   deleteComanda,
@@ -27,6 +34,20 @@ import { MobileBottomSheet } from "@/components/mobile/mobile-sheet";
 
 function centsToInput(cents: number) {
   return (Math.max(0, cents) / 100).toFixed(2).replace(".", ",");
+}
+
+function formatMobilePaymentText(comanda: MobileComandaItem): string | null {
+  if (comanda.payments && comanda.payments.length > 0) {
+    return formatComandaPaymentsSummary(
+      comanda.payments.map((p) => ({
+        label: PAYMENT_LABEL[p.label as PaymentMethod] ?? p.label,
+        amountCents: p.amountCents,
+      })),
+      formatBRL,
+    );
+  }
+  if (!comanda.paymentMethod) return null;
+  return PAYMENT_LABEL[comanda.paymentMethod as PaymentMethod] ?? comanda.paymentMethod;
 }
 
 type ComandaFilter = "OPEN" | "CLOSED" | "ALL";
@@ -149,12 +170,10 @@ export function MobileComandasTab({
                   </p>
                   <div className="mt-1.5 flex items-center gap-2 text-[11px] text-ink-soft">
                     <span>{isOpen ? "Aberta" : "Fechada"}</span>
-                    {comanda.paymentMethod ? (
+                    {formatMobilePaymentText(comanda) ? (
                       <>
                         <span>·</span>
-                        <span>
-                          {PAYMENT_LABEL[comanda.paymentMethod as PaymentMethod] ?? comanda.paymentMethod}
-                        </span>
+                        <span className="truncate">{formatMobilePaymentText(comanda)}</span>
                       </>
                     ) : null}
                   </div>
@@ -229,6 +248,8 @@ function ComandaCheckoutSheet({
     }
     return "code:PIX";
   });
+  const [splitMode, setSplitMode] = useState(false);
+  const [splitRows, setSplitRows] = useState<{ key: string; methodKey: string; amount: string }[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
 
   function syncAddPrice(kind: "SERVICE" | "PRODUCT", serviceId: string, productId: string) {
@@ -343,15 +364,88 @@ function ComandaCheckoutSheet({
 
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  const splitSummary = useMemo(
+    () =>
+      summarizeSplitPayments(
+        finalTotal,
+        splitRows.map((r) => parseBRLToCents(r.amount)),
+      ),
+    [finalTotal, splitRows],
+  );
+
+  function enableSplitMode() {
+    const firstKey = selectedMethodKey || paymentOptions[0]?.key || "code:PIX";
+    const secondOpt = pickNextPaymentMethodKey(paymentOptions, [firstKey]);
+    const secondKey = secondOpt?.key ?? firstKey;
+    const [firstHalf, secondHalf] = splitEvenlyCents(finalTotal, 2);
+    setSplitRows([
+      { key: createClientKey(), methodKey: firstKey, amount: centsToInput(firstHalf) },
+      { key: createClientKey(), methodKey: secondKey, amount: centsToInput(secondHalf) },
+    ]);
+    setSplitMode(true);
+  }
+
+  function addSplitRow() {
+    const nextOpt = pickNextPaymentMethodKey(
+      paymentOptions,
+      splitRows.map((r) => r.methodKey),
+    );
+    setSplitRows((rows) => [
+      ...rows,
+      {
+        key: createClientKey(),
+        methodKey: nextOpt?.key ?? paymentOptions[0]?.key ?? "code:PIX",
+        amount: splitSummary.remainingCents > 0 ? centsToInput(splitSummary.remainingCents) : "",
+      },
+    ]);
+  }
+
+  function removeSplitRow(rowKey: string) {
+    const next = splitRows.filter((r) => r.key !== rowKey);
+    if (next.length <= 1) {
+      if (next[0]) setSelectedMethodKey(next[0].methodKey);
+      setSplitRows([]);
+      setSplitMode(false);
+      return;
+    }
+    setSplitRows(next);
+  }
+
+  function splitEvenlyNow() {
+    if (splitRows.length < 2 || finalTotal <= 0) return;
+    const parts = splitEvenlyCents(finalTotal, splitRows.length);
+    setSplitRows((rows) => rows.map((row, i) => ({ ...row, amount: centsToInput(parts[i] ?? 0) })));
+  }
+
   async function handleCloseComanda() {
+    if (splitMode && finalTotal > 0) {
+      if (!splitSummary.hasValidRows) {
+        onToast("Informe um valor maior que zero em cada forma de pagamento.");
+        return;
+      }
+      if (!splitSummary.isCovered) {
+        onToast(`Falta ${formatBRL(splitSummary.remainingCents)} para cobrir o total.`);
+        return;
+      }
+    }
+
     setBusy("CLOSE");
     try {
-      const chosen = paymentOptions.find((opt) => opt.key === selectedMethodKey) ?? paymentOptions[0];
       const fd = new FormData();
       fd.set("comandaId", comanda.id);
-      fd.set("method", chosen?.code || "PIX");
-      if (chosen?.id) fd.set("paymentMethodId", chosen.id);
       fd.set("discount", discountInput || "0");
+      if (splitMode && finalTotal > 0) {
+        for (const row of splitRows) {
+          const opt = paymentOptions.find((o) => o.key === row.methodKey) ?? paymentOptions[0];
+          fd.append("payMethod", opt?.code || "PIX");
+          fd.append("payMethodId", opt?.id || "");
+          fd.append("payAmount", row.amount);
+        }
+      } else {
+        const chosen = paymentOptions.find((opt) => opt.key === selectedMethodKey) ?? paymentOptions[0];
+        fd.set("method", chosen?.code || "PIX");
+        if (chosen?.id) fd.set("paymentMethodId", chosen.id);
+      }
       const res = await closeComanda(fd);
       if (res && "error" in res && res.error) {
         onToast(res.error);
@@ -625,26 +719,148 @@ function ComandaCheckoutSheet({
             </div>
 
             <div>
-              <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-ink-soft">
-                <CreditCard size={14} className="text-wine" />
-                Forma de pagamento
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-soft">
+                  <CreditCard size={14} className="text-wine" />
+                  {splitMode ? "Formas de pagamento" : "Forma de pagamento"}
+                </div>
+                {finalTotal > 0 ? (
+                  splitMode ? (
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={splitEvenlyNow}
+                        className="text-xs font-semibold text-ink-soft underline-offset-2 hover:text-ink hover:underline"
+                      >
+                        Dividir igual
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSplitMode(false);
+                          setSplitRows([]);
+                        }}
+                        className="text-xs font-semibold text-wine"
+                      >
+                        Pagamento único
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={enableSplitMode}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-wine"
+                    >
+                      <Plus size={13} />
+                      Dividir pagamento
+                    </button>
+                  )
+                ) : null}
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                {paymentOptions.map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => setSelectedMethodKey(opt.key)}
-                    className={`min-h-[44px] rounded-xl px-3 text-xs font-bold transition ${
-                      selectedMethodKey === opt.key
-                        ? "bg-[var(--brand-secondary,#0f172a)] text-white"
-                        : "border border-line bg-paper text-ink"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+
+              {!splitMode ? (
+                <div className="grid grid-cols-2 gap-2">
+                  {paymentOptions.map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setSelectedMethodKey(opt.key)}
+                      className={`min-h-[44px] rounded-xl px-3 text-xs font-bold transition ${
+                        selectedMethodKey === opt.key
+                          ? "bg-[var(--brand-secondary,#0f172a)] text-white"
+                          : "border border-line bg-paper text-ink"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {splitRows.map((row, idx) => (
+                    <div key={row.key} className="flex items-center gap-2">
+                      <select
+                        value={row.methodKey}
+                        onChange={(e) =>
+                          setSplitRows((list) =>
+                            list.map((r) =>
+                              r.key === row.key ? { ...r, methodKey: e.target.value } : r,
+                            ),
+                          )
+                        }
+                        aria-label={`Forma de pagamento ${idx + 1}`}
+                        className="h-11 min-w-0 flex-1 rounded-xl border border-line bg-paper px-2.5 text-xs font-semibold text-ink"
+                      >
+                        {paymentOptions.map((opt) => (
+                          <option key={opt.key} value={opt.key}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="relative w-28 shrink-0">
+                        <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[11px] font-semibold text-ink-soft">
+                          R$
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={row.amount}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onChange={(e) =>
+                            setSplitRows((list) =>
+                              list.map((r) =>
+                                r.key === row.key
+                                  ? { ...r, amount: e.target.value.replace(/[^0-9.,]/g, "") }
+                                  : r,
+                              ),
+                            )
+                          }
+                          aria-label={`Valor da forma ${idx + 1}`}
+                          className="h-11 w-full rounded-xl border border-line bg-paper pl-8 pr-2.5 text-right text-sm font-bold tabular-nums text-ink"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeSplitRow(row.key)}
+                        aria-label={`Remover forma ${idx + 1}`}
+                        className="flex h-11 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-paper text-rose-600 active:scale-95"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  ))}
+
+                  {splitRows.length < 6 ? (
+                    <button
+                      type="button"
+                      onClick={addSplitRow}
+                      className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-wine/40 bg-paper text-xs font-semibold text-wine active:scale-[0.98]"
+                    >
+                      <Plus size={14} />
+                      {splitSummary.remainingCents > 0
+                        ? `Adicionar restante (${formatBRL(splitSummary.remainingCents)})`
+                        : "Adicionar outra forma"}
+                    </button>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs tabular-nums">
+                    <span className="text-ink-soft">
+                      Informado: <strong className="text-ink">{formatBRL(splitSummary.paidCents)}</strong>
+                    </span>
+                    {splitSummary.remainingCents > 0 ? (
+                      <span className="font-bold text-amber-700">
+                        Falta {formatBRL(splitSummary.remainingCents)}
+                      </span>
+                    ) : splitSummary.changeCents > 0 ? (
+                      <span className="font-bold text-blue-700">
+                        Troco {formatBRL(splitSummary.changeCents)}
+                      </span>
+                    ) : (
+                      <span className="font-bold text-emerald-700">Valor fechado</span>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-between border-t border-line pt-3">
@@ -656,7 +872,11 @@ function ComandaCheckoutSheet({
 
             <button
               type="button"
-              disabled={busy !== null || comanda.items.length === 0}
+              disabled={
+                busy !== null ||
+                comanda.items.length === 0 ||
+                (splitMode && finalTotal > 0 && !splitSummary.isCovered)
+              }
               onClick={() => void handleCloseComanda()}
               className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-wine px-4 text-sm font-bold text-white shadow-sm transition hover:bg-wine-deep active:scale-[0.98] disabled:opacity-50"
             >
@@ -665,16 +885,14 @@ function ComandaCheckoutSheet({
             </button>
           </div>
         ) : (
-          <div className="flex items-center justify-between rounded-2xl bg-emerald-50 px-4 py-3.5 text-emerald-900">
-            <div>
+          <div className="flex items-center justify-between gap-3 rounded-2xl bg-emerald-50 px-4 py-3.5 text-emerald-900">
+            <div className="min-w-0">
               <p className="text-xs font-semibold">Pagamento recebido</p>
-              <p className="text-xs text-emerald-700">
-                {comanda.paymentMethod
-                  ? PAYMENT_LABEL[comanda.paymentMethod as PaymentMethod] ?? comanda.paymentMethod
-                  : "Encerrada"}
+              <p className="mt-0.5 text-xs text-emerald-700 tabular-nums">
+                {formatMobilePaymentText(comanda) ?? "Encerrada"}
               </p>
             </div>
-            <span className="text-xl font-bold tabular-nums">{formatBRL(comanda.totalCents)}</span>
+            <span className="shrink-0 text-xl font-bold tabular-nums">{formatBRL(comanda.totalCents)}</span>
           </div>
         )}
 

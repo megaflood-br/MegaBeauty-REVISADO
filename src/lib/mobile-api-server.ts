@@ -70,6 +70,11 @@ export type MobileComandaItem = {
   cashbackCents: number;
   totalCents: number;
   paymentMethod: string | null;
+  payments: {
+    method: string;
+    label: string;
+    amountCents: number;
+  }[];
   items: {
     id: string;
     type: string;
@@ -448,6 +453,15 @@ export async function loadMobileBootstrapData(input: {
                 professional: { select: { name: true, nickname: true } },
               },
             },
+            transactions: {
+              where: { type: "INCOME" },
+              orderBy: { createdAt: "asc" },
+              select: {
+                method: true,
+                amountCents: true,
+                paymentMethodConfig: { select: { name: true } },
+              },
+            },
           },
           orderBy: [{ status: "asc" }, { createdAt: "desc" }],
           take: 45,
@@ -564,6 +578,11 @@ export async function loadMobileBootstrapData(input: {
     cashbackCents: row.cashbackCents,
     totalCents: Math.max(0, comandaTotal(row)),
     paymentMethod: row.paymentMethod,
+    payments: row.transactions.map((tx) => ({
+      method: tx.method,
+      label: tx.paymentMethodConfig?.name || tx.method,
+      amountCents: tx.amountCents,
+    })),
     items: row.items.map((item) => ({
       id: item.id,
       type: item.type,

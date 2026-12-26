@@ -637,19 +637,59 @@ function parsePayments(formData: FormData): ParsedPayment[] {
   const dates = formData.getAll("payDate").map(String);
   const allowed = new Set<string>(PAYMENT_METHODS);
   const payments: ParsedPayment[] = [];
-  const count = Math.max(methods.length, methodIds.length, amounts.length);
+  const count = Math.min(20, Math.max(methods.length, methodIds.length, amounts.length));
   for (let i = 0; i < count; i++) {
-    const method = methods[i] ?? "";
-    const paymentMethodId = methodIds[i] || undefined;
+    const method = (methods[i] ?? "").trim();
+    const paymentMethodId = (methodIds[i] ?? "").trim() || undefined;
     if (!paymentMethodId && !allowed.has(method)) continue;
     const amountCents = parseBRLToCents(amounts[i] ?? "0");
     if (amountCents <= 0) continue;
     const qty = Math.max(1, Math.min(12, Math.round(Number(installments[i] ?? "1") || 1)));
-    const dateRaw = dates[i] ?? "";
+    const dateRaw = (dates[i] ?? "").trim();
     const occurredAt = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) ? zonedDateTime(dateRaw, "12:00") : new Date();
-    payments.push({ method: method || "PIX", paymentMethodId, amountCents, installments: qty, occurredAt });
+    payments.push({ method: allowed.has(method) ? method : "PIX", paymentMethodId, amountCents, installments: qty, occurredAt });
   }
   return payments;
+}
+
+async function resolveTenantPayments(
+  tenantId: string,
+  payments: ParsedPayment[],
+): Promise<{ ok: true; payments: ParsedPayment[] } | { ok: false; error: string }> {
+  if (!payments.length) return { ok: true, payments: [] };
+  const allowed = new Set<string>(PAYMENT_METHODS);
+  const requestedIds = [...new Set(payments.map((p) => p.paymentMethodId).filter((id): id is string => Boolean(id)))];
+  const configs = requestedIds.length
+    ? await prisma.paymentMethodConfig.findMany({
+        where: { tenantId, id: { in: requestedIds } },
+        select: { id: true, code: true },
+      })
+    : [];
+  const configById = new Map(configs.map((c) => [c.id, c]));
+
+  const normalized: ParsedPayment[] = [];
+  for (const payment of payments) {
+    if (payment.amountCents <= 0) {
+      return { ok: false, error: "Informe um valor maior que zero para cada forma de pagamento." };
+    }
+    if (payment.paymentMethodId) {
+      const cfg = configById.get(payment.paymentMethodId);
+      if (!cfg) {
+        return { ok: false, error: "Uma das formas de pagamento selecionadas é inválida." };
+      }
+      normalized.push({
+        ...payment,
+        paymentMethodId: cfg.id,
+        method: allowed.has(cfg.code) ? cfg.code : payment.method,
+      });
+    } else {
+      if (!allowed.has(payment.method)) {
+        return { ok: false, error: "Forma de pagamento inválida." };
+      }
+      normalized.push(payment);
+    }
+  }
+  return { ok: true, payments: normalized };
 }
 
 async function finalizeOpenComanda(
@@ -714,12 +754,15 @@ async function finalizeOpenComanda(
     creditCents: comanda.creditCents,
     cashbackCents: comanda.cashbackCents,
   });
-  const paidCents = payments.reduce((sum, p) => sum + p.amountCents, 0);
-  if (total > 0 && !payments.length) return { error: "Adicione um pagamento." };
+  const validatedPayments = await resolveTenantPayments(tenantId, payments);
+  if (!validatedPayments.ok) return { error: validatedPayments.error };
+  const safePayments = validatedPayments.payments;
+  const paidCents = safePayments.reduce((sum, p) => sum + p.amountCents, 0);
+  if (total > 0 && !safePayments.length) return { error: "Adicione um pagamento." };
   if (paidCents < total) return { error: "O total pago é menor que o valor da comanda." };
 
   const hasPackageItems = packageUnitsByItemId.size > 0;
-  const allocated = total > 0 ? allocatePayments(total, payments) : [];
+  const allocated = total > 0 ? allocatePayments(total, safePayments) : [];
   const primary = allocated.find((p) => p.appliedCents > 0) ?? allocated[0];
   const resolvedPaymentMethod = primary?.method ?? (hasPackageItems ? "PACKAGE" : "CASH");
 
@@ -1067,18 +1110,23 @@ export async function invoiceComanda(formData: FormData) {
 export async function closeComanda(formData: FormData) {
   const { session, access } = await requireTenant();
   if (!canAccess(access, "comandas", "edit")) return { error: "Sem permissão para fechar comanda." };
-  const comandaId = String(formData.get("comandaId") ?? "");
+  const comandaId = String(formData.get("comandaId") ?? "").trim();
   const paymentMethodId = String(formData.get("paymentMethodId") ?? "").trim();
   const submittedMethod = String(formData.get("method") ?? "").trim();
-  const discountCents = parseBRLToCents(String(formData.get("discount") ?? "0"));
+  const discountCents = Math.max(0, parseBRLToCents(String(formData.get("discount") ?? "0")));
   const allowed = new Set<string>(PAYMENT_METHODS);
+
+  const hasSplitSubmission =
+    formData.getAll("payAmount").length > 0 ||
+    formData.getAll("payMethodId").length > 0 ||
+    formData.getAll("payMethod").length > 0;
 
   const [comanda, methodConfig] = await Promise.all([
     prisma.comanda.findFirst({
       where: { id: comandaId, tenantId: session.tenantId },
       include: { items: true },
     }),
-    paymentMethodId
+    !hasSplitSubmission && paymentMethodId
       ? prisma.paymentMethodConfig.findFirst({
           where: { id: paymentMethodId, tenantId: session.tenantId },
           select: { id: true, code: true },
@@ -1092,6 +1140,15 @@ export async function closeComanda(formData: FormData) {
     creditCents: comanda.creditCents,
     cashbackCents: comanda.cashbackCents,
   });
+
+  if (hasSplitSubmission) {
+    const splitPayments = total > 0 ? parsePayments(formData) : [];
+    if (total > 0 && splitPayments.length === 0) {
+      return { error: "Informe pelo menos uma forma de pagamento com valor maior que zero." };
+    }
+    return finalizeOpenComanda(session.tenantId, comandaId, splitPayments, discountCents);
+  }
+
   const method = methodConfig?.code || (allowed.has(submittedMethod) ? submittedMethod : "PIX");
   if (total > 0 && !methodConfig && !allowed.has(method)) return { error: "Forma de pagamento inválida." };
 

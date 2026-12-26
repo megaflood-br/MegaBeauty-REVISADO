@@ -33,6 +33,61 @@ export function allocatePayments<T extends { amountCents: number }>(totalCents: 
   });
 }
 
+export type SplitPaymentSummary = {
+  totalCents: number;
+  paidCents: number;
+  remainingCents: number;
+  changeCents: number;
+  isCovered: boolean;
+  hasValidRows: boolean;
+};
+
+export function summarizeSplitPayments(
+  totalCents: number,
+  amountsCents: number[],
+): SplitPaymentSummary {
+  const safeTotal = Math.max(0, Math.round(totalCents));
+  const validAmounts = amountsCents.filter((v) => Number.isFinite(v) && v > 0);
+  const paidCents = validAmounts.reduce((sum, v) => sum + Math.round(v), 0);
+  const remainingCents = Math.max(0, safeTotal - paidCents);
+  const changeCents = Math.max(0, paidCents - safeTotal);
+  const hasValidRows = safeTotal === 0 ? true : validAmounts.length > 0 && validAmounts.length === amountsCents.length;
+  return {
+    totalCents: safeTotal,
+    paidCents,
+    remainingCents,
+    changeCents,
+    isCovered: safeTotal === 0 || (paidCents >= safeTotal && hasValidRows),
+    hasValidRows,
+  };
+}
+
+export function splitEvenlyCents(totalCents: number, parts: number): number[] {
+  const safeTotal = Math.max(0, Math.round(totalCents));
+  const safeParts = Math.max(1, Math.min(20, Math.round(parts)));
+  const base = Math.floor(safeTotal / safeParts);
+  const remainder = safeTotal - base * safeParts;
+  return Array.from({ length: safeParts }, (_, index) => base + (index < remainder ? 1 : 0));
+}
+
+export function pickNextPaymentMethodKey<T extends { key: string }>(
+  options: T[],
+  usedKeys: string[],
+): T | undefined {
+  if (!options.length) return undefined;
+  const used = new Set(usedKeys);
+  return options.find((opt) => !used.has(opt.key)) ?? options[0];
+}
+
+export function formatComandaPaymentsSummary(
+  payments: { label: string; amountCents: number }[],
+  formatMoney: (cents: number) => string,
+): string {
+  if (payments.length === 0) return "";
+  if (payments.length === 1) return payments[0].label;
+  return payments.map((p) => `${p.label} (${formatMoney(p.amountCents)})`).join(" + ");
+}
+
 export function reopenComandaGuards(input: {
   status: string;
   commissions: { status: string }[];

@@ -9,7 +9,8 @@ import { DeleteComandaButton } from "@/components/comandas/delete-comanda-button
 import { ReopenComandaButton } from "@/components/comandas/reopen-comanda-button";
 import { formatBRL } from "@/lib/money";
 import { formatShortDate } from "@/lib/dates";
-import { COMANDA_STATUS_COLOR, COMANDA_STATUS_LABEL, PAYMENT_LABEL, type ComandaStatus } from "@/lib/constants";
+import { formatComandaPaymentsSummary } from "@/lib/comandas";
+import { COMANDA_STATUS_COLOR, COMANDA_STATUS_LABEL, PAYMENT_LABEL, type ComandaStatus, type PaymentMethod } from "@/lib/constants";
 import type { ComandaFormValue, PaymentMethodOption } from "@/components/comandas/types";
 import type { ClientPackageBalanceItem, PackageClientSummary } from "@/lib/packages-shared";
 
@@ -60,7 +61,17 @@ export function ComandaBoard({
         if (c.status === "CANCELLED" && !showCancelled) return false;
         if (from && c.occurredAt < from) return false;
         if (to && c.occurredAt > to) return false;
-        if (c.status === "CLOSED" && c.paymentMethod && !methods.includes(c.paymentMethod)) return false;
+        if (c.status === "CLOSED") {
+          const usedMethods =
+            c.payments && c.payments.length > 0
+              ? c.payments.map((p) => p.method)
+              : c.paymentMethod
+                ? [c.paymentMethod]
+                : [];
+          if (usedMethods.length > 0 && !usedMethods.some((m) => methods.includes(m))) {
+            return false;
+          }
+        }
         return true;
       }),
     [comandas, showOpen, showClosed, showCancelled, from, to, methods],
@@ -220,16 +231,32 @@ export function ComandaBoard({
 }
 
 function Row({ comanda }: { comanda: ComandaFormValue }) {
+  const splitSummary =
+    comanda.status === "CLOSED" && comanda.payments && comanda.payments.length > 1
+      ? formatComandaPaymentsSummary(
+          comanda.payments.map((p) => ({
+            label: PAYMENT_LABEL[p.label as PaymentMethod] ?? p.label,
+            amountCents: p.amountCents,
+          })),
+          formatBRL,
+        )
+      : null;
+
   return (
     <>
       <span className="font-medium text-blue-700">#{comanda.number}</span>
-      <span className="truncate">{comanda.clientName}</span>
+      <span className="min-w-0">
+        <span className="block truncate">{comanda.clientName}</span>
+        {splitSummary ? (
+          <span className="block truncate text-xs text-ink-soft tabular-nums">{splitSummary}</span>
+        ) : null}
+      </span>
       <span>
         <Badge color={COMANDA_STATUS_COLOR[comanda.status as ComandaStatus]}>
           {COMANDA_STATUS_LABEL[comanda.status as ComandaStatus]}
         </Badge>
       </span>
-      <span className="text-right text-sm">{formatBRL(comanda.totalCents)}</span>
+      <span className="text-right text-sm tabular-nums">{formatBRL(comanda.totalCents)}</span>
       <span className="text-right text-sm text-ink-soft">{formatShortDate(new Date(`${comanda.occurredAt}T12:00:00`))}</span>
     </>
   );

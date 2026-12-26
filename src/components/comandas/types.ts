@@ -43,6 +43,11 @@ export type ComandaFormValue = {
   creditCents: number;
   cashbackCents: number;
   paymentMethod: string | null;
+  payments?: {
+    method: string;
+    label: string;
+    amountCents: number;
+  }[];
   occurredAt: string;
   totalCents: number;
   items: ComandaItemDraft[];

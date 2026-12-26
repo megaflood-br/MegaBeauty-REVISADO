@@ -149,7 +149,22 @@ function PaymentDrawerBody({
             <Field label="Valor">
               <div className="relative">
                 <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-ink-soft">R$</span>
-                <Input className="pl-8" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                <Input
+                  className={remaining > 0 ? "pl-8 pr-11 tabular-nums" : "pl-8 tabular-nums"}
+                  value={amount}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onChange={(e) => setAmount(e.target.value)}
+                />
+                {remaining > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setAmount(centsToInput(Math.ceil(remaining / 2)))}
+                    title="Preencher metade do valor restante"
+                    className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded px-1.5 py-0.5 text-[11px] font-medium text-ink-soft hover:bg-sand hover:text-ink"
+                  >
+                    50%
+                  </button>
+                ) : null}
               </div>
             </Field>
             <Field label="Parcelas">
@@ -263,12 +278,24 @@ function PaymentDrawerBody({
             </div>
           ) : null}
 
-          <div className="mt-6 space-y-2 text-sm">
+          <div className="mt-6 space-y-2 text-sm tabular-nums">
             <h3 className="font-semibold">Resumo da compra</h3>
             <SummaryLine label="Subtotal" value={subtotalCents ?? totalCents + discountCents} />
             <SummaryLine label="Descontos" value={discountCents} />
             <SummaryLine label="Total" value={totalCents} />
             <SummaryLine label="Total pago" value={paidCents} strong />
+            {payments.length > 0 && remaining > 0 ? (
+              <div className="flex items-center justify-between text-sm font-medium text-amber-700">
+                <span>Falta pagar</span>
+                <span>{formatBRL(remaining)}</span>
+              </div>
+            ) : null}
+            {paidCents > totalCents ? (
+              <div className="flex items-center justify-between text-sm font-medium text-blue-700">
+                <span>Troco</span>
+                <span>{formatBRL(paidCents - totalCents)}</span>
+              </div>
+            ) : null}
           </div>
 
           {showChange ? (
