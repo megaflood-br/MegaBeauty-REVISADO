@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Bot, CheckCircle2, MessageCircle, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, Bot, CheckCircle2, Lock, MessageCircle, Plus, Trash2, X } from "lucide-react";
 import { deleteAppointment, saveAppointment, updateAppointmentStatus } from "@/app/actions/appointments";
 import { createComandaFromAppointment } from "@/app/actions/comandas";
 import { Button, Select } from "@/components/ui";
@@ -21,6 +21,7 @@ import {
   professionalPerformsService,
   type AppointmentConflictInfo,
 } from "@/lib/appointments";
+import { validateWorkingSchedule } from "@/lib/work-days";
 import { formatBRL } from "@/lib/money";
 import { displayPhoneBR, initials } from "@/lib/utils";
 import type { AgendaAppointment, AgendaClient, AgendaProfessional, AgendaService } from "@/components/agenda/types";
@@ -40,6 +41,9 @@ function emptyRow(professionalId: string, time: string): ItemRow {
 export function AppointmentEditor({
   mode,
   date,
+  openTime,
+  closeTime,
+  salonWorkDays,
   defaultProfessionalId,
   defaultTime,
   appointment,
@@ -58,6 +62,9 @@ export function AppointmentEditor({
 }: {
   mode: "create" | "edit";
   date: string;
+  openTime?: string;
+  closeTime?: string;
+  salonWorkDays?: string | null;
   defaultProfessionalId: string;
   defaultTime: string;
   appointment: AgendaAppointment | null;
@@ -154,6 +161,35 @@ export function AppointmentEditor({
     }
     return Array.from(found.values());
   }, [appointment?.id, apptDate, date, dayAppointments, items, professionalById, serviceById]);
+
+  const scheduleErrors = useMemo<string[]>(() => {
+    const errors = new Set<string>();
+    const salonSchedule =
+      openTime || closeTime || salonWorkDays !== undefined
+        ? { openTime, closeTime, workDays: salonWorkDays }
+        : null;
+    for (const row of items) {
+      if (!row.professionalId || !row.time) continue;
+      const prof = professionalById.get(row.professionalId);
+      if (!prof) continue;
+      const startMin = parseHHmm(row.time);
+      const dur = row.durationMin || serviceById.get(row.serviceId)?.durationMin || 30;
+      const check = validateWorkingSchedule({
+        date: apptDate,
+        startMin,
+        endMin: startMin + dur,
+        salon: salonSchedule,
+        professional: {
+          name: prof.name,
+          workStart: prof.workStart,
+          workEnd: prof.workEnd,
+          workDays: prof.workDays,
+        },
+      });
+      if (!check.ok) errors.add(check.error);
+    }
+    return Array.from(errors);
+  }, [apptDate, closeTime, items, openTime, professionalById, salonWorkDays, serviceById]);
 
   function updateRow(key: string, patch: Partial<ItemRow>) {
     setItems((rows) =>
@@ -581,7 +617,20 @@ export function AppointmentEditor({
                 )}
               </div>
             ) : null}
-            {liveConflicts.length > 0 ? (
+            {scheduleErrors.length > 0 ? (
+              <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-950">
+                <Lock size={16} className="mt-0.5 shrink-0 text-rose-600" />
+                <div>
+                  <p className="font-semibold">Agendamento bloqueado fora do expediente</p>
+                  <ul className="mt-0.5 space-y-0.5">
+                    {scheduleErrors.map((msg) => (
+                      <li key={msg}>{msg}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            ) : null}
+            {liveConflicts.length > 0 && scheduleErrors.length === 0 ? (
               <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
                 <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" />
                 <div>
@@ -622,14 +671,14 @@ export function AppointmentEditor({
                 Excluir
               </Button>
             ) : null}
-            <Button type="button" disabled={pending} onClick={() => save(false)}>
+            <Button type="button" disabled={pending || scheduleErrors.length > 0} onClick={() => save(false)}>
               {pending ? "Salvando..." : "Salvar"}
             </Button>
             {(canCreateComanda && !appointment?.comandaId) || (canViewComanda && appointment?.comandaId) ? (
               <Button
                 type="button"
                 variant="success"
-                disabled={pending}
+                disabled={pending || (!appointment?.comandaId && scheduleErrors.length > 0)}
                 onClick={() => {
                   if (appointment?.comandaId) {
                     if (!canViewComanda) return;

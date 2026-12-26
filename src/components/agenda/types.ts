@@ -16,6 +16,9 @@ export type AgendaService = {
   name: string;
   durationMin: number;
   priceCents: number;
+  categoryId?: string | null;
+  categoryName?: string | null;
+  categorySortOrder?: number | null;
 };
 
 export type AgendaProfessional = {
@@ -25,6 +28,7 @@ export type AgendaProfessional = {
   specialty: string | null;
   workStart: string;
   workEnd: string;
+  workDays?: string;
   serviceIds?: string[];
 };
 

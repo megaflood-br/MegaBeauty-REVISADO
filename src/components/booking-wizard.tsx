@@ -82,6 +82,7 @@ export function BookingWizard({
   busy: initialBusy,
   openTime,
   closeTime,
+  salonWorkDays,
   slotMinutes,
   today: initialToday,
   maxDays = PUBLIC_BOOKING_MAX_DAYS,
@@ -95,6 +96,7 @@ export function BookingWizard({
   busy: BookingBusyInterval[];
   openTime: string;
   closeTime: string;
+  salonWorkDays?: string | null;
   slotMinutes: number;
   today?: string;
   maxDays?: number;
@@ -218,6 +220,7 @@ export function BookingWizard({
             date,
             openTime,
             closeTime,
+            salonWorkDays,
             slotMinutes,
             durationMin: totalDurationMin,
             professionals: candidatePros,
@@ -225,7 +228,7 @@ export function BookingWizard({
             today,
           })
         : [],
-    [candidatePros, totalDurationMin, date, openTime, closeTime, slotMinutes, activeBusy, today],
+    [candidatePros, totalDurationMin, date, openTime, closeTime, salonWorkDays, slotMinutes, activeBusy, today],
   );
 
   const groupedSlots = useMemo(() => groupSlotsByPeriod(freeSlots), [freeSlots]);
@@ -245,6 +248,7 @@ export function BookingWizard({
           date: day.date,
           openTime,
           closeTime,
+          salonWorkDays,
           slotMinutes,
           durationMin: totalDurationMin,
           professionals: candidatePros,
@@ -254,7 +258,7 @@ export function BookingWizard({
         return [day.date, count];
       }),
     );
-  }, [candidatePros, totalDurationMin, visibleDays, busyByDate, initialBusy, openTime, closeTime, slotMinutes, today]);
+  }, [candidatePros, totalDurationMin, visibleDays, busyByDate, initialBusy, openTime, closeTime, salonWorkDays, slotMinutes, today]);
 
   const refreshBookingStatus = useCallback(async () => {
     if (!receipt) return;

@@ -20,7 +20,7 @@ import {
 } from "@/lib/assistant";
 import { STATUS_LABEL, type AppointmentStatus } from "@/lib/constants";
 import { loadTenantAiQuota } from "@/lib/plan-limits-server";
-import { isWorkingOnDate } from "@/lib/work-days";
+import { effectiveWorkingWindow } from "@/lib/work-days";
 
 function statusLabel(status: string) {
   return STATUS_LABEL[status as AppointmentStatus] ?? status;
@@ -75,7 +75,7 @@ export async function askAssistant(question: string) {
 
 async function loadAssistantSnapshot(
   tenantId: string,
-  tenant: { name: string; openTime: string; closeTime: string; slotMinutes: number },
+  tenant: { name: string; openTime: string; closeTime: string; workDays?: string; slotMinutes: number },
   dayOffset = 0,
 ): Promise<AssistantSnapshot> {
   const day = shiftCalendarDate(calendarDate(), dayOffset);
@@ -131,28 +131,35 @@ async function loadAssistantSnapshot(
       status: statusLabel(row.status),
     })),
     products,
-    professionals: professionals.map((row) => ({
-      name: row.name,
-      nickname: row.nickname,
-      appointmentsToday: counts.get(row.id) ?? 0,
-      workStart: row.workStart || tenant.openTime,
-      workEnd: row.workEnd || tenant.closeTime,
-      freeSlots: isWorkingOnDate(row.workDays, day)
-        ? freeSlotsForProfessional({
-            openTime: row.workStart || tenant.openTime,
-            closeTime: row.workEnd || tenant.closeTime,
-            slotMinutes: tenant.slotMinutes,
-            nowHHmm,
-            busy: [
-              ...appointments
-                .filter((item) => item.professionalId === row.id && item.status !== "CANCELLED")
-                .map((item) => ({ start: formatTime(item.startAt), end: formatTime(item.endAt) })),
-              ...blocks
-                .filter((item) => item.professionalId === row.id)
-                .map((item) => ({ start: formatTime(item.startAt), end: formatTime(item.endAt) })),
-            ],
-          })
-        : [],
-    })),
+    professionals: professionals.map((row) => {
+      const window = effectiveWorkingWindow({
+        date: day,
+        salon: { openTime: tenant.openTime, closeTime: tenant.closeTime, workDays: tenant.workDays },
+        professional: { name: row.name, workStart: row.workStart, workEnd: row.workEnd, workDays: row.workDays },
+      });
+      return {
+        name: row.name,
+        nickname: row.nickname,
+        appointmentsToday: counts.get(row.id) ?? 0,
+        workStart: window.openLabel,
+        workEnd: window.closeLabel,
+        freeSlots: window.open
+          ? freeSlotsForProfessional({
+              openTime: window.openLabel,
+              closeTime: window.closeLabel,
+              slotMinutes: tenant.slotMinutes,
+              nowHHmm,
+              busy: [
+                ...appointments
+                  .filter((item) => item.professionalId === row.id && item.status !== "CANCELLED")
+                  .map((item) => ({ start: formatTime(item.startAt), end: formatTime(item.endAt) })),
+                ...blocks
+                  .filter((item) => item.professionalId === row.id)
+                  .map((item) => ({ start: formatTime(item.startAt), end: formatTime(item.endAt) })),
+              ],
+            })
+          : [],
+      };
+    }),
   };
 }

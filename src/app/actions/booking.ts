@@ -10,7 +10,6 @@ import {
   formatDayLabel,
   formatTime,
   minutesInTz,
-  parseHHmm,
   rangeOfCalendarDate,
 } from "@/lib/dates";
 import { applyCatalogPrice } from "@/lib/promotions";
@@ -22,7 +21,7 @@ import {
   isDateInBookingWindow,
   type BookingBusyInterval,
 } from "@/lib/booking-availability";
-import { formatWorkDaysSummary, isWorkingOnDate } from "@/lib/work-days";
+import { formatWorkDaysSummary, isWorkingOnDate, validateWorkingSchedule } from "@/lib/work-days";
 import {
   ANY_PROFESSIONAL_ID,
   MAX_PENDING_ONLINE_PER_PHONE,
@@ -268,13 +267,29 @@ export async function submitPublicBooking(formData: FormData): Promise<PublicBoo
       }),
     ]);
 
-    // Filter eligible professionals who work on this weekday, during [startMin, endMin], and have zero conflicts.
+    const salonSchedule = {
+      openTime: tenant.openTime,
+      closeTime: tenant.closeTime,
+      workDays: tenant.workDays,
+    };
+
+    if (!isWorkingOnDate(tenant.workDays, bookingDate)) {
+      return {
+        error: `O salão não funciona neste dia da semana (${formatWorkDaysSummary(tenant.workDays)}). Escolha outra data.`,
+      };
+    }
+
+    // Filter eligible professionals who work on this weekday, during [startMin, endMin] within salon + professional hours, and have zero conflicts.
     const availableCandidates = eligibleProfessionals
       .filter((prof) => {
-        if (!isWorkingOnDate(prof.workDays, bookingDate)) return false;
-        const openMin = parseHHmm(prof.workStart || tenant.openTime);
-        const closeMin = parseHHmm(prof.workEnd || tenant.closeTime);
-        if (startMin < openMin || endMin > closeMin) return false;
+        const scheduleCheck = validateWorkingSchedule({
+          date: bookingDate,
+          startMin,
+          endMin,
+          salon: salonSchedule,
+          professional: prof,
+        });
+        if (!scheduleCheck.ok) return false;
 
         const profBusy = dayAppointments
           .filter((a) => a.professionalId === prof.id)
@@ -294,17 +309,15 @@ export async function submitPublicBooking(formData: FormData): Promise<PublicBoo
     if (!availableCandidates.length) {
       if (!anyProfessional) {
         const prof = eligibleProfessionals[0];
-        if (!isWorkingOnDate(prof.workDays, bookingDate)) {
-          return {
-            error: `${prof.name} não atende neste dia da semana (${formatWorkDaysSummary(prof.workDays)}). Escolha outra data.`,
-          };
-        }
-        const openMin = parseHHmm(prof.workStart || tenant.openTime);
-        const closeMin = parseHHmm(prof.workEnd || tenant.closeTime);
-        if (startMin < openMin || endMin > closeMin) {
-          return {
-            error: "Este horário não comporta a duração total contínua dos serviços selecionados dentro do expediente.",
-          };
+        const scheduleCheck = validateWorkingSchedule({
+          date: bookingDate,
+          startMin,
+          endMin,
+          salon: salonSchedule,
+          professional: prof,
+        });
+        if (!scheduleCheck.ok) {
+          return { error: scheduleCheck.error };
         }
       } else if (eligibleProfessionals.every((prof) => !isWorkingOnDate(prof.workDays, bookingDate))) {
         return {

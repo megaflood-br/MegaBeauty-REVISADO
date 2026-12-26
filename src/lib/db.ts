@@ -156,7 +156,8 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
       conversationFields?.some((field) => field.name === "whatsappLine") &&
       clientFields?.some((field) => field.name === "marketingOptOutAt") &&
       marketingRecipientFields?.some((field) => field.name === "nextAttemptAt") &&
-      serviceFields?.some((field) => field.name === "aiKnowledgeJson"),
+      serviceFields?.some((field) => field.name === "aiKnowledgeJson") &&
+      tenantFields?.some((field) => field.name === "workDays"),
   );
 }
 
@@ -308,6 +309,11 @@ export async function ensureAgendaColorColumns(): Promise<void> {
       if (tenantCols.length > 0 && !tenantCols.some((c) => c.name === "agendaColorsJson")) {
         await unscopedPrisma.$executeRawUnsafe(
           `ALTER TABLE "Tenant" ADD COLUMN "agendaColorsJson" TEXT NOT NULL DEFAULT '{}'`,
+        );
+      }
+      if (tenantCols.length > 0 && !tenantCols.some((c) => c.name === "workDays")) {
+        await unscopedPrisma.$executeRawUnsafe(
+          `ALTER TABLE "Tenant" ADD COLUMN "workDays" TEXT NOT NULL DEFAULT '0,1,2,3,4,5,6'`,
         );
       }
 

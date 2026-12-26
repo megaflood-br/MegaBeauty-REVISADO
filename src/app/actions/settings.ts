@@ -15,6 +15,7 @@ import {
   type AgendaColorsConfig,
 } from "@/lib/agenda-colors";
 import { normalizeSlotMinutes } from "@/lib/appointments";
+import { parseStrictWorkDays, serializeWorkDays } from "@/lib/work-days";
 
 function toInt(raw: FormDataEntryValue | null, fallback: number) {
   const value = Number(String(raw ?? "").replace(",", "."));
@@ -30,6 +31,15 @@ export async function saveSettings(formData: FormData) {
   if (!canAccess(access, "settings", "edit")) return { error: "Sem permissão." };
   const logoRaw = String(formData.get("logoUrl") ?? "").trim();
   const logoUrl = await saveTenantLogo(session.tenantId, logoRaw || null, tenant.logoUrl);
+  const workDaysEntry = formData.get("workDays");
+  let nextWorkDays = tenant.workDays;
+  if (workDaysEntry != null) {
+    const parsedDays = parseStrictWorkDays(String(workDaysEntry));
+    if (parsedDays.length === 0) {
+      return { error: "Selecione ao menos um dia de funcionamento do salão." };
+    }
+    nextWorkDays = serializeWorkDays(parsedDays);
+  }
   await prisma.tenant.update({
     where: { id: session.tenantId },
     data: {
@@ -41,6 +51,7 @@ export async function saveSettings(formData: FormData) {
       city: resolveCityLabel(String(formData.get("city") ?? "")) || null,
       openTime: String(formData.get("openTime") ?? "08:00"),
       closeTime: String(formData.get("closeTime") ?? "20:00"),
+      workDays: nextWorkDays,
       slotMinutes: normalizeSlotMinutes(formData.get("slotMinutes"), tenant.slotMinutes),
       reminderHours: Number(formData.get("reminderHours") ?? 24),
       technicalResponsible: String(formData.get("technicalResponsible") ?? "").trim(),

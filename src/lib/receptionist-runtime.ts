@@ -9,7 +9,6 @@ import {
   formatDayLabel,
   formatTime,
   minutesInTz,
-  parseHHmm,
   rangeOfCalendarDate,
   shiftCalendarDate,
   zonedDateTime,
@@ -34,7 +33,7 @@ import {
   type WhatsAppLine,
 } from "@/lib/whatsapp-marketing-line";
 import { chatAsReceptionist } from "@/lib/openai";
-import { formatWorkDaysSummary, isWorkingOnDate } from "@/lib/work-days";
+import { effectiveWorkingWindow, formatWorkDaysSummary, validateWorkingSchedule } from "@/lib/work-days";
 import {
   MAX_LOOKAHEAD_DAYS,
   calendarDayDiff,
@@ -126,7 +125,7 @@ export async function loadReceptionistCatalog(tenantId: string): Promise<Recepti
   await ensureSeoAndMarketingWhatsAppColumns();
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
-    select: { name: true, city: true, openTime: true, closeTime: true, slotMinutes: true },
+    select: { name: true, city: true, openTime: true, closeTime: true, workDays: true, slotMinutes: true },
   });
   if (!tenant) {
     return { salon: "Salão", city: null, hours: "—", services: [], professionals: [] };
@@ -208,8 +207,21 @@ export async function loadReceptionistCatalog(tenantId: string): Promise<Recepti
         .map((row) => row.professional.name),
     })),
     professionals: professionals.map((row) => {
-      const openTime = row.workStart || tenant.openTime;
-      const closeTime = row.workEnd || tenant.closeTime;
+      const salonSchedule = {
+        openTime: tenant.openTime,
+        closeTime: tenant.closeTime,
+        workDays: tenant.workDays,
+      };
+      const todayWindow = effectiveWorkingWindow({
+        date: today,
+        salon: salonSchedule,
+        professional: { name: row.name, workStart: row.workStart, workEnd: row.workEnd, workDays: row.workDays },
+      });
+      const tomorrowWindow = effectiveWorkingWindow({
+        date: tomorrow,
+        salon: salonSchedule,
+        professional: { name: row.name, workStart: row.workStart, workEnd: row.workEnd, workDays: row.workDays },
+      });
       const todayBusy = busyForDayRange(allBusy, row.id, todayRange);
       const tomorrowBusy = busyForDayRange(allBusy, row.id, tomorrowRange);
       const allowedServices = row.serviceLinks
@@ -220,20 +232,20 @@ export async function loadReceptionistCatalog(tenantId: string): Promise<Recepti
         nickname: row.nickname,
         specialty: row.specialty,
         services: allowedServices,
-        today: isWorkingOnDate(row.workDays, today)
+        today: todayWindow.open
           ? contiguousSlotsForDuration({
-              openTime,
-              closeTime,
+              openTime: todayWindow.openLabel,
+              closeTime: todayWindow.closeLabel,
               slotMinutes: tenant.slotMinutes,
               durationMin: tenant.slotMinutes,
               nowHHmm,
               busy: todayBusy,
             })
           : [],
-        tomorrow: isWorkingOnDate(row.workDays, tomorrow)
+        tomorrow: tomorrowWindow.open
           ? contiguousSlotsForDuration({
-              openTime,
-              closeTime,
+              openTime: tomorrowWindow.openLabel,
+              closeTime: tomorrowWindow.closeLabel,
               slotMinutes: tenant.slotMinutes,
               durationMin: tenant.slotMinutes,
               busy: tomorrowBusy,
@@ -273,7 +285,7 @@ export async function queryReceptionistAvailability(input: {
 
   const tenant = await prisma.tenant.findUnique({
     where: { id: input.tenantId },
-    select: { openTime: true, closeTime: true, slotMinutes: true },
+    select: { openTime: true, closeTime: true, workDays: true, slotMinutes: true },
   });
   const slotMinutes = tenant?.slotMinutes ?? 15;
   const fallbackDuration = clampDurationMin(input.durationMin, slotMinutes);
@@ -395,14 +407,16 @@ export async function queryReceptionistAvailability(input: {
     requestedTime: normalizedRequestedTime,
     currentTimeHHmm: effectiveNow ?? null,
     professionals: eligible.map((row) => {
-      const openTime = row.workStart || tenant.openTime;
-      const closeTime = row.workEnd || tenant.closeTime;
+      const window = effectiveWorkingWindow({
+        date: targetDate,
+        salon: { openTime: tenant.openTime, closeTime: tenant.closeTime, workDays: tenant.workDays },
+        professional: { name: row.name, workStart: row.workStart, workEnd: row.workEnd, workDays: row.workDays },
+      });
       const busy = busyForDayRange(allBusy, row.id, dayRange);
-      const worksToday = isWorkingOnDate(row.workDays, targetDate);
-      const startTimes = worksToday
+      const startTimes = window.open
         ? contiguousSlotsForDuration({
-            openTime,
-            closeTime,
+            openTime: window.openLabel,
+            closeTime: window.closeLabel,
             slotMinutes,
             durationMin,
             busy,
@@ -414,12 +428,12 @@ export async function queryReceptionistAvailability(input: {
         nickname: row.nickname,
         specialty: row.specialty,
         startTimes,
-        summary: worksToday
+        summary: window.open
           ? formatAvailabilitySlots(startTimes, slotMinutes)
-          : `Não atende neste dia (${formatWorkDaysSummary(row.workDays)})`,
+          : window.closedReason ?? `Não atende neste dia (${formatWorkDaysSummary(row.workDays)})`,
         busy,
-        workStart: openTime,
-        workEnd: closeTime,
+        workStart: window.openLabel,
+        workEnd: window.closeLabel,
       };
     }),
   };
@@ -712,7 +726,7 @@ export async function createReceptionistAppointment(input: {
 
   const tenant = await prisma.tenant.findUnique({
     where: { id: input.tenantId },
-    select: { id: true, openTime: true, closeTime: true, slotMinutes: true },
+    select: { id: true, openTime: true, closeTime: true, workDays: true, slotMinutes: true },
   });
   if (!tenant) return { ok: false, error: "Salão não encontrado." };
 
@@ -883,21 +897,32 @@ export async function createReceptionistAppointment(input: {
   let chosenProfessional: (typeof candidateProfessionals)[number] | null = null;
   let lastFailureReason = "";
 
+  const salonSchedule = {
+    openTime: tenant.openTime,
+    closeTime: tenant.closeTime,
+    workDays: tenant.workDays,
+  };
+
   for (const prof of candidateProfessionals) {
-    if (!isWorkingOnDate(prof.workDays, parsedDate.date)) {
-      lastFailureReason = `${prof.name} não atende neste dia da semana (expediente: ${formatWorkDaysSummary(prof.workDays)}).`;
+    const scheduleCheck = validateWorkingSchedule({
+      date: parsedDate.date,
+      startMin,
+      endMin,
+      salon: salonSchedule,
+      professional: prof,
+    });
+    if (!scheduleCheck.ok) {
+      lastFailureReason = scheduleCheck.error;
       continue;
     }
 
-    const openTime = prof.workStart || tenant.openTime;
-    const closeTime = prof.workEnd || tenant.closeTime;
-    const openMin = parseHHmm(openTime);
-    const closeMin = parseHHmm(closeTime);
-
-    if (startMin < openMin || endMin > closeMin) {
-      lastFailureReason = `${prof.name} atende das ${openTime} às ${closeTime}, e o bloco de ${formatDurationPt(totalDurationMin)} começando às ${normalizedTime} ultrapassa o expediente.`;
-      continue;
-    }
+    const window = effectiveWorkingWindow({
+      date: parsedDate.date,
+      salon: salonSchedule,
+      professional: prof,
+    });
+    const openTime = window.openLabel;
+    const closeTime = window.closeLabel;
 
     const profBusy = dayAppointments.filter((appt) => appt.professionalId === prof.id);
     if (

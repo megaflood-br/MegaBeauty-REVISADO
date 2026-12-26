@@ -414,6 +414,21 @@ export function ProfessionalDrawer({
                         type="button"
                         onClick={() => {
                           setError(null);
+                          setWorkDays([2, 3, 4, 5, 6]);
+                        }}
+                        className={cn(
+                          "rounded-md border px-2 py-1 text-[11px] font-medium transition",
+                          serializeWorkDays(workDays) === "2,3,4,5,6"
+                            ? "border-blue-600 bg-blue-50 text-blue-700"
+                            : "border-line bg-white text-ink-soft hover:border-slate-300 hover:text-ink",
+                        )}
+                      >
+                        Ter a Sáb
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setError(null);
                           setWorkDays([1, 2, 3, 4, 5, 6]);
                         }}
                         className={cn(

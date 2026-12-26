@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Clock,
   List,
+  Lock,
   PlayCircle,
   Receipt,
   Scissors,
@@ -18,6 +19,7 @@ import {
 import type { MobileAppointmentItem, MobileBootstrapPayload } from "@/lib/mobile-api-server";
 import { buildMobileWeekStrip } from "@/lib/mobile-app";
 import { formatTime, shiftCalendarDate } from "@/lib/dates";
+import { effectiveWorkingWindow } from "@/lib/work-days";
 import { formatBRL } from "@/lib/money";
 import { STATUS_LABEL, type AppointmentStatus } from "@/lib/constants";
 import { updateAppointmentStatus } from "@/app/actions/appointments";
@@ -124,6 +126,43 @@ export function MobileAgendaTab({
     if (!canViewAllAgenda || profFilter === "ALL") return scopedAppointments;
     return scopedAppointments.filter((item) => item.professionalId === profFilter);
   }, [canViewAllAgenda, profFilter, scopedAppointments]);
+
+  const focusedProfessional = useMemo(() => {
+    const targetId = !canViewAllAgenda
+      ? data.user.professionalId
+      : profFilter !== "ALL"
+        ? profFilter
+        : null;
+    if (!targetId) return null;
+    return data.professionals.find((p) => p.id === targetId) ?? null;
+  }, [canViewAllAgenda, data.professionals, data.user.professionalId, profFilter]);
+
+  const dayWorkingWindow = useMemo(
+    () =>
+      effectiveWorkingWindow({
+        date: selectedDate,
+        salon: {
+          openTime: data.tenant.openTime,
+          closeTime: data.tenant.closeTime,
+          workDays: data.tenant.workDays,
+        },
+        professional: focusedProfessional
+          ? {
+              name: focusedProfessional.nickname || focusedProfessional.name,
+              workStart: focusedProfessional.workStart,
+              workEnd: focusedProfessional.workEnd,
+              workDays: focusedProfessional.workDays,
+            }
+          : null,
+      }),
+    [
+      data.tenant.closeTime,
+      data.tenant.openTime,
+      data.tenant.workDays,
+      focusedProfessional,
+      selectedDate,
+    ],
+  );
 
   const monthLabel = useMemo(() => {
     const dt = new Date(`${selectedDate}T12:00:00Z`);
@@ -318,6 +357,18 @@ export function MobileAgendaTab({
         </div>
       </div>
 
+      {!dayWorkingWindow.open && dayWorkingWindow.closedReason ? (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900"
+        >
+          <Lock size={15} className="mt-0.5 shrink-0 text-rose-600" />
+          <span>
+            <strong>Fora do expediente:</strong> {dayWorkingWindow.closedReason}
+          </span>
+        </div>
+      ) : null}
+
       {/* Timeline list or Google Calendar day grid */}
       {loadingDate ? (
         <div className="space-y-2.5">
@@ -338,11 +389,12 @@ export function MobileAgendaTab({
       ) : viewMode === "timeline" ? (
         <MobileAgendaTimeline
           appointments={filteredAppointments}
-          openTime={data.tenant.openTime}
-          closeTime={data.tenant.closeTime}
+          openTime={dayWorkingWindow.open ? dayWorkingWindow.openLabel : data.tenant.openTime}
+          closeTime={dayWorkingWindow.open ? dayWorkingWindow.closeLabel : data.tenant.closeTime}
           isToday={selectedDate === data.today}
           showProfessionalName={canViewAllAgenda && profFilter === "ALL"}
-          canCreate={data.permissions.agendaCreate}
+          canCreate={data.permissions.agendaCreate && dayWorkingWindow.open}
+          closedReason={dayWorkingWindow.closedReason}
           onSelectAppointment={(appt) => onSelectAppointment(appt)}
           onSelectEmptySlot={(time) =>
             onOpenNewAppointment({

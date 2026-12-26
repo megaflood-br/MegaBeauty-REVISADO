@@ -25,6 +25,7 @@ import type { DataResetCounts } from "@/lib/data-reset";
 import type { WhatsAppLive } from "@/lib/whatsapp-live";
 import { loadPlatformBrandName } from "@/lib/load-system-brand";
 import { AGENDA_SLOT_MINUTE_OPTIONS, normalizeSlotMinutes } from "@/lib/appointments";
+import { SalonWorkDaysField } from "@/components/configuracoes/work-days-field";
 
 export type SalonSettingsValue = {
   name: string;
@@ -35,6 +36,7 @@ export type SalonSettingsValue = {
   city: string | null;
   openTime: string;
   closeTime: string;
+  workDays: string;
   slotMinutes: number;
   reminderHours: number;
   slug: string;
@@ -226,6 +228,7 @@ function SalonForm({ salon }: { salon: SalonSettingsValue }) {
             </Select>
           </Field>
         </div>
+        <SalonWorkDaysField defaultValue={salon.workDays} />
         <Field label="Lembrete (horas antes)">
           <Input name="reminderHours" type="number" defaultValue={salon.reminderHours} />
         </Field>

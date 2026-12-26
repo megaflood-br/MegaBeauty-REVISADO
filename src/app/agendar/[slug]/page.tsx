@@ -111,6 +111,7 @@ export default async function PublicBookingPage({ params }: { params: Promise<{ 
           salon={tenant.name}
           openTime={tenant.openTime}
           closeTime={tenant.closeTime}
+          salonWorkDays={tenant.workDays}
           slotMinutes={tenant.slotMinutes}
           today={horizon.today}
           maxDays={PUBLIC_BOOKING_MAX_DAYS}

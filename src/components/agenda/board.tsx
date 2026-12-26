@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -21,6 +21,7 @@ import {
 import { updateAppointmentStatus } from "@/app/actions/appointments";
 import { AppointmentEditor } from "@/components/agenda/appointment-editor";
 import { AgendaColorsModal } from "@/components/agenda/agenda-colors-manager";
+import { AgendaFilterMenu } from "@/components/agenda/agenda-filter-menu";
 import { ScheduleBlockEditor } from "@/components/agenda/schedule-block-editor";
 import type {
   AgendaAppointment,
@@ -39,6 +40,14 @@ import {
   type AgendaColorsConfig,
 } from "@/lib/agenda-colors";
 import {
+  buildAgendaFilterCategories,
+  countActiveAgendaFilters,
+  createDefaultAgendaFilterState,
+  isAppointmentVisibleForStatuses,
+  sanitizeStoredAgendaFilterState,
+  type AgendaFilterState,
+} from "@/lib/agenda-filters";
+import {
   agendaSlotHeightPx,
   computeOverlapClusterLayout,
   normalizeSlotMinutes,
@@ -52,9 +61,46 @@ import {
   parseHHmm,
   shiftCalendarDate,
 } from "@/lib/dates";
+import {
+  effectiveWorkingWindow,
+  formatWorkDaysSummary,
+  isWorkingOnDate,
+} from "@/lib/work-days";
 
 const HEADER_H = 80;
 const MIN_EVENT_H = 22;
+const AGENDA_FILTER_CHANGE_EVENT = "agenda-filter-change";
+const agendaFilterMemoryStore = new Map<string, string>();
+
+function readStoredAgendaFilter(storageKey: string): string | null {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (raw != null) return raw;
+  } catch {
+    // Ignore storage errors in private mode
+  }
+  return agendaFilterMemoryStore.get(storageKey) ?? null;
+}
+
+function writeStoredAgendaFilter(storageKey: string, serialized: string) {
+  agendaFilterMemoryStore.set(storageKey, serialized);
+  try {
+    window.localStorage.setItem(storageKey, serialized);
+  } catch {
+    // Ignore storage errors in private mode
+  }
+  window.dispatchEvent(new Event(AGENDA_FILTER_CHANGE_EVENT));
+}
+
+function subscribeAgendaFilter(callback: () => void): () => void {
+  const handler = () => callback();
+  window.addEventListener("storage", handler);
+  window.addEventListener(AGENDA_FILTER_CHANGE_EVENT, handler);
+  return () => {
+    window.removeEventListener("storage", handler);
+    window.removeEventListener(AGENDA_FILTER_CHANGE_EVENT, handler);
+  };
+}
 
 type Placed = {
   appt: AgendaAppointment;
@@ -139,6 +185,7 @@ export function AgendaBoard({
   bookingSlug,
   openTime,
   closeTime,
+  salonWorkDays,
   slotMinutes,
   professionals,
   appointments,
@@ -151,6 +198,8 @@ export function AgendaBoard({
   canRemove = true,
   canBlockSlots = false,
   canManageColors = true,
+  canManageTeam = false,
+  canManageServices = false,
   canViewAll = true,
   canCreateComanda = true,
   canViewComanda = true,
@@ -161,6 +210,7 @@ export function AgendaBoard({
   bookingSlug?: string;
   openTime: string;
   closeTime: string;
+  salonWorkDays?: string | null;
   slotMinutes: number;
   professionals: AgendaProfessional[];
   appointments: AgendaAppointment[];
@@ -173,6 +223,8 @@ export function AgendaBoard({
   canRemove?: boolean;
   canBlockSlots?: boolean;
   canManageColors?: boolean;
+  canManageTeam?: boolean;
+  canManageServices?: boolean;
   canViewAll?: boolean;
   canCreateComanda?: boolean;
   canViewComanda?: boolean;
@@ -199,10 +251,73 @@ export function AgendaBoard({
   const [, startTransition] = useTransition();
   const blockTheme = resolveBlockColor(colorsConfig);
 
+  const filterStorageKey = `agenda_filter_v1:${bookingSlug || "default"}`;
+  const readFilterSnapshot = useCallback(
+    () => readStoredAgendaFilter(filterStorageKey),
+    [filterStorageKey],
+  );
+  const rawStoredFilter = useSyncExternalStore<string | null>(
+    subscribeAgendaFilter,
+    readFilterSnapshot,
+    () => null,
+  );
+
+  const filterCategories = useMemo(
+    () => buildAgendaFilterCategories(professionals, services),
+    [professionals, services],
+  );
+
+  const filterState = useMemo<AgendaFilterState>(() => {
+    const proIds = professionals.map((p) => p.id);
+    const catIds = filterCategories.map((c) => c.id);
+    if (!rawStoredFilter) {
+      return createDefaultAgendaFilterState(professionals);
+    }
+    try {
+      return sanitizeStoredAgendaFilterState(JSON.parse(rawStoredFilter), proIds, catIds);
+    } catch {
+      return createDefaultAgendaFilterState(professionals);
+    }
+  }, [filterCategories, professionals, rawStoredFilter]);
+
+  function handleFilterChange(next: AgendaFilterState) {
+    writeStoredAgendaFilter(filterStorageKey, JSON.stringify(next));
+  }
+
+  function handleResetAllFilters() {
+    handleFilterChange(createDefaultAgendaFilterState(professionals));
+  }
+
+  const activeFilterCount = countActiveAgendaFilters(
+    filterState,
+    professionals.map((p) => p.id),
+  );
+
+  const visibleProfessionals = useMemo(() => {
+    if (!canViewAll) return professionals;
+    const allowed = new Set(filterState.selectedProfessionalIds);
+    return professionals.filter((p) => allowed.has(p.id));
+  }, [canViewAll, filterState.selectedProfessionalIds, professionals]);
+
+  const visibleAppointments = useMemo(
+    () =>
+      appointments.filter((appt) =>
+        isAppointmentVisibleForStatuses(appt.status, filterState.selectedStatuses),
+      ),
+    [appointments, filterState.selectedStatuses],
+  );
+
+  const visibleBlocks = useMemo(
+    () => (filterState.selectedStatuses.includes("BLOCKED") ? blocks : []),
+    [blocks, filterState.selectedStatuses],
+  );
+
   const openMin = parseHHmm(openTime);
   const closeMin = parseHHmm(closeTime);
   const gridHeight = slots.length * slotHeight;
   const defaultBlockStart = slots.includes("12:00") ? "12:00" : slots[0] ?? openTime;
+  const salonOpenToday = isWorkingOnDate(salonWorkDays, date);
+  const salonSchedule = { openTime, closeTime, workDays: salonWorkDays };
 
   function copyPublicBookingLink() {
     if (!bookingSlug) return;
@@ -286,6 +401,16 @@ export function AgendaBoard({
               Cores
             </Button>
           ) : null}
+          <AgendaFilterMenu
+            professionals={professionals}
+            categories={filterCategories}
+            value={filterState}
+            onChange={handleFilterChange}
+            colorsConfig={colorsConfig}
+            canViewAll={canViewAll}
+            canManageTeam={canManageTeam}
+            canManageServices={canManageServices}
+          />
           <Link href={`/agenda?date=${shiftCalendarDate(date, -1)}`} className="rounded-full border border-line p-2">
             <ChevronLeft size={18} />
           </Link>
@@ -456,7 +581,41 @@ export function AgendaBoard({
             </span>
           )
         ) : null}
+        {activeFilterCount > 0 ? (
+          <button
+            type="button"
+            onClick={handleResetAllFilters}
+            className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100"
+          >
+            {canViewAll && visibleProfessionals.length < professionals.length
+              ? `${visibleProfessionals.length}/${professionals.length} profissionais`
+              : "Filtros ativos"}
+            <span aria-hidden="true">·</span>
+            <span className="underline underline-offset-2">Limpar</span>
+          </button>
+        ) : null}
       </div>
+
+      {!salonOpenToday ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
+        >
+          <div className="flex items-center gap-2">
+            <Lock size={16} className="shrink-0 text-rose-600" />
+            <span>
+              <strong>Salão fechado neste dia</strong> (expediente: {formatWorkDaysSummary(salonWorkDays)} · {openTime} às{" "}
+              {closeTime}). Novos agendamentos estão bloqueados fora do expediente.
+            </span>
+          </div>
+          <Link
+            href="/configuracoes"
+            className="text-xs font-semibold text-rose-800 underline underline-offset-2 hover:text-rose-950"
+          >
+            Ajustar expediente
+          </Link>
+        </div>
+      ) : null}
 
       {!canViewAll && professionals.length === 0 ? (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center">
@@ -467,6 +626,19 @@ export function AgendaBoard({
         </div>
       ) : null}
 
+      {canViewAll && professionals.length > 0 && visibleProfessionals.length === 0 ? (
+        <div className="rounded-2xl border border-line bg-paper p-8 text-center">
+          <p className="text-sm font-semibold text-ink">Nenhum profissional selecionado no filtro</p>
+          <p className="mt-1 text-xs text-ink-soft">
+            Marque um ou mais profissionais em <strong>Filtrar</strong> ou restaure a visualização completa.
+          </p>
+          <div className="mt-4">
+            <Button type="button" variant="outline" onClick={handleResetAllFilters}>
+              Mostrar todos os profissionais
+            </Button>
+          </div>
+        </div>
+      ) : (
       <div className="agenda-scroll max-h-[calc(100vh-13rem)] overflow-auto rounded-2xl border border-line bg-paper">
         <div aria-hidden className="w-full" style={{ height: HEADER_H + gridHeight }} />
         <div
@@ -477,7 +649,7 @@ export function AgendaBoard({
             left: 0,
             right: 0,
             height: HEADER_H + gridHeight,
-            minWidth: `calc(4rem + ${Math.max(professionals.length, 1)} * 14rem)`,
+            minWidth: `calc(4rem + ${Math.max(visibleProfessionals.length, 1)} * 14rem)`,
           }}
         >
           <div className="agenda-day-gutter sticky left-0 z-30 bg-sand">
@@ -499,16 +671,16 @@ export function AgendaBoard({
               );
             })}
           </div>
-          {professionals.map((pro) => {
+          {visibleProfessionals.map((pro) => {
             const placed = placeAppointments(
-              appointments.filter((a) => a.professionalId === pro.id),
+              visibleAppointments.filter((a) => a.professionalId === pro.id),
               openMin,
               closeMin,
               effectiveSlotMinutes,
               slotHeight,
             );
             const placedBlocks = placeBlocks(
-              blocks.filter((b) => b.professionalId === pro.id),
+              visibleBlocks.filter((b) => b.professionalId === pro.id),
               openMin,
               closeMin,
               effectiveSlotMinutes,
@@ -516,20 +688,45 @@ export function AgendaBoard({
             );
             const slotInteractive = canCreate || canBlockSlots;
             const horizontalInsetPx = canCreate ? 18 : 8;
+            const workWindow = effectiveWorkingWindow({
+              date,
+              salon: salonSchedule,
+              professional: {
+                name: pro.name,
+                workStart: pro.workStart,
+                workEnd: pro.workEnd,
+                workDays: pro.workDays,
+              },
+            });
+            const proOffDay = !workWindow.open;
             return (
               <div key={pro.id} className="agenda-day-col border-l border-line">
                 <div
-                  className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-line bg-paper px-3"
+                  className={`sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-line px-3 ${
+                    proOffDay ? "bg-slate-100/95" : "bg-paper"
+                  }`}
                   style={{ height: HEADER_H }}
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <Avatar name={pro.name} color={pro.color} />
                     <div className="min-w-0">
                       <div className="truncate text-sm font-semibold">{pro.name.split(" ")[0]}</div>
-                      <div className="truncate text-xs text-ink-soft">{pro.specialty}</div>
+                      {proOffDay ? (
+                        <div
+                          className="inline-flex items-center gap-1 truncate text-[11px] font-medium text-rose-700"
+                          title={workWindow.closedReason ?? undefined}
+                        >
+                          <Lock size={10} className="shrink-0" />
+                          {!salonOpenToday ? "Salão fechado" : `Folga · ${formatWorkDaysSummary(pro.workDays)}`}
+                        </div>
+                      ) : (
+                        <div className="truncate text-xs text-ink-soft">
+                          {pro.specialty || `${workWindow.openLabel}–${workWindow.closeLabel}`}
+                        </div>
+                      )}
                     </div>
                   </div>
-                  {canBlockSlots ? (
+                  {canBlockSlots && !proOffDay ? (
                     <button
                       type="button"
                       onClick={() => setBlockDraft({ professionalId: pro.id, time: defaultBlockStart })}
@@ -547,6 +744,25 @@ export function AgendaBoard({
                     const borderClass = isHourMark
                       ? "border-b border-line/90"
                       : "border-b border-dashed border-line/65";
+                    const slotMin = parseHHmm(slot);
+                    const isOutsideSchedule =
+                      proOffDay || slotMin < workWindow.startMin || slotMin >= workWindow.endMin;
+
+                    if (isOutsideSchedule) {
+                      const lockTip =
+                        workWindow.closedReason ||
+                        `Fora do expediente de ${pro.name} (${workWindow.openLabel} às ${workWindow.closeLabel})`;
+                      return (
+                        <div
+                          key={slot}
+                          className={`block w-full cursor-not-allowed bg-slate-100/85 ${borderClass}`}
+                          style={{ height: slotHeight }}
+                          title={lockTip}
+                          aria-label={lockTip}
+                        />
+                      );
+                    }
+
                     return slotInteractive ? (
                       <button
                         key={slot}
@@ -695,11 +911,15 @@ export function AgendaBoard({
           })}
         </div>
       </div>
+      )}
 
       {draft && canCreate ? (
         <AppointmentEditor
           mode="create"
           date={date}
+          openTime={openTime}
+          closeTime={closeTime}
+          salonWorkDays={salonWorkDays}
           defaultProfessionalId={draft.professionalId}
           defaultTime={draft.time}
           appointment={null}
@@ -722,6 +942,9 @@ export function AgendaBoard({
         <AppointmentEditor
           mode="edit"
           date={date}
+          openTime={openTime}
+          closeTime={closeTime}
+          salonWorkDays={salonWorkDays}
           defaultProfessionalId={selected.professionalId}
           defaultTime={formatTime(new Date(selected.startAt))}
           appointment={selected}

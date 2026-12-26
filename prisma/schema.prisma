@@ -37,6 +37,7 @@ model Tenant {
   accentColor         String   @default("#2563EB")
   openTime            String   @default("08:00")
   closeTime           String   @default("20:00")
+  workDays            String   @default("0,1,2,3,4,5,6")
   slotMinutes         Int      @default(15)
   openaiApiKey        String?
   contoraApiToken     String?

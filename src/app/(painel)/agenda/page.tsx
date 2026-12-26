@@ -77,6 +77,7 @@ export default async function AgendaPage({
     }),
     prisma.service.findMany({
       where: { tenantId: session.tenantId, active: true },
+      include: { category: { select: { id: true, name: true, sortOrder: true } } },
       orderBy: { name: "asc" },
     }),
     prisma.appointment.findMany({
@@ -196,6 +197,7 @@ export default async function AgendaPage({
       bookingSlug={tenant.slug}
       openTime={tenant.openTime}
       closeTime={tenant.closeTime}
+      salonWorkDays={tenant.workDays}
       slotMinutes={tenant.slotMinutes}
       professionals={professionals.map((p) => ({
         id: p.id,
@@ -204,18 +206,29 @@ export default async function AgendaPage({
         specialty: p.specialty,
         workStart: p.workStart,
         workEnd: p.workEnd,
+        workDays: p.workDays,
         serviceIds: p.serviceLinks.map((link) => link.serviceId),
       }))}
       appointments={mapped}
       pendingOnlineRequests={pendingOnlineRequests}
       blocks={modules.agendaBlocks ? mappedBlocks : []}
       clients={mappedClients}
-      services={services}
+      services={services.map((s) => ({
+        id: s.id,
+        name: s.name,
+        durationMin: s.durationMin,
+        priceCents: s.priceCents,
+        categoryId: s.category?.id ?? null,
+        categoryName: s.category?.name ?? null,
+        categorySortOrder: s.category?.sortOrder ?? null,
+      }))}
       canCreate={canAccess(access, "agenda", "create")}
       canEdit={canAccess(access, "agenda", "edit")}
       canRemove={canAccess(access, "agenda", "remove")}
       canBlockSlots={canBlockAgendaSlots(access) && modules.agendaBlocks}
       canManageColors={canAccess(access, "settings", "edit") || canAccess(access, "agenda", "edit")}
+      canManageTeam={canAccess(access, "team")}
+      canManageServices={canAccess(access, "services")}
       canViewAll={canViewAllAgenda(access)}
       canCreateComanda={canAccess(access, "comandas", "create")}
       canViewComanda={canAccess(access, "comandas")}

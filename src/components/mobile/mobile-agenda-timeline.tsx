@@ -39,6 +39,7 @@ export function MobileAgendaTimeline({
   isToday,
   showProfessionalName,
   canCreate,
+  closedReason,
   onSelectAppointment,
   onSelectEmptySlot,
 }: {
@@ -48,6 +49,7 @@ export function MobileAgendaTimeline({
   isToday: boolean;
   showProfessionalName: boolean;
   canCreate: boolean;
+  closedReason?: string | null;
   onSelectAppointment: (appt: MobileAppointmentItem) => void;
   onSelectEmptySlot: (hhmm: string) => void;
 }) {
@@ -148,8 +150,12 @@ export function MobileAgendaTimeline({
         ) : null}
       </div>
 
-      {/* Hint on mobile when empty and user can create */}
-      {canCreate && appointments.length === 0 ? (
+      {/* Hint on mobile when closed or empty */}
+      {closedReason ? (
+        <div className="border-b border-rose-200 bg-rose-50 px-3.5 py-2 text-[11px] font-medium text-rose-900">
+          Agendamentos bloqueados neste dia ({closedReason})
+        </div>
+      ) : canCreate && appointments.length === 0 ? (
         <div className="border-b border-line/60 bg-gold-soft/35 px-3.5 py-2 text-[11px] font-medium text-wine-deep">
           Todos os horários livres. Toque em qualquer faixa abaixo para agendar direto no horário.
         </div>

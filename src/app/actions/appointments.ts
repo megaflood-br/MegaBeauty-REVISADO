@@ -16,7 +16,8 @@ import {
 import { resolveLinkedComanda } from "@/lib/comandas";
 import { calculateCommission } from "@/lib/commissions";
 import { nextStock, roundStockQty } from "@/lib/stock";
-import { atTime, calendarDate, formatTime } from "@/lib/dates";
+import { atTime, calendarDate, formatTime, minutesInTz } from "@/lib/dates";
+import { validateWorkingSchedule } from "@/lib/work-days";
 import { postLedgerEntry } from "@/lib/ledger";
 import { applyCatalogPrice } from "@/lib/promotions";
 import { loadPromoRules } from "@/lib/promo-load";
@@ -118,6 +119,9 @@ export async function saveAppointment(payload: {
         id: true,
         name: true,
         nickname: true,
+        workStart: true,
+        workEnd: true,
+        workDays: true,
         serviceLinks: { select: { serviceId: true } },
       },
     }),
@@ -135,6 +139,9 @@ export async function saveAppointment(payload: {
       {
         id: p.id,
         name: p.nickname || p.name,
+        workStart: p.workStart,
+        workEnd: p.workEnd,
+        workDays: p.workDays,
         serviceIds: p.serviceLinks.map((link) => link.serviceId),
       },
     ]),
@@ -149,6 +156,12 @@ export async function saveAppointment(payload: {
 
   if (resolved.some((item) => !item.service)) return { error: "Serviço inválido." };
 
+  const salonSchedule = {
+    openTime: tenant.openTime,
+    closeTime: tenant.closeTime,
+    workDays: tenant.workDays,
+  };
+
   const legacyPairs = new Set(
     (existingAppointment?.items ?? []).map(
       (item) => `${item.professionalId ?? existingAppointment?.professionalId ?? ""}:${item.serviceId}`,
@@ -160,6 +173,18 @@ export async function saveAppointment(payload: {
     const pairKey = `${item.professionalId}:${item.serviceId}`;
     if (!legacyPairs.has(pairKey) && !professionalPerformsService(prof, item.serviceId)) {
       return { error: `${prof.name} não realiza o serviço "${item.service!.name}".` };
+    }
+    const startMin = minutesInTz(item.start);
+    const endMin = startMin + item.durationMin;
+    const scheduleCheck = validateWorkingSchedule({
+      date: payload.date,
+      startMin,
+      endMin,
+      salon: salonSchedule,
+      professional: prof,
+    });
+    if (!scheduleCheck.ok) {
+      return { error: scheduleCheck.error };
     }
   }
 

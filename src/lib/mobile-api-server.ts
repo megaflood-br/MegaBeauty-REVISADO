@@ -140,6 +140,7 @@ export type MobileBootstrapPayload = {
     city: string | null;
     openTime: string;
     closeTime: string;
+    workDays: string;
     instagramUsername: string | null;
   };
   hidePhones: boolean;
@@ -188,6 +189,9 @@ export type MobileBootstrapPayload = {
     nickname: string | null;
     color: string;
     specialty: string | null;
+    workStart: string;
+    workEnd: string;
+    workDays: string;
     serviceIds: string[];
   }[];
   services: {
@@ -296,6 +300,7 @@ export async function loadMobileBootstrapData(input: {
     city: string | null;
     openTime: string;
     closeTime: string;
+    workDays: string;
     publicAppUrl: string | null;
     instagramUsername: string | null;
   };
@@ -382,6 +387,9 @@ export async function loadMobileBootstrapData(input: {
         nickname: true,
         color: true,
         specialty: true,
+        workStart: true,
+        workEnd: true,
+        workDays: true,
         serviceLinks: { select: { serviceId: true } },
       },
     }),
@@ -673,6 +681,7 @@ export async function loadMobileBootstrapData(input: {
       city: tenant.city,
       openTime: tenant.openTime,
       closeTime: tenant.closeTime,
+      workDays: tenant.workDays,
       instagramUsername: tenant.instagramUsername,
     },
     hidePhones,
@@ -721,6 +730,9 @@ export async function loadMobileBootstrapData(input: {
       nickname: p.nickname,
       color: p.color,
       specialty: p.specialty,
+      workStart: p.workStart,
+      workEnd: p.workEnd,
+      workDays: p.workDays,
       serviceIds: p.serviceLinks.map((link) => link.serviceId),
     })),
     services: services.map((s) => ({

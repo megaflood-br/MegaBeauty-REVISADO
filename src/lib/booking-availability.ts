@@ -1,6 +1,6 @@
 import { calendarDate, formatDayLabel, parseHHmm, rangeOfCalendarDate, shiftCalendarDate, zonedDateTime } from "@/lib/dates";
 import { calendarDayDiff, clampDurationMin, isValidCalendarDate } from "@/lib/receptionist-availability";
-import { isWorkingOnDate } from "@/lib/work-days";
+import { effectiveWorkingWindow, isWorkingOnDate } from "@/lib/work-days";
 
 export const PUBLIC_BOOKING_MAX_DAYS = 30;
 
@@ -161,6 +161,7 @@ export type PublicBookingSlotsInput = {
   durationMin: number;
   professionalId: string;
   workDays?: string | null;
+  salonWorkDays?: string | null;
   busy: BookingBusyInterval[];
   today?: string;
   now?: Date;
@@ -174,6 +175,7 @@ export type PublicBookingSlotsInput = {
 export function publicBookingSlotOptions(input: PublicBookingSlotsInput): BookingSlotOption[] {
   if (!input.professionalId || !isValidCalendarDate(input.date)) return [];
   if (!Number.isFinite(input.durationMin) || input.durationMin <= 0) return [];
+  if (!isWorkingOnDate(input.salonWorkDays, input.date)) return [];
   if (!isWorkingOnDate(input.workDays, input.date)) return [];
 
   const step = Math.max(5, Math.min(120, Math.round(input.slotMinutes || 15)));
@@ -282,6 +284,7 @@ export function publicBookingAggregateSlots(input: {
   date: string;
   openTime: string;
   closeTime: string;
+  salonWorkDays?: string | null;
   slotMinutes: number;
   durationMin: number;
   professionals: AggregateBookingProfessional[];
@@ -291,18 +294,35 @@ export function publicBookingAggregateSlots(input: {
 }): AggregateBookingSlotOption[] {
   if (!input.professionals.length || !isValidCalendarDate(input.date)) return [];
   if (!Number.isFinite(input.durationMin) || input.durationMin <= 0) return [];
+  if (!isWorkingOnDate(input.salonWorkDays, input.date)) return [];
 
   const byStart = new Map<string, { end: string; professionalIds: string[] }>();
 
   for (const pro of input.professionals) {
+    const window = effectiveWorkingWindow({
+      date: input.date,
+      salon: {
+        openTime: input.openTime,
+        closeTime: input.closeTime,
+        workDays: input.salonWorkDays,
+      },
+      professional: {
+        workStart: pro.workStart,
+        workEnd: pro.workEnd,
+        workDays: pro.workDays,
+      },
+    });
+    if (!window.open) continue;
+
     const options = publicBookingSlotOptions({
       date: input.date,
-      openTime: pro.workStart || input.openTime,
-      closeTime: pro.workEnd || input.closeTime,
+      openTime: window.openLabel,
+      closeTime: window.closeLabel,
       slotMinutes: input.slotMinutes,
       durationMin: input.durationMin,
       professionalId: pro.id,
       workDays: pro.workDays,
+      salonWorkDays: input.salonWorkDays,
       busy: input.busy,
       today: input.today,
       now: input.now,

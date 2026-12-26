@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, CalendarPlus, Receipt, UserPlus } from "lucide-react";
+import { AlertTriangle, CalendarPlus, Lock, Receipt, UserPlus } from "lucide-react";
 import type { MobileBootstrapPayload } from "@/lib/mobile-api-server";
 import { saveAppointment } from "@/app/actions/appointments";
 import {
@@ -10,6 +10,8 @@ import {
   professionalPerformsService,
   type AppointmentConflictInfo,
 } from "@/lib/appointments";
+import { parseHHmm } from "@/lib/dates";
+import { validateWorkingSchedule } from "@/lib/work-days";
 import { formatBRL } from "@/lib/money";
 import { MobileBottomSheet } from "@/components/mobile/mobile-sheet";
 
@@ -181,6 +183,28 @@ function NewAppointmentSheet({
 
   const selectedProfessional = selectableProfessionals.find((p) => p.id === professionalId) ?? null;
   const availableServices = filterServicesForProfessional(data.services, selectedProfessional);
+  const selectedService = data.services.find((s) => s.id === serviceId) ?? null;
+  const scheduleCheck =
+    date && time
+      ? validateWorkingSchedule({
+          date,
+          startMin: parseHHmm(time),
+          endMin: parseHHmm(time) + (selectedService?.durationMin || 30),
+          salon: {
+            openTime: data.tenant.openTime,
+            closeTime: data.tenant.closeTime,
+            workDays: data.tenant.workDays,
+          },
+          professional: selectedProfessional
+            ? {
+                name: selectedProfessional.nickname || selectedProfessional.name,
+                workStart: selectedProfessional.workStart,
+                workEnd: selectedProfessional.workEnd,
+                workDays: selectedProfessional.workDays,
+              }
+            : null,
+        })
+      : { ok: true as const };
 
   function handleProfessionalChange(nextProfessionalId: string) {
     setPendingConflicts(null);
@@ -195,6 +219,10 @@ function NewAppointmentSheet({
   async function submitBooking(allowOverlap: boolean) {
     if (!clientId || !professionalId || !serviceId) {
       onToast("Selecione cliente, profissional e serviço.");
+      return;
+    }
+    if (!scheduleCheck.ok) {
+      onToast(scheduleCheck.error);
       return;
     }
     setSaving(true);
@@ -340,7 +368,17 @@ function NewAppointmentSheet({
           />
         </div>
 
-        {pendingConflicts && pendingConflicts.length > 0 ? (
+        {!scheduleCheck.ok ? (
+          <div className="flex items-start gap-2.5 rounded-2xl border border-rose-300 bg-rose-50 p-3.5 text-xs text-rose-950">
+            <Lock size={16} className="mt-0.5 shrink-0 text-rose-600" />
+            <div>
+              <p className="font-bold">Horário bloqueado fora do expediente</p>
+              <p className="mt-0.5">{scheduleCheck.error}</p>
+            </div>
+          </div>
+        ) : null}
+
+        {scheduleCheck.ok && pendingConflicts && pendingConflicts.length > 0 ? (
           <div className="space-y-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
             <div className="flex items-start gap-2">
               <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" />
@@ -373,7 +411,7 @@ function NewAppointmentSheet({
         ) : (
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || !scheduleCheck.ok}
             className="mt-2 h-13 w-full rounded-2xl bg-wine text-sm font-bold text-white shadow-sm transition hover:bg-wine-deep active:scale-[0.98] disabled:opacity-55"
           >
             {saving ? "Salvando horário..." : "Confirmar agendamento"}

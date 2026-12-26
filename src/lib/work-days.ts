@@ -116,3 +116,172 @@ export function formatWorkDaysSummary(
 
   return days.map((d) => shortByDay.get(d) ?? String(d)).join(", ");
 }
+
+export const ALL_WORK_DAYS: number[] = [0, 1, 2, 3, 4, 5, 6];
+export const ALL_WORK_DAYS_CSV = "0,1,2,3,4,5,6";
+
+export type SalonScheduleConfig = {
+  openTime?: string | null;
+  closeTime?: string | null;
+  workDays?: string | number[] | null;
+};
+
+export type ProfessionalScheduleConfig = {
+  name?: string | null;
+  workStart?: string | null;
+  workEnd?: string | null;
+  workDays?: string | number[] | null;
+};
+
+export type WorkingScheduleFailureCode =
+  | "SALON_CLOSED_DAY"
+  | "SALON_OUTSIDE_HOURS"
+  | "PROFESSIONAL_OFF_DAY"
+  | "PROFESSIONAL_OUTSIDE_HOURS";
+
+export type WorkingScheduleCheck =
+  | { ok: true }
+  | { ok: false; code: WorkingScheduleFailureCode; error: string };
+
+export type EffectiveWorkingWindow = {
+  open: boolean;
+  startMin: number;
+  endMin: number;
+  openLabel: string;
+  closeLabel: string;
+  closedCode: "SALON_CLOSED_DAY" | "PROFESSIONAL_OFF_DAY" | "INVALID_WINDOW" | null;
+  closedReason: string | null;
+};
+
+function parseClockMinutes(value: string | null | undefined, fallback: number): number {
+  if (!value) return fallback;
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(value.trim());
+  if (!match) return fallback;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function formatClockMinutes(totalMinutes: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMinutes)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+export function effectiveWorkingWindow(input: {
+  date: string;
+  salon?: SalonScheduleConfig | null;
+  professional?: ProfessionalScheduleConfig | null;
+}): EffectiveWorkingWindow {
+  const salonOpen = parseClockMinutes(input.salon?.openTime, 8 * 60);
+  const salonClose = parseClockMinutes(input.salon?.closeTime, 20 * 60);
+  const proOpen = parseClockMinutes(input.professional?.workStart, salonOpen);
+  const proClose = parseClockMinutes(input.professional?.workEnd, salonClose);
+
+  const startMin = input.professional ? Math.max(salonOpen, proOpen) : salonOpen;
+  const endMin = input.professional ? Math.min(salonClose, proClose) : salonClose;
+  const openLabel = formatClockMinutes(startMin);
+  const closeLabel = formatClockMinutes(endMin);
+
+  if (input.salon && !isWorkingOnDate(input.salon.workDays, input.date)) {
+    return {
+      open: false,
+      startMin,
+      endMin,
+      openLabel,
+      closeLabel,
+      closedCode: "SALON_CLOSED_DAY",
+      closedReason: `O salão não funciona neste dia da semana (expediente: ${formatWorkDaysSummary(input.salon.workDays)}).`,
+    };
+  }
+
+  if (input.professional && !isWorkingOnDate(input.professional.workDays, input.date)) {
+    const profName = input.professional.name?.trim() || "Este profissional";
+    return {
+      open: false,
+      startMin,
+      endMin,
+      openLabel,
+      closeLabel,
+      closedCode: "PROFESSIONAL_OFF_DAY",
+      closedReason: `${profName} não atende neste dia da semana (expediente: ${formatWorkDaysSummary(input.professional.workDays)}).`,
+    };
+  }
+
+  if (endMin <= startMin) {
+    return {
+      open: false,
+      startMin,
+      endMin,
+      openLabel,
+      closeLabel,
+      closedCode: "INVALID_WINDOW",
+      closedReason: "Não há horário compatível entre o expediente do salão e o do profissional.",
+    };
+  }
+
+  return {
+    open: true,
+    startMin,
+    endMin,
+    openLabel,
+    closeLabel,
+    closedCode: null,
+    closedReason: null,
+  };
+}
+
+/**
+ * Validates whether a booking interval `[startMin, endMin]` on `date` falls strictly
+ * within both the salon's operating schedule and the professional's working schedule.
+ */
+export function validateWorkingSchedule(input: {
+  date: string;
+  startMin: number;
+  endMin: number;
+  salon?: SalonScheduleConfig | null;
+  professional?: ProfessionalScheduleConfig | null;
+}): WorkingScheduleCheck {
+  if (input.salon) {
+    if (!isWorkingOnDate(input.salon.workDays, input.date)) {
+      return {
+        ok: false,
+        code: "SALON_CLOSED_DAY",
+        error: `O salão não funciona neste dia da semana (expediente: ${formatWorkDaysSummary(input.salon.workDays)}).`,
+      };
+    }
+    const salonOpen = parseClockMinutes(input.salon.openTime, 8 * 60);
+    const salonClose = parseClockMinutes(input.salon.closeTime, 20 * 60);
+    if (salonClose > salonOpen && (input.startMin < salonOpen || input.endMin > salonClose)) {
+      return {
+        ok: false,
+        code: "SALON_OUTSIDE_HOURS",
+        error: `Horário fora do expediente do salão (${formatClockMinutes(salonOpen)} às ${formatClockMinutes(salonClose)}).`,
+      };
+    }
+  }
+
+  if (input.professional) {
+    const profName = input.professional.name?.trim() || "O profissional";
+    if (!isWorkingOnDate(input.professional.workDays, input.date)) {
+      return {
+        ok: false,
+        code: "PROFESSIONAL_OFF_DAY",
+        error: `${profName} não atende neste dia da semana (expediente: ${formatWorkDaysSummary(input.professional.workDays)}).`,
+      };
+    }
+    const fallbackOpen = parseClockMinutes(input.salon?.openTime, 8 * 60);
+    const fallbackClose = parseClockMinutes(input.salon?.closeTime, 20 * 60);
+    const proOpen = parseClockMinutes(input.professional.workStart, fallbackOpen);
+    const proClose = parseClockMinutes(input.professional.workEnd, fallbackClose);
+    if (proClose > proOpen && (input.startMin < proOpen || input.endMin > proClose)) {
+      return {
+        ok: false,
+        code: "PROFESSIONAL_OUTSIDE_HOURS",
+        error: `Horário fora do expediente de ${profName} (${formatClockMinutes(proOpen)} às ${formatClockMinutes(proClose)}).`,
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
