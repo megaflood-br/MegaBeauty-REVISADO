@@ -1,6 +1,50 @@
+import { calendarDate, zonedDateTime } from "@/lib/dates";
+
 export function itemLineTotal(item: { quantity: number; priceCents: number; discountCents?: number }) {
   const gross = Math.round(item.quantity * item.priceCents);
   return Math.max(0, gross - Math.max(0, item.discountCents ?? 0));
+}
+
+export function resolveComandaClosingDate(
+  closedDateRaw: string | null | undefined,
+  now: Date = new Date(),
+): { ok: true; closedAt: Date; dateStr: string; isRetroactive: boolean } | { ok: false; error: string } {
+  const todayStr = calendarDate(now);
+  const trimmed = String(closedDateRaw ?? "").trim();
+  if (!trimmed) {
+    return { ok: true, closedAt: now, dateStr: todayStr, isRetroactive: false };
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) {
+    return { ok: false, error: "Data de fechamento inválida." };
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return { ok: false, error: "Data de fechamento fora do intervalo permitido." };
+  }
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() + 1 !== month ||
+    check.getUTCDate() !== day
+  ) {
+    return { ok: false, error: "Data de fechamento inexistente no calendário." };
+  }
+  if (trimmed === todayStr) {
+    return { ok: true, closedAt: now, dateStr: trimmed, isRetroactive: false };
+  }
+  return {
+    ok: true,
+    closedAt: zonedDateTime(trimmed, "12:00"),
+    dateStr: trimmed,
+    isRetroactive: trimmed < todayStr,
+  };
+}
+
+export function resolveEffectiveComandaOccurredAt(existingOccurredAt: Date, closedAt: Date): Date {
+  return calendarDate(closedAt) < calendarDate(existingOccurredAt) ? closedAt : existingOccurredAt;
 }
 
 export function comandaSubtotal(items: { quantity: number; priceCents: number; discountCents?: number }[]) {

@@ -43,16 +43,17 @@ type PaymentDrawerProps = {
   totalCents: number;
   discountCents: number;
   packageItemsCount?: number;
+  defaultDate?: string;
   pending?: boolean;
   error?: string | null;
   methods?: PaymentMethodOption[];
   onClose: () => void;
-  onInvoice: (payments: PaymentDraft[]) => void;
+  onInvoice: (payments: PaymentDraft[], closedDate: string) => void;
 };
 
 export function PaymentDrawer(props: PaymentDrawerProps) {
   if (!props.open) return null;
-  return <PaymentDrawerBody key={props.totalCents} {...props} />;
+  return <PaymentDrawerBody key={`${props.totalCents}-${props.defaultDate ?? ""}`} {...props} />;
 }
 
 function PaymentDrawerBody({
@@ -60,6 +61,7 @@ function PaymentDrawerBody({
   totalCents,
   discountCents,
   packageItemsCount = 0,
+  defaultDate,
   pending,
   error,
   methods = [],
@@ -67,9 +69,12 @@ function PaymentDrawerBody({
   onInvoice,
 }: PaymentDrawerProps) {
   const confirm = useConfirm();
+  const todayStr = useMemo(() => calendarDate(), []);
+  const initialDate = defaultDate && /^\d{4}-\d{2}-\d{2}$/.test(defaultDate) ? defaultDate : todayStr;
   const [amount, setAmount] = useState(() => centsToInput(totalCents));
   const [installments, setInstallments] = useState("1");
-  const [date, setDate] = useState(() => calendarDate());
+  const [closedDate, setClosedDate] = useState(() => initialDate);
+  const [date, setDate] = useState(() => initialDate);
   const [payments, setPayments] = useState<PaymentDraft[]>([]);
   const [cardOpen, setCardOpen] = useState(false);
   const [otherOpen, setOtherOpen] = useState(false);
@@ -77,6 +82,7 @@ function PaymentDrawerBody({
   const [showChange, setShowChange] = useState(false);
   const [received, setReceived] = useState(() => centsToInput(totalCents));
   const [localError, setLocalError] = useState<string | null>(null);
+  const isRetroactive = Boolean(closedDate && closedDate < todayStr);
 
   const cashMethods = methods.filter((m) => m.group === "CASH");
   const cardMethods = methods.filter((m) => m.group === "CARD");
@@ -119,7 +125,7 @@ function PaymentDrawerBody({
 
   function handleInvoice() {
     if (totalCents === 0) {
-      onInvoice(payments);
+      onInvoice(payments, closedDate);
       return;
     }
     if (!payments.length) {
@@ -130,7 +136,7 @@ function PaymentDrawerBody({
       setLocalError(`Falta ${formatBRL(totalCents - paidCents)} para cobrir o total.`);
       return;
     }
-    onInvoice(payments);
+    onInvoice(payments, closedDate);
   }
 
   return (
@@ -145,6 +151,31 @@ function PaymentDrawerBody({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <div className="mb-3 space-y-1.5 rounded-xl border border-line bg-slate-50/70 p-3">
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="payment-drawer-closed-date" className="text-xs font-semibold text-ink">
+                Data de fechamento
+              </label>
+              <Input
+                id="payment-drawer-closed-date"
+                type="date"
+                value={closedDate}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setClosedDate(next);
+                  setDate(next);
+                  setPayments((rows) => rows.map((row) => ({ ...row, date: next })));
+                }}
+                className="h-9 w-40 bg-white text-sm tabular-nums"
+              />
+            </div>
+            {isRetroactive ? (
+              <p className="text-[11px] text-amber-700 tabular-nums">
+                Fechamento retroativo em <strong>{formatShortDate(new Date(`${closedDate}T12:00:00`))}</strong>.
+              </p>
+            ) : null}
+          </div>
+
           <div className="grid grid-cols-[1.2fr_0.6fr_1fr] gap-2">
             <Field label="Valor">
               <div className="relative">
@@ -176,7 +207,7 @@ function PaymentDrawerBody({
                 onChange={(e) => setInstallments(e.target.value)}
               />
             </Field>
-            <Field label="Pagamento">
+            <Field label="Data pagto">
               <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             </Field>
           </div>

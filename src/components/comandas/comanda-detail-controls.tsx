@@ -18,6 +18,7 @@ import {
   summarizeSplitPayments,
 } from "@/lib/comandas";
 import { formatBRL, parseBRLToCents } from "@/lib/money";
+import { calendarDate, formatShortDate } from "@/lib/dates";
 import { createClientKey } from "@/lib/utils";
 
 function centsToInput(cents: number) {
@@ -373,15 +374,18 @@ export function CloseComandaForm({
   comandaId,
   totalCents,
   defaultDiscountCents,
+  comandaDate,
   methods,
 }: {
   comandaId: string;
   totalCents: number;
   defaultDiscountCents: number;
+  comandaDate?: string;
   methods: { id: string; code: string; name: string; accountName: string }[];
 }) {
   const router = useRouter();
   const baseTotalCents = totalCents + Math.max(0, defaultDiscountCents);
+  const todayStr = useMemo(() => calendarDate(), []);
 
   const methodOptions = useMemo(() => {
     if (methods.length > 0) {
@@ -405,6 +409,7 @@ export function CloseComandaForm({
     methodOptions.find((m) => m.code === "PIX") ?? methodOptions[0];
 
   const [discount, setDiscount] = useState(centsToInput(defaultDiscountCents));
+  const [closedDate, setClosedDate] = useState(() => todayStr);
   const [rows, setRows] = useState<{ key: string; methodKey: string; amount: string }[]>(() => [
     {
       key: createClientKey(),
@@ -415,6 +420,8 @@ export function CloseComandaForm({
   const [autoSyncSingle, setAutoSyncSingle] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isRetroactive = Boolean(closedDate && closedDate < todayStr);
+  const hasPastComandaDate = Boolean(comandaDate && comandaDate < todayStr && comandaDate !== closedDate);
 
   const discountCents = Math.max(0, parseBRLToCents(discount));
   const netTotalCents = Math.max(0, baseTotalCents - discountCents);
@@ -515,6 +522,7 @@ export function CloseComandaForm({
     try {
       const fd = new FormData();
       fd.set("comandaId", comandaId);
+      if (closedDate) fd.set("closedDate", closedDate);
       if (baseTotalCents > 0) {
         fd.set("discount", discount);
       }
@@ -541,10 +549,33 @@ export function CloseComandaForm({
 
   if (baseTotalCents === 0) {
     return (
-      <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col items-end gap-2">
-        <Button type="submit" variant="success" disabled={pending}>
-          {pending ? "Fechando..." : "Fechar e dar baixa no pacote"}
-        </Button>
+      <form
+        onSubmit={(e) => void handleSubmit(e)}
+        className="flex flex-col items-end gap-2 rounded-xl border border-line bg-slate-50/70 p-3.5"
+      >
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Data de fechamento">
+            <Input
+              name="closedDate"
+              type="date"
+              value={closedDate}
+              onChange={(e) => setClosedDate(e.target.value)}
+              className="bg-white tabular-nums"
+            />
+          </Field>
+          <Button type="submit" variant="success" disabled={pending}>
+            {pending ? "Fechando..." : "Fechar e dar baixa no pacote"}
+          </Button>
+        </div>
+        {hasPastComandaDate && comandaDate ? (
+          <button
+            type="button"
+            onClick={() => setClosedDate(comandaDate)}
+            className="text-xs font-medium text-wine hover:underline"
+          >
+            Usar data da comanda ({formatShortDate(new Date(`${comandaDate}T12:00:00`))})
+          </button>
+        ) : null}
         {error ? <p className="text-xs text-red-600">{error}</p> : null}
       </form>
     );
@@ -583,22 +614,42 @@ export function CloseComandaForm({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-[150px_1fr]">
-        <Field label="Desconto (R$)">
-          <div className="relative">
-            <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs text-ink-soft">
-              R$
-            </span>
+      <div className="grid gap-3 sm:grid-cols-[170px_1fr]">
+        <div className="space-y-2.5">
+          <Field label="Data de fechamento">
             <Input
-              name="discount"
-              inputMode="decimal"
-              value={discount}
-              onFocus={(e) => e.currentTarget.select()}
-              onChange={(e) => setDiscount(e.target.value.replace(/[^0-9.,]/g, ""))}
-              className="bg-white pl-9 tabular-nums"
+              name="closedDate"
+              type="date"
+              value={closedDate}
+              onChange={(e) => setClosedDate(e.target.value)}
+              className="bg-white tabular-nums"
             />
-          </div>
-        </Field>
+          </Field>
+          {hasPastComandaDate && comandaDate ? (
+            <button
+              type="button"
+              onClick={() => setClosedDate(comandaDate)}
+              className="block text-left text-[11px] font-medium text-wine hover:underline"
+            >
+              Usar data da comanda ({formatShortDate(new Date(`${comandaDate}T12:00:00`))})
+            </button>
+          ) : null}
+          <Field label="Desconto (R$)">
+            <div className="relative">
+              <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs text-ink-soft">
+                R$
+              </span>
+              <Input
+                name="discount"
+                inputMode="decimal"
+                value={discount}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => setDiscount(e.target.value.replace(/[^0-9.,]/g, ""))}
+                className="bg-white pl-9 tabular-nums"
+              />
+            </div>
+          </Field>
+        </div>
 
         {netTotalCents > 0 ? (
           <div className="space-y-2">
@@ -661,6 +712,13 @@ export function CloseComandaForm({
           </div>
         )}
       </div>
+
+      {isRetroactive ? (
+        <p className="text-xs text-amber-700 tabular-nums">
+          Fechamento retroativo: caixa e comissões serão registrados em{" "}
+          <strong>{formatShortDate(new Date(`${closedDate}T12:00:00`))}</strong>.
+        </p>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">

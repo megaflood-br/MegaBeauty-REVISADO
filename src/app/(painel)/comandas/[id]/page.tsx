@@ -10,7 +10,7 @@ import { formatStockQty, roundStockQty } from "@/lib/stock";
 import { comandaSubtotal, comandaTotal, formatComandaPaymentsSummary, itemLineTotal } from "@/lib/comandas";
 import { COMANDA_STATUS_COLOR, COMANDA_STATUS_LABEL, type ComandaStatus } from "@/lib/constants";
 import { loadFinanceCatalog } from "@/lib/finance-catalog";
-import { calendarDate } from "@/lib/dates";
+import { calendarDate, formatShortDate } from "@/lib/dates";
 import { decorateCatalogItem } from "@/lib/promotions";
 import { loadPromoRules } from "@/lib/promo-load";
 import { financeMethodLabel } from "@/lib/finance";
@@ -257,6 +257,7 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
               comandaId={comanda.id}
               totalCents={total}
               defaultDiscountCents={comanda.discountCents}
+              comandaDate={onDate}
               methods={catalog.methods
                 .filter((m) => m.active)
                 .map((m) => ({
@@ -287,6 +288,7 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
                       comanda.paymentMethod ?? "",
                       catalog.methods.find((m) => m.code === comanda.paymentMethod)?.name,
                     )}
+                {comanda.closedAt ? ` · Fechada em ${formatShortDate(comanda.closedAt)}` : ""}
               </p>
               {canReopen ? (
                 <ReopenComandaButton comandaId={comanda.id} comandaNumber={comanda.number} />

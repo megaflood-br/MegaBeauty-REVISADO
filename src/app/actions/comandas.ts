@@ -13,6 +13,8 @@ import {
   comandaSubtotal,
   comandaTotal,
   reopenComandaGuards,
+  resolveComandaClosingDate,
+  resolveEffectiveComandaOccurredAt,
   resolveLinkedComanda,
   selectAppointmentsToGroupForComanda,
 } from "@/lib/comandas";
@@ -629,7 +631,7 @@ type ParsedPayment = {
   occurredAt: Date;
 };
 
-function parsePayments(formData: FormData): ParsedPayment[] {
+function parsePayments(formData: FormData, defaultOccurredAt: Date = new Date()): ParsedPayment[] {
   const methods = formData.getAll("payMethod").map(String);
   const methodIds = formData.getAll("payMethodId").map(String);
   const amounts = formData.getAll("payAmount").map(String);
@@ -646,7 +648,8 @@ function parsePayments(formData: FormData): ParsedPayment[] {
     if (amountCents <= 0) continue;
     const qty = Math.max(1, Math.min(12, Math.round(Number(installments[i] ?? "1") || 1)));
     const dateRaw = (dates[i] ?? "").trim();
-    const occurredAt = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) ? zonedDateTime(dateRaw, "12:00") : new Date();
+    const parsedDate = dateRaw ? resolveComandaClosingDate(dateRaw) : null;
+    const occurredAt = parsedDate && parsedDate.ok ? parsedDate.closedAt : defaultOccurredAt;
     payments.push({ method: allowed.has(method) ? method : "PIX", paymentMethodId, amountCents, installments: qty, occurredAt });
   }
   return payments;
@@ -696,7 +699,7 @@ async function finalizeOpenComanda(
   tenantId: string,
   comandaId: string,
   payments: ParsedPayment[],
-  discountOverride?: number,
+  options?: { discountOverride?: number; closedAt?: Date },
 ) {
   const comanda = await prisma.comanda.findFirst({
     where: { id: comandaId, tenantId },
@@ -737,7 +740,9 @@ async function finalizeOpenComanda(
     packageUnitsByItemId.set(pkgItem.id, totalNeeded);
   }
 
-  const discountCents = discountOverride ?? comanda.discountCents;
+  const discountCents = options?.discountOverride ?? comanda.discountCents;
+  const closedAt = options?.closedAt ?? new Date();
+  const effectiveOccurredAt = resolveEffectiveComandaOccurredAt(comanda.occurredAt, closedAt);
   const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
   if (!tenant) return { error: "Salão não encontrado." };
   const cashback = tenantCashbackConfig(tenant);
@@ -770,7 +775,8 @@ async function finalizeOpenComanda(
     where: { id: comanda.id },
     data: {
       status: "CLOSED",
-      closedAt: new Date(),
+      closedAt,
+      occurredAt: effectiveOccurredAt,
       paymentMethod: resolvedPaymentMethod,
       discountCents,
     },
@@ -974,6 +980,7 @@ async function finalizeOpenComanda(
         comandaId: comanda.id,
         amountCents,
         percent,
+        createdAt: closedAt,
       },
     });
   }
@@ -1100,11 +1107,22 @@ async function finalizeOpenComanda(
 }
 
 export async function invoiceComanda(formData: FormData) {
+  const closedDateInput =
+    String(formData.get("closedDate") ?? "").trim() ||
+    String(formData.getAll("payDate")[0] ?? "").trim();
+  const closingDate = resolveComandaClosingDate(closedDateInput);
+  if (!closingDate.ok) return { error: closingDate.error };
+
   const saved = await upsertComanda(formData);
   if (saved && "error" in saved && saved.error) return saved;
   if (!saved || !("id" in saved) || !saved.id) return { error: "Não foi possível salvar a comanda." };
   const { session } = await requireTenant();
-  return finalizeOpenComanda(session.tenantId, saved.id, parsePayments(formData));
+  return finalizeOpenComanda(
+    session.tenantId,
+    saved.id,
+    parsePayments(formData, closingDate.closedAt),
+    { closedAt: closingDate.closedAt },
+  );
 }
 
 export async function closeComanda(formData: FormData) {
@@ -1114,6 +1132,8 @@ export async function closeComanda(formData: FormData) {
   const paymentMethodId = String(formData.get("paymentMethodId") ?? "").trim();
   const submittedMethod = String(formData.get("method") ?? "").trim();
   const discountCents = Math.max(0, parseBRLToCents(String(formData.get("discount") ?? "0")));
+  const closingDate = resolveComandaClosingDate(String(formData.get("closedDate") ?? ""));
+  if (!closingDate.ok) return { error: closingDate.error };
   const allowed = new Set<string>(PAYMENT_METHODS);
 
   const hasSplitSubmission =
@@ -1142,11 +1162,14 @@ export async function closeComanda(formData: FormData) {
   });
 
   if (hasSplitSubmission) {
-    const splitPayments = total > 0 ? parsePayments(formData) : [];
+    const splitPayments = total > 0 ? parsePayments(formData, closingDate.closedAt) : [];
     if (total > 0 && splitPayments.length === 0) {
       return { error: "Informe pelo menos uma forma de pagamento com valor maior que zero." };
     }
-    return finalizeOpenComanda(session.tenantId, comandaId, splitPayments, discountCents);
+    return finalizeOpenComanda(session.tenantId, comandaId, splitPayments, {
+      discountOverride: discountCents,
+      closedAt: closingDate.closedAt,
+    });
   }
 
   const method = methodConfig?.code || (allowed.has(submittedMethod) ? submittedMethod : "PIX");
@@ -1162,11 +1185,11 @@ export async function closeComanda(formData: FormData) {
             paymentMethodId: methodConfig?.id || undefined,
             amountCents: total,
             installments: 1,
-            occurredAt: new Date(),
+            occurredAt: closingDate.closedAt,
           },
         ]
       : [],
-    discountCents,
+    { discountOverride: discountCents, closedAt: closingDate.closedAt },
   );
 }
 

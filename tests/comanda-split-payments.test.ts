@@ -3,9 +3,12 @@ import {
   allocatePayments,
   formatComandaPaymentsSummary,
   pickNextPaymentMethodKey,
+  resolveComandaClosingDate,
+  resolveEffectiveComandaOccurredAt,
   splitEvenlyCents,
   summarizeSplitPayments,
 } from "@/lib/comandas";
+import { calendarDate, zonedDateTime } from "@/lib/dates";
 import { formatBRL } from "@/lib/money";
 
 describe("comanda split payments", () => {
@@ -81,5 +84,46 @@ describe("comanda split payments", () => {
         formatBRL,
       ),
     ).toBe("Dinheiro (R$\u00A050,00) + Pix (R$\u00A050,00)");
+  });
+});
+
+describe("retroactive comanda closing date", () => {
+  const fixedNow = zonedDateTime("2026-12-26", "15:30");
+
+  it("uses exact current timestamp when omitted or matching today", () => {
+    const empty = resolveComandaClosingDate("", fixedNow);
+    expect(empty.ok).toBe(true);
+    if (empty.ok) {
+      expect(empty.closedAt.getTime()).toBe(fixedNow.getTime());
+      expect(empty.isRetroactive).toBe(false);
+    }
+
+    const today = resolveComandaClosingDate("2026-12-26", fixedNow);
+    expect(today.ok).toBe(true);
+    if (today.ok) {
+      expect(today.closedAt.getTime()).toBe(fixedNow.getTime());
+      expect(today.isRetroactive).toBe(false);
+    }
+  });
+
+  it("resolves retroactive dates and keeps occurredAt <= closedAt", () => {
+    const retro = resolveComandaClosingDate("2026-12-10", fixedNow);
+    expect(retro.ok).toBe(true);
+    if (retro.ok) {
+      expect(retro.isRetroactive).toBe(true);
+      expect(calendarDate(retro.closedAt)).toBe("2026-12-10");
+
+      const createdToday = zonedDateTime("2026-12-26", "10:00");
+      expect(calendarDate(resolveEffectiveComandaOccurredAt(createdToday, retro.closedAt))).toBe("2026-12-10");
+
+      const createdEarlier = zonedDateTime("2026-12-08", "10:00");
+      expect(calendarDate(resolveEffectiveComandaOccurredAt(createdEarlier, retro.closedAt))).toBe("2026-12-08");
+    }
+  });
+
+  it("rejects malformed or non-existent calendar dates", () => {
+    expect(resolveComandaClosingDate("10/12/2026", fixedNow).ok).toBe(false);
+    expect(resolveComandaClosingDate("2026-02-31", fixedNow).ok).toBe(false);
+    expect(resolveComandaClosingDate("1999-01-01", fixedNow).ok).toBe(false);
   });
 });

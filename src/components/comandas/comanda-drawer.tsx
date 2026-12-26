@@ -110,6 +110,7 @@ export function ComandaDrawer({
   const [discount, setDiscount] = useState(comanda ? centsToInput(comanda.discountCents) : "0,00");
   const [credit, setCredit] = useState(comanda ? centsToInput(comanda.creditCents) : "0,00");
   const [cashback, setCashback] = useState(comanda ? centsToInput(comanda.cashbackCents) : "0,00");
+  const [occurredAtDate, setOccurredAtDate] = useState(comanda?.occurredAt ?? calendarDate());
 
   const catalog = useMemo(
     () => [
@@ -364,13 +365,14 @@ export function ComandaDrawer({
     setPayOpen(true);
   }
 
-  async function confirmInvoice(payments: PaymentDraft[]) {
+  async function confirmInvoice(payments: PaymentDraft[], closedDate: string) {
     const form = formRef.current;
     if (!form) return;
     setError(null);
     setPending(true);
     const formData = new FormData(form);
     fillItems(formData);
+    if (closedDate) formData.set("closedDate", closedDate);
     for (const payment of payments) {
       formData.append("payMethod", payment.method);
       formData.append("payMethodId", payment.paymentMethodId ?? "");
@@ -452,7 +454,12 @@ export function ComandaDrawer({
                   />
                 </Field>
                 <Field label="Data">
-                  <Input name="occurredAt" type="date" defaultValue={comanda?.occurredAt ?? calendarDate()} />
+                  <Input
+                    name="occurredAt"
+                    type="date"
+                    value={occurredAtDate}
+                    onChange={(e) => setOccurredAtDate(e.target.value)}
+                  />
                 </Field>
                 <Field label="Número da comanda">
                   <Input name="number" defaultValue={String(comanda?.number ?? nextNumber)} />
@@ -702,6 +709,7 @@ export function ComandaDrawer({
         totalCents={total}
         discountCents={headerDiscount + itemDiscounts}
         packageItemsCount={packageItemsCount}
+        defaultDate={occurredAtDate}
         pending={pending}
         error={payOpen ? error : null}
         methods={paymentMethods}

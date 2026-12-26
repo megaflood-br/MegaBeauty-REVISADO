@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { MobileBootstrapPayload, MobileComandaItem } from "@/lib/mobile-api-server";
 import { formatBRL, parseBRLToCents } from "@/lib/money";
+import { calendarDate, formatShortDate } from "@/lib/dates";
 import { PAYMENT_LABEL, type PaymentMethod } from "@/lib/constants";
 import {
   formatComandaPaymentsSummary,
@@ -242,6 +243,15 @@ function ComandaCheckoutSheet({
   const [discountInput, setDiscountInput] = useState(
     comanda.discountCents > 0 ? (comanda.discountCents / 100).toFixed(2).replace(".", ",") : "",
   );
+  const comandaOccurredDate = useMemo(
+    () => calendarDate(new Date(comanda.occurredAt)),
+    [comanda.occurredAt],
+  );
+  const [closedDate, setClosedDate] = useState(() => data.today);
+  const isRetroactive = Boolean(closedDate && closedDate < data.today);
+  const hasPastComandaDate = Boolean(
+    comandaOccurredDate && comandaOccurredDate < data.today && comandaOccurredDate !== closedDate,
+  );
   const [selectedMethodKey, setSelectedMethodKey] = useState(() => {
     if (data.paymentMethods.length > 0) {
       return `id:${data.paymentMethods[0].id}:${data.paymentMethods[0].code}`;
@@ -434,6 +444,7 @@ function ComandaCheckoutSheet({
       const fd = new FormData();
       fd.set("comandaId", comanda.id);
       fd.set("discount", discountInput || "0");
+      if (closedDate) fd.set("closedDate", closedDate);
       if (splitMode && finalTotal > 0) {
         for (const row of splitRows) {
           const opt = paymentOptions.find((o) => o.key === row.methodKey) ?? paymentOptions[0];
@@ -704,6 +715,38 @@ function ComandaCheckoutSheet({
         {/* Checkout Payment section */}
         {isOpen && data.permissions.comandasEdit ? (
           <div className="space-y-3 rounded-2xl bg-sand/65 p-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-3">
+                <label className="text-xs font-semibold text-ink-soft" htmlFor="mobile-closed-date">
+                  Data de fechamento
+                </label>
+                <input
+                  id="mobile-closed-date"
+                  type="date"
+                  value={closedDate}
+                  onChange={(e) => setClosedDate(e.target.value)}
+                  className="h-10 w-40 rounded-xl border border-line bg-paper px-3 text-sm font-semibold tabular-nums text-ink"
+                />
+              </div>
+              {hasPastComandaDate ? (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setClosedDate(comandaOccurredDate)}
+                    className="text-[11px] font-semibold text-wine"
+                  >
+                    Usar data da comanda ({formatShortDate(new Date(`${comandaOccurredDate}T12:00:00`))})
+                  </button>
+                </div>
+              ) : null}
+              {isRetroactive ? (
+                <p className="text-[11px] font-medium text-amber-700 tabular-nums">
+                  Fechamento retroativo: caixa e comissões serão registrados em{" "}
+                  <strong>{formatShortDate(new Date(`${closedDate}T12:00:00`))}</strong>.
+                </p>
+              ) : null}
+            </div>
+
             <div className="flex items-center justify-between gap-3">
               <label className="text-xs font-semibold text-ink-soft" htmlFor="mobile-discount">
                 Desconto (R$)
@@ -890,6 +933,7 @@ function ComandaCheckoutSheet({
               <p className="text-xs font-semibold">Pagamento recebido</p>
               <p className="mt-0.5 text-xs text-emerald-700 tabular-nums">
                 {formatMobilePaymentText(comanda) ?? "Encerrada"}
+                {comanda.closedAt ? ` · Fechada em ${formatShortDate(new Date(comanda.closedAt))}` : ""}
               </p>
             </div>
             <span className="shrink-0 text-xl font-bold tabular-nums">{formatBRL(comanda.totalCents)}</span>
