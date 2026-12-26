@@ -151,7 +151,12 @@ function ClientBoardInner({
           });
         }
         if (options?.scrollToTop) {
-          listTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+          const scrollParent = listTopRef.current?.closest<HTMLElement>('[data-main-scroll="true"]');
+          if (scrollParent) {
+            scrollParent.scrollTo({ top: 0, behavior: "smooth" });
+          } else {
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
@@ -281,7 +286,7 @@ function ClientBoardInner({
   }
 
   return (
-    <div ref={listTopRef} className="space-y-4">
+    <div ref={listTopRef} className="space-y-4 pb-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
@@ -296,8 +301,8 @@ function ClientBoardInner({
         </Button>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-        <aside className="rounded-2xl border border-line bg-white p-4">
+      <div className="grid items-start gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+        <aside className="rounded-2xl border border-line bg-white p-4 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto">
           <FilterGroup title="Status">
             <CheckRow label="Ativos" checked={showActive} onChange={setShowActive} />
             <CheckRow label="Inativos" checked={showInactive} onChange={setShowInactive} />

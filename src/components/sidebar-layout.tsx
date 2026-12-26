@@ -148,7 +148,14 @@ export function SidebarLayout({
   useEffect(() => {
     if (!highlightedHref) return;
     const el = document.querySelector<HTMLElement>(`aside nav a[data-tour-href="${highlightedHref}"]`);
-    el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const nav = el?.closest("nav");
+    if (!el || !nav) return;
+    const navRect = nav.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    if (elRect.top < navRect.top || elRect.bottom > navRect.bottom) {
+      const targetTop = nav.scrollTop + (elRect.top - navRect.top) - nav.clientHeight / 2 + elRect.height / 2;
+      nav.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
+    }
   }, [highlightedHref]);
 
   const workspaceInitial = getInitials(title || brandName, 1);
@@ -156,7 +163,7 @@ export function SidebarLayout({
   const brandInitial = getInitials(brandName, 1);
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-cream">
+    <div className="fixed inset-0 flex overflow-clip bg-cream print:static print:h-auto print:overflow-visible">
       {open ? (
         <button
           type="button"
@@ -171,7 +178,7 @@ export function SidebarLayout({
           <aside
             data-collapsed={collapsed ? "true" : "false"}
             className={cn(
-              "fixed inset-y-0 left-0 z-50 flex w-[min(18rem,86vw)] shrink-0 flex-col border-r border-white/[0.08] bg-gradient-to-b from-[#0d1424] via-[#090e1a] to-[#070b14] text-white transition-[transform,width] duration-200 ease-out md:sticky md:top-0 md:z-20 md:h-dvh md:translate-x-0",
+              "fixed inset-y-0 left-0 z-50 flex w-[min(18rem,86vw)] shrink-0 flex-col border-r border-white/[0.08] bg-gradient-to-b from-[#0d1424] via-[#090e1a] to-[#070b14] text-white transition-[transform,width] duration-200 ease-out md:static md:z-20 md:h-full md:translate-x-0",
               collapsed ? "md:w-[76px]" : "md:w-[252px]",
               open ? "translate-x-0" : "-translate-x-full",
             )}
@@ -417,8 +424,8 @@ export function SidebarLayout({
         </div>
       ) : null}
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-cream/95 px-4 py-2.5 pt-[max(0.65rem,env(safe-area-inset-top))] backdrop-blur md:hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-clip">
+        <header className="sticky top-0 z-30 flex shrink-0 items-center gap-3 border-b border-line bg-cream/95 px-4 py-2.5 pt-[max(0.65rem,env(safe-area-inset-top))] backdrop-blur md:hidden">
           <button
             type="button"
             className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-paper text-ink shadow-2xs transition-colors hover:bg-sand"
@@ -441,9 +448,12 @@ export function SidebarLayout({
           ) : null}
         </header>
 
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6 lg:p-8 [&_h1]:text-2xl md:[&_h1]:text-3xl">
+        <main
+          data-main-scroll="true"
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-6 lg:p-8 [&_h1]:text-2xl md:[&_h1]:text-3xl"
+        >
           {banner ? <div className="shrink-0">{banner}</div> : null}
-          <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">{children}</div>
+          {children}
         </main>
       </div>
     </div>
