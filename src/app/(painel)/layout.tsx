@@ -26,6 +26,7 @@ const NAV_HREFS = [
   "/comandas",
   "/pacotes",
   "/clientes",
+  "/avaliacoes",
   "/anamneses",
   "/documentacao",
   "/checklists",

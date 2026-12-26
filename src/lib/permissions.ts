@@ -56,6 +56,13 @@ export const PERMISSION_MODULES = [
     extras: ["hidePhones"] as const,
   },
   {
+    id: "reviews",
+    label: "Avaliações",
+    description: "Painel de satisfação dos profissionais, comentários pós-comanda e convite inteligente ao Google. Ver todos libera toda a equipe.",
+    href: "/avaliacoes",
+    extras: ["viewAll"] as const,
+  },
+  {
     id: "anamnesis",
     label: "Anamnese",
     description: "Fichas dos serviços que a profissional atende. Ver todos libera as outras áreas.",
@@ -248,6 +255,7 @@ export function roleDefaultGrants(role: string): StoredAccess {
         receptionist: flags(true, false, true, false),
         comandas: flags(true, true, true, false),
         clients: flags(true, true, true, false, { hidePhones: false }),
+        reviews: flags(true, true, false, false, { viewAll: true }),
         anamnesis: flags(true, true, true, false, { viewAll: true }),
         docs: flags(true, false, false, false),
         checklists: flags(true, true, true, false, { viewAll: true }),
@@ -271,6 +279,7 @@ export function roleDefaultGrants(role: string): StoredAccess {
       atendimento: flags(true, true, false, false),
       comandas: flags(true, false, false, false),
       clients: flags(true, false, false, false, { hidePhones: true }),
+      reviews: flags(true, false, false, false, { viewAll: false }),
       anamnesis: flags(true, true, false, false, { viewAll: false }),
       checklists: flags(true, false, false, false, { viewAll: false }),
       goals: flags(true, false, false, false, { viewAll: false }),
@@ -427,6 +436,10 @@ export function canViewAllGoals(access: Pick<Access, "isAdmin" | "grants">) {
 
 export function canViewAllChecklists(access: Pick<Access, "isAdmin" | "grants">) {
   return canAccess(access, "checklists", "viewAll");
+}
+
+export function canViewAllReviews(access: Pick<Access, "isAdmin" | "grants">) {
+  return canAccess(access, "reviews", "viewAll");
 }
 
 export function canManageCommissions(access: Pick<Access, "isAdmin" | "grants">) {

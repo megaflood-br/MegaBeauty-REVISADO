@@ -12,6 +12,7 @@ const globalForPrisma = globalThis as unknown as {
   agendaColorsColumnsReady?: Promise<void>;
   appointmentComandaColumnReady?: Promise<void>;
   seoAndMktWhatsappColumnsReady?: Promise<void>;
+  reviewsTablesReady?: Promise<void>;
 };
 
 function resolveDatabaseUrl() {
@@ -100,6 +101,18 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
   ) {
     return false;
   }
+  if (
+    typeof (client as { reviewInvite?: { findMany?: unknown } }).reviewInvite?.findMany !==
+    "function"
+  ) {
+    return false;
+  }
+  if (
+    typeof (client as { professionalReview?: { findMany?: unknown } }).professionalReview?.findMany !==
+    "function"
+  ) {
+    return false;
+  }
   const models = (
     client as unknown as {
       _runtimeDataModel?: { models?: Record<string, { fields?: { name?: string }[] }> };
@@ -157,7 +170,8 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
       clientFields?.some((field) => field.name === "marketingOptOutAt") &&
       marketingRecipientFields?.some((field) => field.name === "nextAttemptAt") &&
       serviceFields?.some((field) => field.name === "aiKnowledgeJson") &&
-      tenantFields?.some((field) => field.name === "workDays"),
+      tenantFields?.some((field) => field.name === "workDays") &&
+      tenantFields?.some((field) => field.name === "reviewSettingsJson"),
   );
 }
 
@@ -442,6 +456,106 @@ export async function ensureSeoAndMarketingWhatsAppColumns(): Promise<void> {
 }
 
 /**
+ * Ensures `Tenant.reviewSettingsJson`, `ReviewInvite`, and `ProfessionalReview`
+ * exist on existing SQLite production databases even if booted directly via `next start`.
+ */
+export async function ensureReviewsTables(): Promise<void> {
+  if (!resolveDatabaseUrl().startsWith("file:")) return;
+  if (!globalForPrisma.reviewsTablesReady) {
+    globalForPrisma.reviewsTablesReady = (async () => {
+      const tenantCols = await unscopedPrisma.$queryRawUnsafe<{ name: string }[]>(
+        `PRAGMA table_info("Tenant")`,
+      );
+      if (tenantCols.length > 0 && !tenantCols.some((c) => c.name === "reviewSettingsJson")) {
+        await unscopedPrisma.$executeRawUnsafe(
+          `ALTER TABLE "Tenant" ADD COLUMN "reviewSettingsJson" TEXT NOT NULL DEFAULT '{}'`,
+        );
+      }
+
+      await unscopedPrisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS "ReviewInvite" (
+          "id" TEXT NOT NULL PRIMARY KEY,
+          "tenantId" TEXT NOT NULL,
+          "comandaId" TEXT NOT NULL,
+          "clientId" TEXT NOT NULL,
+          "token" TEXT NOT NULL,
+          "status" TEXT NOT NULL DEFAULT 'PENDING',
+          "channel" TEXT NOT NULL DEFAULT 'WHATSAPP',
+          "sentAt" DATETIME,
+          "openedAt" DATETIME,
+          "submittedAt" DATETIME,
+          "googleOffered" BOOLEAN NOT NULL DEFAULT false,
+          "googleClickedAt" DATETIME,
+          "lastError" TEXT,
+          "professionalsJson" TEXT NOT NULL DEFAULT '[]',
+          "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" DATETIME NOT NULL,
+          CONSTRAINT "ReviewInvite_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+          CONSTRAINT "ReviewInvite_comandaId_fkey" FOREIGN KEY ("comandaId") REFERENCES "Comanda" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+          CONSTRAINT "ReviewInvite_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES "Client" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+        )
+      `);
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE UNIQUE INDEX IF NOT EXISTS "ReviewInvite_comandaId_key" ON "ReviewInvite"("comandaId")`,
+      );
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE UNIQUE INDEX IF NOT EXISTS "ReviewInvite_token_key" ON "ReviewInvite"("token")`,
+      );
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "ReviewInvite_tenantId_createdAt_idx" ON "ReviewInvite"("tenantId", "createdAt")`,
+      );
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "ReviewInvite_tenantId_status_idx" ON "ReviewInvite"("tenantId", "status")`,
+      );
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "ReviewInvite_clientId_idx" ON "ReviewInvite"("clientId")`,
+      );
+
+      await unscopedPrisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS "ProfessionalReview" (
+          "id" TEXT NOT NULL PRIMARY KEY,
+          "tenantId" TEXT NOT NULL,
+          "inviteId" TEXT NOT NULL,
+          "comandaId" TEXT NOT NULL,
+          "clientId" TEXT NOT NULL,
+          "professionalId" TEXT NOT NULL,
+          "rating" INTEGER NOT NULL,
+          "comment" TEXT,
+          "serviceSummary" TEXT,
+          "googleOffered" BOOLEAN NOT NULL DEFAULT false,
+          "googleClickedAt" DATETIME,
+          "followUpStatus" TEXT NOT NULL DEFAULT 'NONE',
+          "followUpNotes" TEXT,
+          "followUpAt" DATETIME,
+          "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "ProfessionalReview_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+          CONSTRAINT "ProfessionalReview_inviteId_fkey" FOREIGN KEY ("inviteId") REFERENCES "ReviewInvite" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+          CONSTRAINT "ProfessionalReview_comandaId_fkey" FOREIGN KEY ("comandaId") REFERENCES "Comanda" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+          CONSTRAINT "ProfessionalReview_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES "Client" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+          CONSTRAINT "ProfessionalReview_professionalId_fkey" FOREIGN KEY ("professionalId") REFERENCES "Professional" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+        )
+      `);
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE UNIQUE INDEX IF NOT EXISTS "ProfessionalReview_inviteId_professionalId_key" ON "ProfessionalReview"("inviteId", "professionalId")`,
+      );
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "ProfessionalReview_tenantId_createdAt_idx" ON "ProfessionalReview"("tenantId", "createdAt")`,
+      );
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "ProfessionalReview_tenantId_professionalId_createdAt_idx" ON "ProfessionalReview"("tenantId", "professionalId", "createdAt")`,
+      );
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "ProfessionalReview_tenantId_rating_idx" ON "ProfessionalReview"("tenantId", "rating")`,
+      );
+    })().catch((err) => {
+      globalForPrisma.reviewsTablesReady = undefined;
+      console.error("[db] Failed to ensure reviews tables:", err);
+    });
+  }
+  await globalForPrisma.reviewsTablesReady;
+}
+
+/**
  * Runs all idempotent runtime SQLite schema guards once per server process
  * so production deployments booted without `prisma db push` never fail with P2021/P2022.
  */
@@ -452,8 +566,10 @@ export async function ensureRuntimeSchema(): Promise<void> {
     ensureAgendaColorColumns(),
     ensureAppointmentComandaColumn(),
     ensureSeoAndMarketingWhatsAppColumns(),
+    ensureReviewsTables(),
   ]);
 }
+
 
 
 

@@ -24,18 +24,32 @@ import {
   ComandaItemPriceCell,
   RemoveComandaItemButton,
 } from "@/components/comandas/comanda-detail-controls";
+import { ComandaReviewCard } from "@/components/comandas/comanda-review-card";
+import { ensureReviewsTables } from "@/lib/db";
+import { resolvePlatformIntegrations } from "@/lib/integrations";
+import { buildReviewPublicUrl } from "@/lib/review-dispatch";
 import { FlaskConical, Package } from "lucide-react";
 
 export default async function ComandaPage({ params }: { params: Promise<{ id: string }> }) {
+  await ensureReviewsTables();
   const { session, access } = await requireTenant();
   const { id } = await params;
-  const [comanda, services, products, professionals, catalog, promos] = await Promise.all([
+  const [comanda, services, products, professionals, catalog, promos, server] = await Promise.all([
     prisma.comanda.findFirst({
       where: { id, tenantId: session.tenantId },
       include: {
         client: true,
         professional: true,
         appointment: true,
+        reviewInvite: {
+          include: {
+            reviews: {
+              include: {
+                professional: { select: { name: true, nickname: true } },
+              },
+            },
+          },
+        },
         items: {
           include: {
             professional: true,
@@ -62,6 +76,7 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
     prisma.professional.findMany({ where: { tenantId: session.tenantId, active: true }, orderBy: { name: "asc" } }),
     loadFinanceCatalog(session.tenantId),
     loadPromoRules(session.tenantId),
+    resolvePlatformIntegrations(),
   ]);
   if (!comanda) notFound();
   const balancesMap = await loadClientActivePackageBalances(session.tenantId, comanda.clientId);
@@ -288,6 +303,26 @@ export default async function ComandaPage({ params }: { params: Promise<{ id: st
               </span>
             ))}
           </div>
+        ) : null}
+        {closed ? (
+          <ComandaReviewCard
+            comandaId={comanda.id}
+            canSend={canEdit || canAccess(access, "reviews", "create")}
+            invite={
+              comanda.reviewInvite
+                ? {
+                    status: comanda.reviewInvite.status,
+                    publicLink: buildReviewPublicUrl(server.publicAppUrl, comanda.reviewInvite.token),
+                    googleClicked: Boolean(comanda.reviewInvite.googleClickedAt),
+                    reviews: comanda.reviewInvite.reviews.map((r) => ({
+                      professionalName: r.professional.nickname || r.professional.name,
+                      rating: r.rating,
+                      comment: r.comment,
+                    })),
+                  }
+                : null
+            }
+          />
         ) : null}
       </Card>
     </div>

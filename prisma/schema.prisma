@@ -60,6 +60,7 @@ model Tenant {
   metaGraphVersion    String?
   platformModulesJson String   @default("{}")
   agendaColorsJson    String   @default("{}")
+  reviewSettingsJson  String   @default("{}")
   seoSettingsJson     String   @default("{}")
   mktEvolutionInstance String?
   mktEvolutionStatus  String?
@@ -174,6 +175,8 @@ model Tenant {
   checklists           Checklist[]
   checklistAssignments ChecklistAssignment[]
   checklistCompletions ChecklistCompletion[]
+  reviewInvites        ReviewInvite[]
+  professionalReviews  ProfessionalReview[]
 
   @@index([slug])
   @@index([kind])
@@ -280,6 +283,7 @@ model Professional {
   soldPackages     ClientPackage[]
   checklistAssignments ChecklistAssignment[]
   checklistCompletions ChecklistCompletion[]
+  reviews              ProfessionalReview[]
 
   @@index([tenantId])
 }
@@ -506,6 +510,8 @@ model Client {
   cashbackMoves  CashbackMovement[]
   fiscalInvoices FiscalInvoice[]
   marketingRecipients MarketingRecipient[]
+  reviewInvites  ReviewInvite[]
+  reviews        ProfessionalReview[]
 
   @@unique([tenantId, phone])
   @@index([tenantId, name])
@@ -600,6 +606,8 @@ model Comanda {
   invoices            FiscalInvoice[]
   packageUsages       ClientPackageUsage[]
   groupedAppointments Appointment[] @relation("GroupedComandaAppointments")
+  reviewInvite        ReviewInvite?
+  reviews             ProfessionalReview[]
 
   @@unique([tenantId, number])
   @@index([tenantId, status])
@@ -1602,4 +1610,61 @@ model ChecklistCompletion {
   @@index([tenantId, periodKey])
   @@index([checklistId, professionalId, periodKey])
 }
+
+model ReviewInvite {
+  id                String    @id @default(cuid())
+  tenantId          String
+  tenant            Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  comandaId         String    @unique
+  comanda           Comanda   @relation(fields: [comandaId], references: [id], onDelete: Cascade)
+  clientId          String
+  client            Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  token             String    @unique
+  status            String    @default("PENDING")
+  channel           String    @default("WHATSAPP")
+  sentAt            DateTime?
+  openedAt          DateTime?
+  submittedAt       DateTime?
+  googleOffered     Boolean   @default(false)
+  googleClickedAt   DateTime?
+  lastError         String?
+  professionalsJson String    @default("[]")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  reviews           ProfessionalReview[]
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, status])
+  @@index([clientId])
+}
+
+model ProfessionalReview {
+  id              String       @id @default(cuid())
+  tenantId        String
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  inviteId        String
+  invite          ReviewInvite @relation(fields: [inviteId], references: [id], onDelete: Cascade)
+  comandaId       String
+  comanda         Comanda      @relation(fields: [comandaId], references: [id], onDelete: Cascade)
+  clientId        String
+  client          Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  professionalId  String
+  professional    Professional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  rating          Int
+  comment         String?
+  serviceSummary  String?
+  googleOffered   Boolean      @default(false)
+  googleClickedAt DateTime?
+  followUpStatus  String       @default("NONE")
+  followUpNotes   String?
+  followUpAt      DateTime?
+  createdAt       DateTime     @default(now())
+
+  @@unique([inviteId, professionalId])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, professionalId, createdAt])
+  @@index([tenantId, rating])
+}
+
 

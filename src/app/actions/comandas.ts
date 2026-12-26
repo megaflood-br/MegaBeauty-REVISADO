@@ -35,6 +35,7 @@ import { safeNotifyAppointmentStatusChange } from "@/lib/appointment-status-noti
 import { canAccess, canReopenComandas } from "@/lib/permissions";
 import { loadClientActivePackageBalances } from "@/lib/packages";
 import { isClientPackageExpired, matchAvailablePackageItem } from "@/lib/packages-shared";
+import { safeDispatchComandaReview } from "@/lib/review-dispatch";
 
 async function nextNumber(tenantId: string) {
   const last = await prisma.comanda.findFirst({
@@ -1044,18 +1045,14 @@ async function finalizeOpenComanda(
   }
 
   if (client) {
-    safeDispatch({
-      tenantId,
-      trigger: "REVIEW",
-      client,
-      sentOn: comanda.id,
-    });
+    safeDispatchComandaReview(tenantId, comanda.id);
   }
 
   revalidateComandas();
   revalidatePath(`/comandas/${comanda.id}`);
   revalidatePath(`/clientes/${comanda.clientId}`);
   revalidatePath("/notas");
+  revalidatePath("/avaliacoes");
   return { ok: true as const, id: comanda.id };
 }
 

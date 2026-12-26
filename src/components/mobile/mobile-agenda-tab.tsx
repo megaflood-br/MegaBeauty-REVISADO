@@ -2,11 +2,15 @@
 
 import { useMemo, useState, useSyncExternalStore } from "react";
 import {
+  Calendar,
   CalendarPlus,
   CalendarRange,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Clock,
   List,
   Lock,
@@ -18,8 +22,17 @@ import {
 } from "lucide-react";
 import type { MobileAppointmentItem, MobileBootstrapPayload } from "@/lib/mobile-api-server";
 import { buildMobileWeekStrip } from "@/lib/mobile-app";
+import {
+  buildMonthGrid,
+  CALENDAR_MONTHS_SHORT_PT,
+  CALENDAR_WEEKDAYS_PT,
+  formatCalendarMonthHeader,
+  parseYearMonth,
+  shiftYearMonth,
+  yearMonthFromDate,
+} from "@/lib/agenda-calendar";
 import { formatTime, shiftCalendarDate } from "@/lib/dates";
-import { effectiveWorkingWindow } from "@/lib/work-days";
+import { effectiveWorkingWindow, isWorkingOnDate } from "@/lib/work-days";
 import { formatBRL } from "@/lib/money";
 import { STATUS_LABEL, type AppointmentStatus } from "@/lib/constants";
 import { updateAppointmentStatus } from "@/app/actions/appointments";
@@ -93,12 +106,19 @@ export function MobileAgendaTab({
   onToast: (message: string) => void;
 }) {
   const [profFilter, setProfFilter] = useState<string>("ALL");
+  const [calendarSheetOpen, setCalendarSheetOpen] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState<string>(() => yearMonthFromDate(selectedDate));
+  const [calendarYearMode, setCalendarYearMode] = useState(false);
   const viewMode = useSyncExternalStore<AgendaViewMode>(
     subscribeAgendaViewMode,
     readAgendaViewMode,
     () => "list",
   );
   const [busyAction, setBusyAction] = useState<string | null>(null);
+
+  const calendarCurrentYM = useMemo(() => yearMonthFromDate(data.today), [data.today]);
+  const calendarDays = useMemo(() => buildMonthGrid(calendarMonth), [calendarMonth]);
+  const calendarParts = useMemo(() => parseYearMonth(calendarMonth), [calendarMonth]);
 
   function changeViewMode(next: AgendaViewMode) {
     fallbackAgendaViewMode = next;
@@ -209,7 +229,19 @@ export function MobileAgendaTab({
       <section className="rounded-[24px] border border-line bg-paper p-3.5 shadow-xs">
         <div className="flex items-center justify-between gap-2 pb-3">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold capitalize text-ink">{monthLabel}</h2>
+            <button
+              type="button"
+              onClick={() => {
+                setCalendarMonth(yearMonthFromDate(selectedDate));
+                setCalendarYearMode(false);
+                setCalendarSheetOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-sand/75 px-3 py-1.5 text-sm font-bold capitalize text-ink transition active:scale-95"
+            >
+              <Calendar size={15} className="text-wine" />
+              <span>{monthLabel}</span>
+              <ChevronDown size={14} className="text-ink-soft" />
+            </button>
             {selectedDate !== data.today ? (
               <button
                 type="button"
@@ -661,6 +693,150 @@ export function MobileAgendaTab({
             </div>
           </div>
         ) : null}
+      </MobileBottomSheet>
+
+      <MobileBottomSheet
+        open={calendarSheetOpen}
+        onClose={() => {
+          setCalendarSheetOpen(false);
+          setCalendarYearMode(false);
+        }}
+        title="Calendário"
+        subtitle="Navegue rapidamente para qualquer dia ou mês"
+      >
+        <div className="space-y-4 pb-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setCalendarMonth(shiftYearMonth(calendarMonth, -12))}
+                aria-label="Voltar 1 ano"
+                className="flex h-10 w-10 items-center justify-center rounded-xl bg-sand text-ink"
+              >
+                <ChevronsLeft size={17} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalendarMonth(shiftYearMonth(calendarMonth, -1))}
+                aria-label="Mês anterior"
+                className="flex h-10 w-10 items-center justify-center rounded-xl bg-sand text-ink"
+              >
+                <ChevronLeft size={17} />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setCalendarYearMode((v) => !v)}
+              className="rounded-xl px-3 py-2 text-sm font-bold capitalize text-ink hover:bg-sand"
+            >
+              {calendarYearMode
+                ? `${calendarParts.year} · Voltar`
+                : formatCalendarMonthHeader(calendarMonth, calendarCurrentYM, false)}
+            </button>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setCalendarMonth(shiftYearMonth(calendarMonth, 1))}
+                aria-label="Próximo mês"
+                className="flex h-10 w-10 items-center justify-center rounded-xl bg-sand text-ink"
+              >
+                <ChevronRight size={17} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalendarMonth(shiftYearMonth(calendarMonth, 12))}
+                aria-label="Avançar 1 ano"
+                className="flex h-10 w-10 items-center justify-center rounded-xl bg-sand text-ink"
+              >
+                <ChevronsRight size={17} />
+              </button>
+            </div>
+          </div>
+
+          {calendarYearMode ? (
+            <div className="grid grid-cols-3 gap-2">
+              {CALENDAR_MONTHS_SHORT_PT.map((label, idx) => {
+                const ym = `${calendarParts.year}-${String(idx + 1).padStart(2, "0")}`;
+                const active = ym === calendarMonth;
+                return (
+                  <button
+                    key={ym}
+                    type="button"
+                    onClick={() => {
+                      setCalendarMonth(ym);
+                      setCalendarYearMode(false);
+                    }}
+                    className={`h-11 rounded-xl text-xs font-semibold ${
+                      active
+                        ? "bg-[#1A73E8] text-white"
+                        : "border border-line bg-sand/60 text-ink"
+                    }`}
+                  >
+                    {label} {calendarParts.year}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="grid grid-cols-7 gap-y-1.5 text-center">
+              {CALENDAR_WEEKDAYS_PT.map((w) => (
+                <div key={w} className="pb-1 text-[10px] font-semibold text-ink-soft">
+                  {w}
+                </div>
+              ))}
+              {calendarDays.map((cell) => {
+                const isSelected = cell.date === selectedDate;
+                const isToday = cell.date === data.today;
+                const isClosed = !isWorkingOnDate(data.tenant.workDays, cell.date);
+                const isWeekend = cell.weekday === 0 || cell.weekday === 6;
+
+                let cls = "text-ink";
+                if (!cell.inMonth) cls = "text-slate-400";
+                else if (isSelected) cls = "bg-[#1A73E8] font-bold text-white";
+                else if (isToday) cls = "bg-[#FFF05A] font-bold text-slate-900";
+                else if (isClosed || isWeekend) cls = "text-rose-500";
+
+                return (
+                  <button
+                    key={cell.date}
+                    type="button"
+                    onClick={() => {
+                      onSelectDate(cell.date);
+                      setCalendarSheetOpen(false);
+                    }}
+                    className={`mx-auto flex h-10 w-10 items-center justify-center rounded-xl text-xs tabular-nums transition active:scale-95 ${cls}`}
+                  >
+                    {cell.day}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+            {[
+              { label: "Ontem", target: shiftCalendarDate(data.today, -1) },
+              { label: "Hoje", target: data.today },
+              { label: "Amanhã", target: shiftCalendarDate(data.today, 1) },
+              { label: "+7d", target: shiftCalendarDate(data.today, 7) },
+              { label: "+30d", target: shiftCalendarDate(data.today, 30) },
+            ].map((shortcut) => (
+              <button
+                key={shortcut.label}
+                type="button"
+                onClick={() => {
+                  onSelectDate(shortcut.target);
+                  setCalendarSheetOpen(false);
+                }}
+                className="rounded-xl bg-sand px-3 py-2 text-xs font-semibold text-[#3B5BFF]"
+              >
+                {shortcut.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </MobileBottomSheet>
     </div>
   );

@@ -58,6 +58,8 @@ export const CORE_TENANT_SCOPED_MODELS = new Set<string>([
   "SupportCall",
   "SupportPresence",
   "CashbackMovement",
+  "ReviewInvite",
+  "ProfessionalReview",
 ]);
 
 /**

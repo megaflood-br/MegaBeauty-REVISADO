@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { updateAppointmentStatus } from "@/app/actions/appointments";
 import { AppointmentEditor } from "@/components/agenda/appointment-editor";
+import { AgendaCalendarPicker } from "@/components/agenda/agenda-calendar-picker";
 import { AgendaColorsModal } from "@/components/agenda/agenda-colors-manager";
 import { AgendaFilterMenu } from "@/components/agenda/agenda-filter-menu";
 import { ScheduleBlockEditor } from "@/components/agenda/schedule-block-editor";
@@ -240,6 +241,7 @@ export function AgendaBoard({
   );
   const [colorsConfig, setColorsConfig] = useState<AgendaColorsConfig>(() => agendaColors ?? defaultAgendaColorsConfig());
   const [colorsModalOpen, setColorsModalOpen] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [draft, setDraft] = useState<{ professionalId: string; time: string } | null>(null);
   const [selected, setSelected] = useState<AgendaAppointment | null>(null);
   const [blockDraft, setBlockDraft] = useState<{ professionalId: string; time: string } | null>(null);
@@ -352,7 +354,15 @@ export function AgendaBoard({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-3xl">Agenda</h1>
-          <p className="capitalize text-ink-soft">{formatDayLabel(date)}</p>
+          <button
+            type="button"
+            onClick={() => setCalendarOpen((open) => !open)}
+            className="inline-flex items-center gap-1 capitalize text-ink-soft transition hover:text-ink"
+            title="Abrir calendário para navegar para outra data"
+          >
+            <span>{formatDayLabel(date)}</span>
+            <ChevronDown size={14} className="opacity-70" />
+          </button>
           {!canCreate && !canEdit ? (
             <p className="mt-1 text-sm text-ink-soft">
               {canBlockSlots
@@ -639,6 +649,7 @@ export function AgendaBoard({
           </div>
         </div>
       ) : (
+      <div className="relative">
       <div className="agenda-scroll max-h-[calc(100vh-13rem)] overflow-auto rounded-2xl border border-line bg-paper">
         <div aria-hidden className="w-full" style={{ height: HEADER_H + gridHeight }} />
         <div
@@ -910,6 +921,14 @@ export function AgendaBoard({
             );
           })}
         </div>
+      </div>
+      <AgendaCalendarPicker
+        selectedDate={date}
+        salonWorkDays={salonWorkDays}
+        open={calendarOpen}
+        onOpenChange={setCalendarOpen}
+        onSelectDate={(nextDate) => router.push(`/agenda?date=${nextDate}`)}
+      />
       </div>
       )}
 

@@ -28,6 +28,7 @@ import {
   Bot,
   Shield,
   Package,
+  Star,
 } from "lucide-react";
 import Link from "next/link";
 import { stopImpersonation } from "@/app/actions/platform";
@@ -57,6 +58,7 @@ const NAV: SidebarNavItem[] = [
   { href: "/comandas", label: "Comandas", icon: ReceiptText },
   { href: "/pacotes", label: "Pacotes", icon: Package },
   { href: "/clientes", label: "Clientes", icon: Users },
+  { href: "/avaliacoes", label: "Avaliações", icon: Star },
   { href: "/anamneses", label: "Anamnese", icon: ClipboardList },
   { href: "/documentacao", label: "Documentação", icon: FolderOpen },
   { href: "/checklists", label: "Checklists", icon: ListChecks },

@@ -19,6 +19,7 @@ const PUBLIC_PREFIXES = [
   "/cadastro",
   "/agendar",
   "/anamnese",
+  "/avaliar",
   "/p",
   "/pop",
   "/apresentacao",
