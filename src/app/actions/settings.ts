@@ -1,13 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/db";
+import { getTenantBookingCover, prisma, setTenantBookingCover } from "@/lib/db";
 import { requireTenant } from "@/lib/tenant";
 import { canAccess } from "@/lib/permissions";
 import { parseBRLToCents } from "@/lib/money";
 import { normalizeCentsPerPoint } from "@/lib/cashback";
 import { resolveCityLabel } from "@/lib/br-cities";
-import { saveTenantLogo } from "@/lib/product-upload";
+import { saveTenantBookingCover, saveTenantLogo } from "@/lib/product-upload";
 import {
   normalizeAgendaColorsConfig,
   parseAgendaColorsConfig,
@@ -59,6 +59,12 @@ export async function saveSettings(formData: FormData) {
       logoUrl,
     },
   });
+  if (formData.has("bookingCoverUrl")) {
+    const previousCover = await getTenantBookingCover(session.tenantId);
+    const coverRaw = String(formData.get("bookingCoverUrl") ?? "").trim();
+    const nextCover = await saveTenantBookingCover(session.tenantId, coverRaw || null, previousCover);
+    await setTenantBookingCover(session.tenantId, nextCover);
+  }
   revalidatePath("/configuracoes");
   revalidatePath("/agenda");
   revalidatePath("/app");
@@ -68,6 +74,23 @@ export async function saveSettings(formData: FormData) {
   revalidatePath("/documentacao");
   revalidatePath("/pop", "layout");
   return { ok: true };
+}
+
+export async function saveBookingCover(rawCoverUrl: string | null) {
+  const { session, tenant, access } = await requireTenant();
+  if (!canAccess(access, "settings", "edit")) {
+    return { error: "Sem permissão para alterar a foto de capa." };
+  }
+  const previousCover = await getTenantBookingCover(session.tenantId);
+  const trimmed = typeof rawCoverUrl === "string" ? rawCoverUrl.trim() : "";
+  const nextCover = await saveTenantBookingCover(session.tenantId, trimmed || null, previousCover);
+  if (trimmed && !nextCover) {
+    return { error: "Imagem inválida ou muito grande. Use JPG, PNG ou WebP." };
+  }
+  await setTenantBookingCover(session.tenantId, nextCover);
+  revalidatePath(`/agendar/${tenant.slug}`);
+  revalidatePath("/configuracoes");
+  return { ok: true as const, bookingCoverUrl: nextCover };
 }
 
 export async function saveCashbackSettings(formData: FormData) {

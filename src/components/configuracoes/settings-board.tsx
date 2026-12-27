@@ -11,6 +11,7 @@ import { SETTINGS_TABS, type SettingsTab } from "@/lib/settings";
 import { ImportClientsForm } from "@/components/configuracoes/import-clients";
 import { DataResetPanel } from "@/components/configuracoes/data-reset-panel";
 import { SalonLogoField } from "@/components/configuracoes/salon-logo-field";
+import { SalonCoverField } from "@/components/configuracoes/salon-cover-field";
 import { AgendaColorsManager } from "@/components/agenda/agenda-colors-manager";
 import { SalonCityField } from "@/components/fornecedor/city-picker";
 import { WhatsAppConnect } from "@/components/whatsapp/whatsapp-connect";
@@ -41,6 +42,7 @@ export type SalonSettingsValue = {
   reminderHours: number;
   slug: string;
   logoUrl: string;
+  bookingCoverUrl: string;
   technicalResponsible: string;
   technicalRegistry: string;
 };
@@ -182,6 +184,11 @@ function SalonForm({ salon }: { salon: SalonSettingsValue }) {
           <Input name="tradeName" defaultValue={salon.tradeName ?? ""} />
         </Field>
         <SalonLogoField defaultUrl={salon.logoUrl} />
+        <SalonCoverField
+          defaultUrl={salon.bookingCoverUrl}
+          salonName={salon.tradeName?.trim() || salon.name}
+          slug={salon.slug}
+        />
         <Field label="Responsável técnico (estética)">
           <Input
             name="technicalResponsible"

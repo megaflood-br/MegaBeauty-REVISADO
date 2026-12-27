@@ -14,6 +14,7 @@ const globalForPrisma = globalThis as unknown as {
   seoAndMktWhatsappColumnsReady?: Promise<void>;
   reviewsTablesReady?: Promise<void>;
   pushTablesReady?: Promise<void>;
+  bookingCoverColumnReady?: Promise<void>;
 };
 
 function resolveDatabaseUrl() {
@@ -628,6 +629,49 @@ export async function ensurePushNotificationTables(): Promise<void> {
 }
 
 /**
+ * Ensures `Tenant.bookingCoverUrl` exists on SQLite databases without requiring a manual migration.
+ */
+export async function ensureBookingCoverColumn(): Promise<void> {
+  if (!resolveDatabaseUrl().startsWith("file:")) return;
+  if (!globalForPrisma.bookingCoverColumnReady) {
+    globalForPrisma.bookingCoverColumnReady = (async () => {
+      const tenantCols = await unscopedPrisma.$queryRawUnsafe<{ name: string }[]>(
+        `PRAGMA table_info("Tenant")`,
+      );
+      if (tenantCols.length > 0 && !tenantCols.some((c) => c.name === "bookingCoverUrl")) {
+        await unscopedPrisma.$executeRawUnsafe(
+          `ALTER TABLE "Tenant" ADD COLUMN "bookingCoverUrl" TEXT`,
+        );
+      }
+    })().catch((err) => {
+      globalForPrisma.bookingCoverColumnReady = undefined;
+      console.error("[db] Failed to ensure Tenant.bookingCoverUrl column:", err);
+    });
+  }
+  await globalForPrisma.bookingCoverColumnReady;
+}
+
+export async function getTenantBookingCover(tenantId: string): Promise<string | null> {
+  await ensureBookingCoverColumn();
+  try {
+    const rows = await unscopedPrisma.$queryRaw<{ bookingCoverUrl: string | null }[]>`
+      SELECT "bookingCoverUrl" FROM "Tenant" WHERE "id" = ${tenantId} LIMIT 1
+    `;
+    const value = rows[0]?.bookingCoverUrl;
+    return typeof value === "string" && value.trim() ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setTenantBookingCover(tenantId: string, coverUrl: string | null): Promise<void> {
+  await ensureBookingCoverColumn();
+  await unscopedPrisma.$executeRaw`
+    UPDATE "Tenant" SET "bookingCoverUrl" = ${coverUrl} WHERE "id" = ${tenantId}
+  `;
+}
+
+/**
  * Runs all idempotent runtime SQLite schema guards once per server process
  * so production deployments booted without `prisma db push` never fail with P2021/P2022.
  */
@@ -640,6 +684,7 @@ export async function ensureRuntimeSchema(): Promise<void> {
     ensureSeoAndMarketingWhatsAppColumns(),
     ensureReviewsTables(),
     ensurePushNotificationTables(),
+    ensureBookingCoverColumn(),
   ]);
 }
 

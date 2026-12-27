@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Expand,
   MessageCircle,
   RefreshCw,
   Search,
@@ -56,6 +57,8 @@ type Service = {
   durationMin: number;
   priceCents: number;
   categoryName?: string | null;
+  imageUrl?: string | null;
+  color?: string | null;
 };
 
 type Professional = {
@@ -133,6 +136,8 @@ export function BookingWizard({
   const [refreshingStatus, setRefreshingStatus] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
+  const [brokenImageIds, setBrokenImageIds] = useState<Record<string, boolean>>({});
+  const [previewService, setPreviewService] = useState<Service | null>(null);
   const [pending, startTransition] = useTransition();
 
   const categories = useMemo(() => {
@@ -763,64 +768,132 @@ export function BookingWizard({
                 </div>
               ) : null}
 
-              <div className="divide-y divide-line rounded-2xl border border-line">
+              <div className="space-y-2.5">
                 {filteredServices.map((item) => {
                   const checked = selectedServiceIds.includes(item.id);
                   const promo = bestPromotion(promotions, date, "SERVICE", item.id, item.priceCents);
+                  const hasPhoto = Boolean(item.imageUrl && !brokenImageIds[item.id]);
+                  const safeAccent = /^#[0-9a-f]{6}$/i.test(item.color ?? "") ? item.color! : "#64748b";
                   return (
-                    <button
+                    <div
                       key={item.id}
-                      type="button"
+                      role="button"
+                      tabIndex={0}
                       aria-pressed={checked}
                       onClick={() => toggleService(item.id)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          toggleService(item.id);
+                        }
+                      }}
                       className={cn(
-                        "flex min-h-[68px] w-full items-start justify-between gap-4 px-4 py-3.5 text-left transition first:rounded-t-2xl last:rounded-b-2xl",
-                        checked ? "bg-wine/[0.06]" : "bg-white hover:bg-sand/40",
+                        "group flex w-full cursor-pointer items-center gap-3.5 rounded-2xl border p-3 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wine/40 sm:gap-4 sm:p-3.5",
+                        checked
+                          ? "border-wine bg-wine/[0.04]"
+                          : "border-line bg-white hover:border-slate-300 hover:bg-sand/30",
                       )}
                     >
-                      <div className="flex min-w-0 items-start gap-3">
-                        <span
-                          className={cn(
-                            "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition",
-                            checked ? "border-wine bg-wine text-white" : "border-slate-300 bg-white",
-                          )}
-                        >
-                          {checked ? <Check size={13} /> : null}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-ink">{item.name}</p>
-                          {item.description ? (
-                            <p className="mt-0.5 line-clamp-2 text-xs text-ink-soft">{item.description}</p>
-                          ) : null}
-                          <p className="mt-1 text-xs text-ink-soft tabular-nums">
+                      {/* Service Photo / Studio Monogram Fallback */}
+                      <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-line/80 bg-sand sm:h-24 sm:w-24">
+                        {hasPhoto ? (
+                          <>
+                            <img
+                              src={item.imageUrl!}
+                              alt={item.name}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setBrokenImageIds((prev) => ({ ...prev, [item.id]: true }))
+                              }
+                              className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.04]"
+                            />
+                            <button
+                              type="button"
+                              aria-label={`Ampliar foto de ${item.name}`}
+                              title="Ampliar foto"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setPreviewService(item);
+                              }}
+                              className="absolute bottom-1.5 right-1.5 inline-flex h-7 w-7 items-center justify-center rounded-lg bg-slate-950/65 text-white opacity-90 backdrop-blur-sm transition hover:bg-slate-950/90 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+                            >
+                              <Expand size={13} />
+                            </button>
+                          </>
+                        ) : (
+                          <div
+                            className="flex h-full w-full items-center justify-center text-sm font-semibold tracking-tight text-white/95"
+                            style={{ backgroundColor: safeAccent }}
+                          >
+                            {initials(item.name)}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Service Info & Unboxed Metadata */}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold leading-snug text-ink sm:text-[15px]">
+                              {item.name}
+                            </p>
+                            {item.description ? (
+                              <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-ink-soft">
+                                {item.description}
+                              </p>
+                            ) : null}
+                          </div>
+
+                          <div className="shrink-0 text-right tabular-nums">
+                            {promo ? (
+                              <>
+                                <span className="block text-[11px] text-ink-soft line-through">
+                                  {formatBRL(item.priceCents)}
+                                </span>
+                                <span className="text-sm font-semibold text-emerald-700 sm:text-[15px]">
+                                  {formatBRL(promo.priceCents)}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-sm font-semibold text-ink sm:text-[15px]">
+                                {formatBRL(item.priceCents)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs text-ink-soft tabular-nums">
                             {minutesToLabel(item.durationMin)}
                             {item.categoryName ? ` · ${item.categoryName}` : ""}
                             {promo ? ` · ${promo.promo.name}` : ""}
                           </p>
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-1 text-xs font-semibold transition whitespace-nowrap",
+                              checked ? "text-wine" : "text-ink-soft group-hover:text-ink",
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                "flex h-4 w-4 items-center justify-center rounded border transition",
+                                checked
+                                  ? "border-wine bg-wine text-white"
+                                  : "border-slate-300 bg-white",
+                              )}
+                            >
+                              {checked ? <Check size={11} /> : null}
+                            </span>
+                            {checked ? "Selecionado" : "Selecionar"}
+                          </span>
                         </div>
                       </div>
-
-                      <div className="shrink-0 text-right tabular-nums">
-                        {promo ? (
-                          <>
-                            <span className="block text-[11px] text-ink-soft line-through">
-                              {formatBRL(item.priceCents)}
-                            </span>
-                            <span className="text-sm font-semibold text-emerald-700">
-                              {formatBRL(promo.priceCents)}
-                            </span>
-                          </>
-                        ) : (
-                          <span className="text-sm font-semibold text-ink">
-                            {formatBRL(item.priceCents)}
-                          </span>
-                        )}
-                      </div>
-                    </button>
+                    </div>
                   );
                 })}
                 {!filteredServices.length ? (
-                  <p className="px-4 py-6 text-center text-sm text-ink-soft">
+                  <p className="rounded-2xl border border-line bg-white px-4 py-8 text-center text-sm text-ink-soft">
                     Nenhum serviço disponível encontrado{serviceQuery ? ` para "${serviceQuery}"` : ""}.
                   </p>
                 ) : null}
@@ -1164,23 +1237,37 @@ export function BookingWizard({
 
           {selectedServices.length > 0 ? (
             <div className="mt-4 space-y-3">
-              <ul className="space-y-2">
-                {selectedServices.map((svc) => (
-                  <li key={svc.id} className="flex items-start justify-between gap-2 text-sm">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-ink">{svc.name}</p>
-                      <p className="text-xs text-ink-soft tabular-nums">{minutesToLabel(svc.durationMin)}</p>
-                    </div>
-                    <button
-                      type="button"
-                      aria-label={`Remover ${svc.name}`}
-                      onClick={() => toggleService(svc.id)}
-                      className="rounded-lg p-1 text-ink-soft transition hover:bg-sand hover:text-wine"
-                    >
-                      <X size={14} />
-                    </button>
-                  </li>
-                ))}
+              <ul className="space-y-2.5">
+                {selectedServices.map((svc) => {
+                  const showThumb = Boolean(svc.imageUrl && !brokenImageIds[svc.id]);
+                  return (
+                    <li key={svc.id} className="flex items-center justify-between gap-2.5 text-sm">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {showThumb ? (
+                          <img
+                            src={svc.imageUrl!}
+                            alt={svc.name}
+                            referrerPolicy="no-referrer"
+                            onError={() => setBrokenImageIds((prev) => ({ ...prev, [svc.id]: true }))}
+                            className="h-9 w-9 shrink-0 rounded-lg border border-line object-cover"
+                          />
+                        ) : null}
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-ink">{svc.name}</p>
+                          <p className="text-xs text-ink-soft tabular-nums">{minutesToLabel(svc.durationMin)}</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`Remover ${svc.name}`}
+                        onClick={() => toggleService(svc.id)}
+                        className="rounded-lg p-1 text-ink-soft transition hover:bg-sand hover:text-wine"
+                      >
+                        <X size={14} />
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
 
               <div className="space-y-1.5 border-t border-line pt-3 text-xs text-ink-soft">
@@ -1314,6 +1401,72 @@ export function BookingWizard({
           )}
         </div>
       </div>
+
+      {/* Service Photo Lightbox */}
+      {previewService && previewService.imageUrl ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Foto do serviço ${previewService.name}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs"
+          onClick={() => setPreviewService(null)}
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-3xl bg-paper shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="relative aspect-[4/3] w-full bg-sand">
+              <img
+                src={previewService.imageUrl}
+                alt={previewService.name}
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover"
+              />
+              <button
+                type="button"
+                aria-label="Fechar foto"
+                onClick={() => setPreviewService(null)}
+                className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-full bg-slate-950/65 text-white backdrop-blur-sm transition hover:bg-slate-950/90"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="space-y-3 p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="font-display text-lg font-semibold text-ink">{previewService.name}</h3>
+                  <p className="mt-0.5 text-xs text-ink-soft tabular-nums">
+                    {minutesToLabel(previewService.durationMin)}
+                    {previewService.categoryName ? ` · ${previewService.categoryName}` : ""}
+                  </p>
+                </div>
+                <span className="shrink-0 text-base font-bold text-ink tabular-nums">
+                  {formatBRL(previewService.priceCents)}
+                </span>
+              </div>
+              {previewService.description ? (
+                <p className="text-xs leading-relaxed text-ink-soft">{previewService.description}</p>
+              ) : null}
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <Button type="button" variant="outline" onClick={() => setPreviewService(null)}>
+                  Fechar
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    toggleService(previewService.id);
+                    setPreviewService(null);
+                  }}
+                >
+                  {selectedServiceIds.includes(previewService.id)
+                    ? "Remover serviço"
+                    : "Selecionar serviço"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -41,7 +41,7 @@ export function documentDiskPath(fileUrl: string) {
   if (!fileUrl.startsWith("/documents/")) return null;
   const relative = fileUrl.replace(/^\/documents\//, "");
   const root = path.resolve(documentRoot());
-  const file = path.resolve(root, ...relative.split("/").filter(Boolean));
+  const file = path.resolve(/*turbopackIgnore: true*/ root, ...relative.split("/").filter(Boolean));
   if (!file.startsWith(`${root}${path.sep}`)) return null;
   return file;
 }
@@ -62,7 +62,7 @@ export async function removeSalonDocumentFile(fileUrl?: string | null) {
   const file = fileUrl ? documentDiskPath(fileUrl) : null;
   if (!file) return;
   try {
-    await unlink(file);
+    await unlink(/*turbopackIgnore: true*/ file);
   } catch {
     /* already gone */
   }
@@ -72,7 +72,7 @@ export async function readSalonDocumentFile(fileUrl: string) {
   const file = documentDiskPath(fileUrl);
   if (!file) return null;
   try {
-    return await readFile(file);
+    return await readFile(/*turbopackIgnore: true*/ file);
   } catch {
     return null;
   }

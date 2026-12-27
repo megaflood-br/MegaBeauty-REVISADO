@@ -12,7 +12,7 @@ import { emptyDataResetCounts } from "@/lib/data-reset";
 import { loadDataResetCounts } from "@/lib/data-reset-server";
 import { moduleDisabledMessage } from "@/lib/platform-modules";
 import { loadEffectiveSalonModulesDetailed } from "@/lib/platform-modules-server";
-import { prisma } from "@/lib/db";
+import { getTenantBookingCover, prisma } from "@/lib/db";
 
 export default async function ConfigPage({
   searchParams,
@@ -41,7 +41,7 @@ export default async function ConfigPage({
         !moduleState.global.marketingWhatsappLine ? "global" : "plan",
         moduleState.planName,
       );
-  const [whatsapp, resetCounts, services] = await Promise.all([
+  const [whatsapp, resetCounts, services, bookingCoverUrl] = await Promise.all([
     readWhatsAppLive(tenant.id),
     activeTab === "limpar" && canResetData
       ? loadDataResetCounts(tenant.id)
@@ -53,6 +53,7 @@ export default async function ConfigPage({
           orderBy: { name: "asc" },
         })
       : Promise.resolve([]),
+    getTenantBookingCover(tenant.id),
   ]);
   return (
     <SettingsBoard
@@ -71,6 +72,7 @@ export default async function ConfigPage({
         reminderHours: tenant.reminderHours,
         slug: tenant.slug,
         logoUrl: tenant.logoUrl ?? "",
+        bookingCoverUrl: bookingCoverUrl ?? "",
         technicalResponsible: tenant.technicalResponsible ?? "",
         technicalRegistry: tenant.technicalRegistry ?? "",
       }}

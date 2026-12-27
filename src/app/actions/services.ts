@@ -9,7 +9,7 @@ import { roundStockQty } from "@/lib/stock";
 import { parseServiceKnowledge, serializeServiceKnowledge } from "@/lib/service-knowledge";
 
 export async function upsertService(formData: FormData) {
-  const { session, access } = await requireTenant();
+  const { session, tenant, access } = await requireTenant();
   await ensureSeoAndMarketingWhatsAppColumns();
   const id = String(formData.get("id") ?? "");
   if (!canAccess(access, "services", id ? "edit" : "create")) {
@@ -142,6 +142,7 @@ export async function upsertService(formData: FormData) {
   revalidatePath("/agenda");
   revalidatePath("/comandas");
   revalidatePath("/comissoes");
+  revalidatePath(`/agendar/${tenant.slug}`);
   return { ok: true };
 }
 

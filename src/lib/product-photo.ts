@@ -1,5 +1,33 @@
 export const PRODUCT_PHOTO_MAX_CHARS = 400_000;
 export const BRAND_LOGO_MAX_CHARS = 700_000;
+export const COVER_PHOTO_MAX_CHARS = 1_400_000;
+
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+
+/**
+ * Validates that an image URL is safe to render in `<img src>` (local upload/branding
+ * asset, HTTPS URL, or raster base64 data URI — blocks `javascript:`, `svg+xml`, etc.).
+ */
+export function isSafeImageSrc(raw?: string | null): boolean {
+  if (!raw) return false;
+  const value = raw.trim();
+  if (!value) return false;
+  if (value.startsWith("/uploads/") || value.startsWith("/branding/") || value.startsWith("/icons/")) {
+    return !value.includes("..") && !value.includes("\\");
+  }
+  if (SAFE_DATA_IMAGE_RE.test(value)) {
+    return true;
+  }
+  if (value.startsWith("https://")) {
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === "https:" && Boolean(parsed.hostname);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
 
 export function compressImageDataUrl(
   rawDataUrl: string,
@@ -44,6 +72,26 @@ export function readProductPhoto(file: File): Promise<string> {
     reader.onerror = () => reject(new Error("Não foi possível ler a foto."));
     reader.onload = () => {
       void compressImageDataUrl(String(reader.result ?? ""))
+        .then(resolve)
+        .catch(reject);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Compresses a wide cover photo for the online booking hero banner (up to 1600px wide).
+ */
+export function readCoverPhoto(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith("image/")) {
+      reject(new Error("Selecione um arquivo de imagem (JPG, PNG ou WebP)."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Não foi possível ler a foto de capa."));
+    reader.onload = () => {
+      void compressImageDataUrl(String(reader.result ?? ""), 1600, COVER_PHOTO_MAX_CHARS)
         .then(resolve)
         .catch(reject);
     };

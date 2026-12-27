@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import webpush from "web-push";
+import * as webpush from "web-push";
 import { ensurePushNotificationTables, unscopedPrisma } from "@/lib/db";
 import { sanitizePushTargetUrl, type PushTargetType } from "@/lib/push-notifications";
 
