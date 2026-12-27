@@ -145,7 +145,9 @@ export async function proxy(request: NextRequest) {
 
   const isMobileApi =
     detected.effectivePathname === "/api/mobile" ||
-    detected.effectivePathname.startsWith("/api/mobile/");
+    detected.effectivePathname.startsWith("/api/mobile/") ||
+    detected.effectivePathname === "/api/push" ||
+    detected.effectivePathname.startsWith("/api/push/");
 
   const authHeader = isMobileApi ? request.headers.get("authorization") || "" : "";
   const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader.trim());

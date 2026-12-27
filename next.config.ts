@@ -59,7 +59,7 @@ function buildAllowedServerActionOrigins() {
 
 const nextConfig: NextConfig = {
   outputFileTracingRoot: process.cwd(),
-  serverExternalPackages: ["@prisma/client", "bcryptjs", "xlsx", "openai", "qrcode"],
+  serverExternalPackages: ["@prisma/client", "bcryptjs", "xlsx", "openai", "qrcode", "web-push"],
   allowedDevOrigins: buildAllowedDevOrigins(),
   async headers() {
     return [

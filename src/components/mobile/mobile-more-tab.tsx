@@ -34,6 +34,7 @@ import { logoutAction } from "@/app/actions/auth";
 import { MobileBottomSheet } from "@/components/mobile/mobile-sheet";
 import { MobileModuleViewer } from "@/components/mobile/modules/mobile-module-viewer";
 import { PWAInstallCard } from "@/components/mobile/pwa-install-banner";
+import { PushOptInCard } from "@/components/push/push-opt-in-card";
 
 type ClientDetailState = {
   client: {
@@ -379,8 +380,9 @@ export function MobileMoreTab({
         </div>
       </section>
 
-      {/* Install PWA & Account Actions */}
+      {/* Push Notifications, Install PWA & Account Actions */}
       <section className="space-y-2.5">
+        <PushOptInCard compact onToast={onToast} />
         <PWAInstallCard compact />
 
         <form action={logoutAction}>

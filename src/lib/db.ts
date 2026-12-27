@@ -13,6 +13,7 @@ const globalForPrisma = globalThis as unknown as {
   appointmentComandaColumnReady?: Promise<void>;
   seoAndMktWhatsappColumnsReady?: Promise<void>;
   reviewsTablesReady?: Promise<void>;
+  pushTablesReady?: Promise<void>;
 };
 
 function resolveDatabaseUrl() {
@@ -556,6 +557,77 @@ export async function ensureReviewsTables(): Promise<void> {
 }
 
 /**
+ * Ensures the Web Push tables (`PushVapidConfig`, `PushSubscription`,
+ * `PushNotificationLog`) exist on SQLite databases without requiring a manual migration.
+ */
+export async function ensurePushNotificationTables(): Promise<void> {
+  if (!resolveDatabaseUrl().startsWith("file:")) return;
+  if (!globalForPrisma.pushTablesReady) {
+    globalForPrisma.pushTablesReady = (async () => {
+      await unscopedPrisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS "PushVapidConfig" (
+          "id" TEXT NOT NULL PRIMARY KEY,
+          "publicKey" TEXT NOT NULL,
+          "privateKey" TEXT NOT NULL,
+          "subject" TEXT NOT NULL DEFAULT 'mailto:suporte@floody.com.br',
+          "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      await unscopedPrisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS "PushSubscription" (
+          "id" TEXT NOT NULL PRIMARY KEY,
+          "tenantId" TEXT NOT NULL,
+          "userId" TEXT NOT NULL,
+          "professionalId" TEXT,
+          "endpoint" TEXT NOT NULL,
+          "p256dh" TEXT NOT NULL,
+          "auth" TEXT NOT NULL,
+          "deviceLabel" TEXT NOT NULL DEFAULT 'Dispositivo',
+          "userAgent" TEXT,
+          "lastSuccessAt" DATETIME,
+          "lastError" TEXT,
+          "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE UNIQUE INDEX IF NOT EXISTS "PushSubscription_endpoint_key" ON "PushSubscription"("endpoint")`,
+      );
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "PushSubscription_tenantId_userId_idx" ON "PushSubscription"("tenantId", "userId")`,
+      );
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "PushSubscription_tenantId_professionalId_idx" ON "PushSubscription"("tenantId", "professionalId")`,
+      );
+      await unscopedPrisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS "PushNotificationLog" (
+          "id" TEXT NOT NULL PRIMARY KEY,
+          "tenantId" TEXT NOT NULL,
+          "senderUserId" TEXT,
+          "senderName" TEXT NOT NULL DEFAULT 'Sistema',
+          "title" TEXT NOT NULL,
+          "body" TEXT NOT NULL,
+          "url" TEXT NOT NULL DEFAULT '/avisos',
+          "targetType" TEXT NOT NULL DEFAULT 'ALL',
+          "targetLabel" TEXT NOT NULL DEFAULT 'Toda a equipe',
+          "kind" TEXT NOT NULL DEFAULT 'MANUAL',
+          "sentCount" INTEGER NOT NULL DEFAULT 0,
+          "failedCount" INTEGER NOT NULL DEFAULT 0,
+          "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      await unscopedPrisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "PushNotificationLog_tenantId_createdAt_idx" ON "PushNotificationLog"("tenantId", "createdAt")`,
+      );
+    })().catch((err) => {
+      globalForPrisma.pushTablesReady = undefined;
+      console.error("[db] Failed to ensure push notification tables:", err);
+    });
+  }
+  await globalForPrisma.pushTablesReady;
+}
+
+/**
  * Runs all idempotent runtime SQLite schema guards once per server process
  * so production deployments booted without `prisma db push` never fail with P2021/P2022.
  */
@@ -567,6 +639,7 @@ export async function ensureRuntimeSchema(): Promise<void> {
     ensureAppointmentComandaColumn(),
     ensureSeoAndMarketingWhatsAppColumns(),
     ensureReviewsTables(),
+    ensurePushNotificationTables(),
   ]);
 }
 

@@ -28,6 +28,7 @@ import { APPOINTMENT_STATUSES, type AppointmentStatus } from "@/lib/constants";
 import { parseAgendaColorsConfig } from "@/lib/agenda-colors";
 import { appointmentCampaignVars, safeDispatch } from "@/lib/dispatch-whatsapp-campaign";
 import { safeNotifyAppointmentRescheduled, safeNotifyAppointmentStatusChange } from "@/lib/appointment-status-notify";
+import { safeSendAppointmentPush } from "@/lib/web-push-server";
 
 export type AppointmentItemInput = {
   serviceId: string;
@@ -415,6 +416,17 @@ export async function saveAppointment(payload: {
         sentOn: appointment.id,
         vars: appointmentCampaignVars(appointment),
       });
+      for (const group of groups) {
+        const serviceNames = group.items.map((item) => item.service?.name).filter(Boolean).join(" + ");
+        safeSendAppointmentPush({
+          tenantId: session.tenantId,
+          professionalIds: [group.professionalId],
+          title: `Novo agendamento · ${formatTime(group.startAt)}`,
+          body: `${appointment.client.name}${serviceNames ? ` · ${serviceNames}` : ""}`,
+          url: `/agenda?date=${payload.date}`,
+          tag: `appt-${primaryId}-${group.professionalId}`,
+        });
+      }
     }
   }
 
