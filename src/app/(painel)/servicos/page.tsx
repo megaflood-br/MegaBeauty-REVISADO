@@ -4,9 +4,15 @@ import { canAccess } from "@/lib/permissions";
 import { ServiceBoard } from "@/components/servicos/service-board";
 import { loadPlatformModules } from "@/lib/platform-modules-server";
 
-export default async function ServicosPage() {
+export default async function ServicosPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
   const { session, access } = await requireTenant();
   await ensureSeoAndMarketingWhatsAppColumns();
+  const params = await searchParams;
+  const initialTab = params.tab === "categorias" ? "categorias" : "servicos";
   const [modules, services, categories, products] = await Promise.all([
     loadPlatformModules(),
     prisma.service.findMany({
@@ -14,7 +20,11 @@ export default async function ServicosPage() {
       include: { category: true, products: { include: { product: true } } },
       orderBy: { name: "asc" },
     }),
-    prisma.serviceCategory.findMany({ where: { tenantId: session.tenantId }, orderBy: { sortOrder: "asc" } }),
+    prisma.serviceCategory.findMany({
+      where: { tenantId: session.tenantId },
+      include: { _count: { select: { services: true } } },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    }),
     prisma.product.findMany({
       where: { tenantId: session.tenantId, active: true },
       orderBy: { name: "asc" },
@@ -24,9 +34,17 @@ export default async function ServicosPage() {
 
   return (
     <ServiceBoard
+      initialTab={initialTab}
       enableWebImageSearch={modules.webImageSearch}
+      canCreate={canAccess(access, "services", "create")}
+      canEdit={canAccess(access, "services", "edit")}
       canRemove={canAccess(access, "services", "remove")}
-      categories={categories.map((c) => ({ id: c.id, name: c.name }))}
+      categories={categories.map((c) => ({
+        id: c.id,
+        name: c.name,
+        sortOrder: c.sortOrder,
+        serviceCount: c._count.services,
+      }))}
       products={products}
       services={services.map((s) => ({
         id: s.id,

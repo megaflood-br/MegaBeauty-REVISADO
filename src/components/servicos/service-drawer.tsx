@@ -7,7 +7,7 @@ import { Button, Field, Input, Select, Textarea } from "@/components/ui";
 import { useConfirm } from "@/components/confirm-dialog";
 import { SearchSelect } from "@/components/search-select";
 import { WebImagePicker } from "@/components/web-image-picker";
-import { deleteService, upsertService } from "@/app/actions/services";
+import { deleteService, saveServiceCategory, upsertService } from "@/app/actions/services";
 import { DURATION_OPTIONS } from "@/lib/constants";
 import { minutesToLabel } from "@/lib/dates";
 import { formatBRL } from "@/lib/money";
@@ -41,6 +41,7 @@ export function ServiceDrawer({
   categories,
   products,
   enableWebImageSearch = true,
+  canCreateCategory = true,
   canRemove = true,
   onClose,
 }: {
@@ -49,6 +50,7 @@ export function ServiceDrawer({
   categories: { id: string; name: string }[];
   products: { id: string; name: string; unit?: string; unitEquals?: number; costCents?: number }[];
   enableWebImageSearch?: boolean;
+  canCreateCategory?: boolean;
   canRemove?: boolean;
   onClose: () => void;
 }) {
@@ -59,6 +61,11 @@ export function ServiceDrawer({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [categoryList, setCategoryList] = useState(categories);
+  const [categoryId, setCategoryId] = useState(service?.categoryId ?? "");
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategory, setNewCategory] = useState("");
+  const [savingCategory, setSavingCategory] = useState(false);
   const [imageUrl, setImageUrl] = useState(service?.imageUrl ?? "");
   const [userHasCustomImage, setUserHasCustomImage] = useState(Boolean(service?.imageUrl));
   const [color, setColor] = useState(service?.color ?? "#6366F1");
@@ -247,10 +254,66 @@ export function ServiceDrawer({
                     <SearchSelect
                       name="categoryId"
                       required
-                      placeholder="Categoria"
-                      defaultValue={service?.categoryId ?? ""}
-                      options={categories.map((c) => ({ value: c.id, label: c.name }))}
+                      placeholder={categoryList.length ? "Categoria" : "Cadastre uma categoria"}
+                      value={categoryId}
+                      onChange={setCategoryId}
+                      options={categoryList.map((c) => ({ value: c.id, label: c.name }))}
                     />
+                    {canCreateCategory ? (
+                      <>
+                        <button
+                          type="button"
+                          className="mt-1 text-left text-xs font-medium text-blue-700 underline"
+                          onClick={() => setAddingCategory((openState) => !openState)}
+                        >
+                          {addingCategory ? "Fechar" : "+ Nova categoria"}
+                        </button>
+                        {addingCategory ? (
+                          <div className="mt-2 flex gap-2">
+                            <Input
+                              value={newCategory}
+                              onChange={(e) => setNewCategory(e.target.value)}
+                              placeholder="Ex.: Cabelo, Unhas, Estética"
+                              maxLength={80}
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="shrink-0"
+                              disabled={savingCategory || !newCategory.trim()}
+                              onClick={async () => {
+                                setError(null);
+                                setSavingCategory(true);
+                                const fd = new FormData();
+                                fd.set("name", newCategory.trim());
+                                try {
+                                  const result = await saveServiceCategory(fd);
+                                  if (result && "error" in result && result.error) {
+                                    setError(result.error);
+                                    return;
+                                  }
+                                  if (result && "id" in result && result.id && result.name) {
+                                    setCategoryList((list) =>
+                                      list.some((item) => item.id === result.id)
+                                        ? list
+                                        : [...list, { id: result.id, name: result.name }],
+                                    );
+                                    setCategoryId(result.id);
+                                    setNewCategory("");
+                                    setAddingCategory(false);
+                                    router.refresh();
+                                  }
+                                } finally {
+                                  setSavingCategory(false);
+                                }
+                              }}
+                            >
+                              {savingCategory ? "..." : "Criar"}
+                            </Button>
+                          </div>
+                        ) : null}
+                      </>
+                    ) : null}
                   </Field>
                   <div className="grid gap-1.5 text-sm">
                     <span className="font-medium text-ink-soft">Preço de venda</span>

@@ -22,3 +22,10 @@ export type ServiceFormValue = {
   fiscalCode: string | null;
   issPct: number | null;
 };
+
+export type ServiceCategoryRow = {
+  id: string;
+  name: string;
+  sortOrder: number;
+  serviceCount: number;
+};

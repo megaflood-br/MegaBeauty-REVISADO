@@ -135,7 +135,7 @@ export function AgendaFilterMenu({
                     <span className="text-xs font-medium text-slate-400">Categorias</span>
                     {canManageServices ? (
                       <Link
-                        href="/servicos"
+                        href="/servicos?tab=categorias"
                         onClick={() => setOpen(false)}
                         className="rounded p-0.5 text-indigo-500 transition hover:bg-indigo-50 hover:text-indigo-700"
                         title="Gerenciar categorias de serviços"

@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -75,7 +74,6 @@ const nextChild = spawn(
 
 let dbChild = null;
 let dbTimer = null;
-let warmReq = null;
 let shuttingDown = false;
 
 function startBackgroundDbSetup() {
@@ -104,7 +102,7 @@ function startBackgroundDbSetup() {
   });
 }
 
-function scheduleBackgroundDbSetup(delayMs = 500) {
+function scheduleBackgroundDbSetup(delayMs = 1500) {
   if (shuttingDown || dbChild || !plan.needsPush) return;
   if (dbTimer) clearTimeout(dbTimer);
   dbTimer = setTimeout(() => {
@@ -113,31 +111,8 @@ function scheduleBackgroundDbSetup(delayMs = 500) {
   }, delayMs);
 }
 
-function warmRootThenRunDb(targetPort) {
-  if (shuttingDown) return;
-  // Give Next.js 100% CPU to compile the root route before spawning Prisma push/seed.
-  warmReq = http.get(
-    { host: "127.0.0.1", port: targetPort, path: "/", timeout: 30000 },
-    (res) => {
-      res.resume();
-      res.on("end", () => {
-        warmReq = null;
-        scheduleBackgroundDbSetup(500);
-      });
-    },
-  );
-  warmReq.on("error", () => {
-    warmReq = null;
-    scheduleBackgroundDbSetup(500);
-  });
-  warmReq.on("timeout", () => {
-    warmReq?.destroy();
-    warmReq = null;
-    scheduleBackgroundDbSetup(500);
-  });
-}
-
-function waitForPortThenWarm(targetPort, maxWaitMs = 15000) {
+function waitForPortThenSyncDb(targetPort, maxWaitMs = 15000) {
+  if (!plan.needsPush) return;
   const startedAt = Date.now();
   const probe = () => {
     if (shuttingDown) return;
@@ -148,26 +123,22 @@ function waitForPortThenWarm(targetPort, maxWaitMs = 15000) {
     const socket = net.createConnection({ host: "127.0.0.1", port: targetPort });
     socket.once("connect", () => {
       socket.destroy();
-      warmRootThenRunDb(targetPort);
+      scheduleBackgroundDbSetup(1500);
     });
     socket.once("error", () => {
       socket.destroy();
-      dbTimer = setTimeout(probe, 200);
+      dbTimer = setTimeout(probe, 250);
     });
   };
-  dbTimer = setTimeout(probe, 200);
+  dbTimer = setTimeout(probe, 250);
 }
 
-waitForPortThenWarm(port);
+waitForPortThenSyncDb(port);
 
 function cleanupTimers() {
   if (dbTimer) {
     clearTimeout(dbTimer);
     dbTimer = null;
-  }
-  if (warmReq) {
-    warmReq.destroy();
-    warmReq = null;
   }
 }
 

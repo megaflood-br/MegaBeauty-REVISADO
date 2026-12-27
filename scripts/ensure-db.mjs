@@ -10,7 +10,11 @@ const schemaFilePath = path.resolve(cwd, "prisma/schema.prisma");
 const defaultDbPath = path.resolve(cwd, "prisma/dev.db");
 const defaultDbUrl = `file:${defaultDbPath}`;
 const prismaClientEntryPath = path.resolve(cwd, "node_modules/.prisma/client/index.js");
-const stampFilePath = path.resolve(cwd, ".next/.ensure-db-stamp");
+const legacyStampFilePath = path.resolve(cwd, ".next/.ensure-db-stamp");
+
+function stampPathForDb(dbFilePath) {
+  return path.join(path.dirname(dbFilePath), ".ensure-db-stamp");
+}
 
 export function readEnvFile(filePath = envFilePath) {
   if (!fs.existsSync(filePath)) return {};
@@ -101,20 +105,28 @@ function expectedStamp(dbFilePath) {
 }
 
 function hasCurrentStamp(dbFilePath) {
-  try {
-    if (!fs.existsSync(stampFilePath)) return false;
-    return fs.readFileSync(stampFilePath, "utf8").trim() === expectedStamp(dbFilePath);
-  } catch {
-    return false;
+  const expected = expectedStamp(dbFilePath);
+  for (const candidate of [stampPathForDb(dbFilePath), legacyStampFilePath]) {
+    try {
+      if (fs.existsSync(candidate) && fs.readFileSync(candidate, "utf8").trim() === expected) {
+        return true;
+      }
+    } catch {
+      // Ignore unreadable stamp
+    }
   }
+  return false;
 }
 
 function writeStamp(dbFilePath) {
-  try {
-    fs.mkdirSync(path.dirname(stampFilePath), { recursive: true });
-    fs.writeFileSync(stampFilePath, `${expectedStamp(dbFilePath)}\n`, "utf8");
-  } catch {
-    // Non-fatal: .next may not be writable in some environments
+  const content = `${expectedStamp(dbFilePath)}\n`;
+  for (const target of [stampPathForDb(dbFilePath), legacyStampFilePath]) {
+    try {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content, "utf8");
+    } catch {
+      // Non-fatal if stamp directory is not writable
+    }
   }
 }
 

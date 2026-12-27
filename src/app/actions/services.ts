@@ -49,6 +49,13 @@ export async function upsertService(formData: FormData) {
   if (imageUrl && imageUrl.length > 400_000) {
     return { error: "Imagem muito grande. Use uma foto menor." };
   }
+  if (categoryId) {
+    const validCategory = await prisma.serviceCategory.findFirst({
+      where: { id: categoryId, tenantId: session.tenantId },
+      select: { id: true },
+    });
+    if (!validCategory) return { error: "Categoria inválida." };
+  }
 
   const shouldSyncConsumedProducts =
     formData.get("hasConsumedProducts") === "1" || formData.has("consumedProductId");
@@ -252,6 +259,105 @@ export async function deleteService(id: string) {
   revalidatePath("/agenda");
   revalidatePath("/comandas");
   revalidatePath("/estoque");
+  revalidatePath("/app");
+  return { ok: true as const };
+}
+
+function foldCategoryName(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
+    .trim();
+}
+
+export async function saveServiceCategory(formData: FormData) {
+  const { session, access } = await requireTenant();
+  const id = String(formData.get("id") ?? "").trim();
+  if (!canAccess(access, "services", id ? "edit" : "create")) {
+    return { error: "Você não tem permissão para alterar categorias de serviços." };
+  }
+
+  const name = String(formData.get("name") ?? "").trim().slice(0, 80);
+  if (!name) return { error: "Informe o nome da categoria." };
+
+  const rawSortOrder = String(formData.get("sortOrder") ?? "").trim();
+  const parsedSortOrder = rawSortOrder === "" ? null : Number(rawSortOrder);
+  const sortOrderInput =
+    parsedSortOrder !== null && Number.isFinite(parsedSortOrder)
+      ? Math.max(0, Math.min(9999, Math.round(parsedSortOrder)))
+      : null;
+
+  const others = await prisma.serviceCategory.findMany({
+    where: { tenantId: session.tenantId, ...(id ? { id: { not: id } } : {}) },
+    select: { name: true },
+  });
+  if (others.some((row) => foldCategoryName(row.name) === foldCategoryName(name))) {
+    return { error: "Já existe uma categoria de serviço com este nome." };
+  }
+
+  const revalidateAll = () => {
+    revalidatePath("/servicos");
+    revalidatePath("/agenda");
+    revalidatePath("/comandas");
+    revalidatePath("/recepcionista");
+    revalidatePath("/app");
+  };
+
+  if (id) {
+    const existing = await prisma.serviceCategory.findFirst({
+      where: { id, tenantId: session.tenantId },
+      select: { id: true, sortOrder: true },
+    });
+    if (!existing) return { error: "Categoria não encontrada." };
+    const nextSortOrder = sortOrderInput ?? existing.sortOrder;
+    await prisma.serviceCategory.update({
+      where: { id: existing.id },
+      data: { name, sortOrder: nextSortOrder },
+    });
+    revalidateAll();
+    return { ok: true as const, id: existing.id, name, sortOrder: nextSortOrder };
+  }
+
+  const last = await prisma.serviceCategory.findFirst({
+    where: { tenantId: session.tenantId },
+    orderBy: { sortOrder: "desc" },
+    select: { sortOrder: true },
+  });
+  const nextSortOrder = sortOrderInput ?? (last?.sortOrder ?? -1) + 1;
+  const created = await prisma.serviceCategory.create({
+    data: { tenantId: session.tenantId, name, sortOrder: nextSortOrder },
+  });
+  revalidateAll();
+  return { ok: true as const, id: created.id, name: created.name, sortOrder: created.sortOrder };
+}
+
+export async function deleteServiceCategory(formData: FormData) {
+  const { session, access } = await requireTenant();
+  if (!canAccess(access, "services", "remove")) {
+    return { error: "Você não tem permissão para excluir categorias de serviços." };
+  }
+
+  const id = String(formData.get("id") ?? "").trim();
+  if (!id) return { error: "Categoria inválida." };
+
+  const category = await prisma.serviceCategory.findFirst({
+    where: { id, tenantId: session.tenantId },
+    include: { _count: { select: { services: true } } },
+  });
+  if (!category) return { error: "Categoria não encontrada." };
+  if (category._count.services > 0) {
+    const count = category._count.services;
+    return {
+      error: `Esta categoria está em uso por ${count} serviço${count === 1 ? "" : "s"}. Altere a categoria dos serviços antes de excluir.`,
+    };
+  }
+
+  await prisma.serviceCategory.delete({ where: { id: category.id } });
+  revalidatePath("/servicos");
+  revalidatePath("/agenda");
+  revalidatePath("/comandas");
+  revalidatePath("/recepcionista");
   revalidatePath("/app");
   return { ok: true as const };
 }
