@@ -1,3 +1,4 @@
+// Service Worker v2 — clean Android notifications without legacy right-side icon
 self.addEventListener("install", () => {
   self.skipWaiting();
 });
@@ -12,8 +13,8 @@ self.addEventListener("push", (event) => {
     body: "",
     url: "/avisos",
     tag: undefined,
-    icon: "/icons/icon-192.png",
-    badge: "/icons/icon-192.png",
+    icon: undefined,
+    badge: undefined,
   };
 
   if (event.data) {
@@ -23,12 +24,13 @@ self.addEventListener("push", (event) => {
         payload = {
           title: typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim() : payload.title,
           body: typeof parsed.body === "string" ? parsed.body.trim() : "",
-          url: typeof parsed.url === "string" && parsed.url.startsWith("/") && !parsed.url.startsWith("//")
-            ? parsed.url
-            : "/avisos",
+          url:
+            typeof parsed.url === "string" && parsed.url.startsWith("/") && !parsed.url.startsWith("//")
+              ? parsed.url
+              : "/avisos",
           tag: typeof parsed.tag === "string" && parsed.tag.trim() ? parsed.tag.trim() : undefined,
-          icon: typeof parsed.icon === "string" && parsed.icon.trim() ? parsed.icon.trim() : payload.icon,
-          badge: typeof parsed.badge === "string" && parsed.badge.trim() ? parsed.badge.trim() : payload.badge,
+          icon: typeof parsed.icon === "string" && parsed.icon.trim() ? parsed.icon.trim() : undefined,
+          badge: typeof parsed.badge === "string" && parsed.badge.trim() ? parsed.badge.trim() : undefined,
         };
       }
     } catch {
@@ -37,17 +39,17 @@ self.addEventListener("push", (event) => {
     }
   }
 
-  event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: payload.icon,
-      badge: payload.badge,
-      tag: payload.tag,
-      renotify: Boolean(payload.tag),
-      vibrate: [150, 75, 150],
-      data: { url: payload.url },
-    }),
-  );
+  const options = {
+    body: payload.body,
+    tag: payload.tag,
+    renotify: Boolean(payload.tag),
+    vibrate: [150, 75, 150],
+    data: { url: payload.url },
+  };
+  if (payload.icon) options.icon = payload.icon;
+  if (payload.badge) options.badge = payload.badge;
+
+  event.waitUntil(self.registration.showNotification(payload.title, options));
 });
 
 self.addEventListener("notificationclick", (event) => {

@@ -271,8 +271,6 @@ export async function dispatchPushNotifications(input: {
       body: input.body,
       url: safeUrl,
       tag: input.tag,
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
     });
 
     await Promise.allSettled(
