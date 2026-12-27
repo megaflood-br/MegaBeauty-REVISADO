@@ -7,9 +7,12 @@ import { checkPlatformModule } from "@/lib/platform-modules-server";
 import { requireTenant } from "@/lib/tenant";
 import { canAccess, canBlockAgendaSlots, canViewAllAgenda } from "@/lib/permissions";
 import {
+  groupAppointmentItemsByProfessional,
   hasConflict,
   overlaps,
+  partitionProfessionalGroupsForEdit,
   professionalPerformsService,
+  resolveBusyWindowForProfessional,
   validateScheduleBlockWindow,
   type AppointmentConflictInfo,
 } from "@/lib/appointments";
@@ -34,21 +37,51 @@ export type AppointmentItemInput = {
 };
 
 async function loadBusy(tenantId: string, professionalId: string, excludeId?: string) {
-  return prisma.appointment.findMany({
+  const rows = await prisma.appointment.findMany({
     where: {
       tenantId,
-      professionalId,
       status: { notIn: ["CANCELLED"] },
       ...(excludeId ? { id: { not: excludeId } } : {}),
+      OR: [{ professionalId }, { items: { some: { professionalId } } }],
     },
     select: {
       id: true,
+      professionalId: true,
       startAt: true,
       endAt: true,
       client: { select: { name: true } },
-      items: { select: { service: { select: { name: true } } } },
+      items: {
+        select: {
+          professionalId: true,
+          startAt: true,
+          durationMin: true,
+          service: { select: { name: true } },
+        },
+      },
     },
   });
+
+  const busy: Array<{
+    id: string;
+    startAt: Date;
+    endAt: Date;
+    client: { name: string };
+    serviceNames: string[];
+  }> = [];
+
+  for (const row of rows) {
+    const win = resolveBusyWindowForProfessional(row, professionalId);
+    if (!win) continue;
+    busy.push({
+      id: row.id,
+      startAt: win.startAt,
+      endAt: win.endAt,
+      client: row.client,
+      serviceNames: win.serviceNames,
+    });
+  }
+
+  return busy;
 }
 
 async function loadBlocks(tenantId: string, professionalId: string, excludeId?: string) {
@@ -209,14 +242,15 @@ export async function saveAppointment(payload: {
       for (const existing of busy) {
         if (payload.id && existing.id === payload.id) continue;
         if (overlaps({ start: item.start, end: item.end }, { start: existing.startAt, end: existing.endAt })) {
-          if (!conflictMap.has(existing.id)) {
-            conflictMap.set(existing.id, {
+          const conflictKey = `${existing.id}:${item.professionalId}`;
+          if (!conflictMap.has(conflictKey)) {
+            conflictMap.set(conflictKey, {
               id: existing.id,
               clientName: existing.client.name,
               professionalName: profName,
               startTime: formatTime(existing.startAt),
               endTime: formatTime(existing.endAt),
-              services: existing.items.map((row) => row.service.name),
+              services: existing.serviceNames,
             });
           }
         }
@@ -232,9 +266,7 @@ export async function saveAppointment(payload: {
     };
   }
 
-  const startAt = resolved.reduce((min, item) => (item.start < min ? item.start : min), resolved[0].start);
-  const endAt = resolved.reduce((max, item) => (item.end > max ? item.end : max), resolved[0].end);
-  const professionalId = resolved[0].professionalId;
+  const groups = groupAppointmentItemsByProfessional(resolved);
 
   const agendaColors = parseAgendaColorsConfig(tenant.agendaColorsJson);
   const requestedColorId = String(payload.colorId ?? "").trim() || null;
@@ -243,67 +275,132 @@ export async function saveAppointment(payload: {
       ? requestedColorId
       : null;
 
-  const data = {
-    tenantId: session.tenantId,
-    professionalId,
-    clientId: payload.clientId,
-    startAt,
-    endAt,
-    status: payload.status || "PENDING",
-    colorId: resolvedColorId,
-    notes: payload.notes || null,
-    source: "balcao",
-  };
-
-  let id = payload.id;
-  let previousStatus: string | null = null;
-  let rescheduled = false;
-  if (id) {
-    const existing = await prisma.appointment.findFirst({ where: { id, tenantId: session.tenantId } });
-    if (!existing) return { error: "Agendamento não encontrado." };
-    previousStatus = existing.status;
-    rescheduled =
-      existing.startAt.getTime() !== startAt.getTime() ||
-      existing.professionalId !== professionalId;
-    await prisma.appointment.update({ where: { id }, data: { ...data, source: existing.source } });
-    await prisma.appointmentItem.deleteMany({ where: { appointmentId: id } });
-  } else {
-    const created = await prisma.appointment.create({ data });
-    id = created.id;
-  }
-
+  const normalizedStatus = payload.status || "PENDING";
+  const normalizedNotes = payload.notes || null;
   const promos = await loadPromoRules(session.tenantId);
-  await prisma.appointmentItem.createMany({
-    data: resolved.map((item) => ({
-      appointmentId: id!,
+
+  const buildItemRows = (appointmentId: string, groupItems: typeof resolved) =>
+    groupItems.map((item) => ({
+      appointmentId,
       serviceId: item.serviceId,
       professionalId: item.professionalId,
       startAt: item.start,
       durationMin: item.durationMin,
-      priceCents: applyCatalogPrice(promos, payload.date, "SERVICE", item.serviceId, item.service!.priceCents).priceCents,
-    })),
-  });
+      priceCents: applyCatalogPrice(promos, payload.date, "SERVICE", item.serviceId, item.service!.priceCents)
+        .priceCents,
+    }));
+
+  let primaryId = payload.id ?? "";
+  let allIds: string[] = [];
+  let previousStatus: string | null = null;
+  let rescheduled = false;
+
+  if (payload.id) {
+    const existing = await prisma.appointment.findFirst({
+      where: { id: payload.id, tenantId: session.tenantId },
+    });
+    if (!existing) return { error: "Agendamento não encontrado." };
+
+    const { primary, additional } = partitionProfessionalGroupsForEdit(groups, existing.professionalId);
+    previousStatus = existing.status;
+    rescheduled =
+      existing.startAt.getTime() !== primary.startAt.getTime() ||
+      existing.professionalId !== primary.professionalId;
+
+    const createdExtraIds = await prisma.$transaction(async (tx) => {
+      await tx.appointment.update({
+        where: { id: existing.id },
+        data: {
+          tenantId: session.tenantId,
+          professionalId: primary.professionalId,
+          clientId: payload.clientId,
+          startAt: primary.startAt,
+          endAt: primary.endAt,
+          status: normalizedStatus,
+          colorId: resolvedColorId,
+          notes: normalizedNotes,
+          source: existing.source,
+        },
+      });
+      await tx.appointmentItem.deleteMany({ where: { appointmentId: existing.id } });
+      await tx.appointmentItem.createMany({
+        data: buildItemRows(existing.id, primary.items),
+      });
+
+      const extraIds: string[] = [];
+      for (const extraGroup of additional) {
+        const created = await tx.appointment.create({
+          data: {
+            tenantId: session.tenantId,
+            professionalId: extraGroup.professionalId,
+            clientId: payload.clientId,
+            startAt: extraGroup.startAt,
+            endAt: extraGroup.endAt,
+            status: normalizedStatus,
+            colorId: resolvedColorId,
+            notes: normalizedNotes,
+            source: existing.source,
+          },
+        });
+        await tx.appointmentItem.createMany({
+          data: buildItemRows(created.id, extraGroup.items),
+        });
+        extraIds.push(created.id);
+      }
+      return extraIds;
+    });
+
+    primaryId = existing.id;
+    allIds = [existing.id, ...createdExtraIds];
+  } else {
+    const createdIds = await prisma.$transaction(async (tx) => {
+      const ids: string[] = [];
+      for (const group of groups) {
+        const created = await tx.appointment.create({
+          data: {
+            tenantId: session.tenantId,
+            professionalId: group.professionalId,
+            clientId: payload.clientId,
+            startAt: group.startAt,
+            endAt: group.endAt,
+            status: normalizedStatus,
+            colorId: resolvedColorId,
+            notes: normalizedNotes,
+            source: "balcao",
+          },
+        });
+        await tx.appointmentItem.createMany({
+          data: buildItemRows(created.id, group.items),
+        });
+        ids.push(created.id);
+      }
+      return ids;
+    });
+
+    primaryId = createdIds[0];
+    allIds = createdIds;
+  }
 
   revalidatePath("/agenda");
   revalidatePath("/dashboard");
   revalidatePath("/atendimento");
 
-  if (previousStatus && previousStatus !== data.status) {
+  if (previousStatus && previousStatus !== normalizedStatus) {
     safeNotifyAppointmentStatusChange({
       tenantId: session.tenantId,
-      appointmentId: id!,
+      appointmentId: primaryId,
       previousStatus,
-      nextStatus: data.status,
+      nextStatus: normalizedStatus,
     });
   } else if (previousStatus && rescheduled) {
     safeNotifyAppointmentRescheduled({
       tenantId: session.tenantId,
-      appointmentId: id!,
-      status: data.status,
+      appointmentId: primaryId,
+      status: normalizedStatus,
     });
   } else if (!previousStatus) {
     const appointment = await prisma.appointment.findFirst({
-      where: { id, tenantId: session.tenantId },
+      where: { id: primaryId, tenantId: session.tenantId },
       include: {
         client: { select: { id: true, name: true, phone: true } },
         professional: { select: { name: true } },
@@ -321,7 +418,7 @@ export async function saveAppointment(payload: {
     }
   }
 
-  return { ok: true as const, id };
+  return { ok: true as const, id: primaryId, ids: allIds };
 }
 
 export async function deleteAppointment(appointmentId: string) {

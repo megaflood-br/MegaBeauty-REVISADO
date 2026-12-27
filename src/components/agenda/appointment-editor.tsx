@@ -19,6 +19,7 @@ import {
   filterServicesForProfessional,
   formatConflictSummary,
   professionalPerformsService,
+  projectAppointmentsForBoard,
   type AppointmentConflictInfo,
 } from "@/lib/appointments";
 import { validateWorkingSchedule } from "@/lib/work-days";
@@ -132,6 +133,16 @@ export function AppointmentEditor({
     currentValidServicesCount +
     sameDayComandaGrouping.otherUnlinked.reduce((sum, appt) => sum + Math.max(1, appt.items.length), 0);
 
+  const projectedDayAppointments = useMemo(
+    () => projectAppointmentsForBoard(dayAppointments),
+    [dayAppointments],
+  );
+
+  const distinctProfessionalCount = useMemo(
+    () => new Set(items.filter((row) => row.serviceId && row.professionalId).map((row) => row.professionalId)).size,
+    [items],
+  );
+
   const liveConflicts = useMemo<AppointmentConflictInfo[]>(() => {
     if (apptDate !== date) return [];
     const found = new Map<string, AppointmentConflictInfo>();
@@ -140,27 +151,29 @@ export function AppointmentEditor({
       const startMin = parseHHmm(row.time);
       const dur = row.durationMin || serviceById.get(row.serviceId)?.durationMin || 30;
       const endMin = startMin + dur;
-      for (const existing of dayAppointments) {
+      for (const entry of projectedDayAppointments) {
+        const existing = entry.appointment;
         if (existing.id === appointment?.id || existing.status === "CANCELLED") continue;
-        if (existing.professionalId !== row.professionalId) continue;
-        const exStart = new Date(existing.startAt);
-        const exEnd = new Date(existing.endAt);
+        if (entry.professionalId !== row.professionalId) continue;
+        const exStart = new Date(entry.startAt);
+        const exEnd = new Date(entry.endAt);
         const exStartMin = minutesInTz(exStart);
         const exEndMin = Math.max(exStartMin + 5, minutesInTz(exEnd));
-        if (startMin < exEndMin && endMin > exStartMin && !found.has(existing.id)) {
-          found.set(existing.id, {
+        const conflictKey = `${existing.id}:${entry.professionalId}`;
+        if (startMin < exEndMin && endMin > exStartMin && !found.has(conflictKey)) {
+          found.set(conflictKey, {
             id: existing.id,
             clientName: existing.client.name,
-            professionalName: professionalById.get(existing.professionalId)?.name ?? "Profissional",
+            professionalName: professionalById.get(entry.professionalId)?.name ?? "Profissional",
             startTime: formatTime(exStart),
             endTime: formatTime(exEnd),
-            services: existing.items.map((i) => i.service.name),
+            services: entry.items.map((i) => i.service.name),
           });
         }
       }
     }
     return Array.from(found.values());
-  }, [appointment?.id, apptDate, date, dayAppointments, items, professionalById, serviceById]);
+  }, [appointment?.id, apptDate, date, items, professionalById, projectedDayAppointments, serviceById]);
 
   const scheduleErrors = useMemo<string[]>(() => {
     const errors = new Set<string>();
@@ -579,17 +592,32 @@ export function AppointmentEditor({
                   type="button"
                   className="text-sm font-medium text-wine"
                   onClick={() =>
-                    setItems((rows) => [
-                      ...rows,
-                      emptyRow(
-                        rows.at(-1)?.professionalId || defaultProfessionalId,
-                        rows.at(-1)?.time || defaultTime,
-                      ),
-                    ])
+                    setItems((rows) => {
+                      const last = rows.at(-1);
+                      let suggestedTime = last?.time || defaultTime;
+                      if (last?.time) {
+                        const nextMin = parseHHmm(last.time) + (last.durationMin || 60);
+                        const nextHHmm = `${String(Math.floor(nextMin / 60)).padStart(2, "0")}:${String(
+                          nextMin % 60,
+                        ).padStart(2, "0")}`;
+                        if (slots.includes(nextHHmm)) {
+                          suggestedTime = nextHHmm;
+                        }
+                      }
+                      return [
+                        ...rows,
+                        emptyRow(last?.professionalId || defaultProfessionalId, suggestedTime),
+                      ];
+                    })
                   }
                 >
                   + Adicionar serviço
                 </button>
+                {distinctProfessionalCount > 1 ? (
+                  <p className="text-xs text-ink-soft">
+                    Serviços de profissionais diferentes serão lançados automaticamente na agenda de cada profissional.
+                  </p>
+                ) : null}
               </div>
             </div>
             {sameDayComandaGrouping.existingOpenComandaId || sameDayComandaGrouping.otherUnlinked.length > 0 ? (

@@ -208,3 +208,222 @@ export function professionalPerformsService(
   if (!linked || linked.length === 0) return true;
   return linked.includes(serviceId);
 }
+
+export type ProfessionalItemGroup<T> = {
+  professionalId: string;
+  startAt: Date;
+  endAt: Date;
+  items: T[];
+};
+
+/**
+ * Groups resolved appointment items by professional (preserving first-appearance order),
+ * computing each professional's own earliest start and latest end timestamp.
+ */
+export function groupAppointmentItemsByProfessional<
+  T extends { professionalId: string; start: Date; end: Date },
+>(items: readonly T[]): ProfessionalItemGroup<T>[] {
+  const byProf = new Map<string, ProfessionalItemGroup<T>>();
+  for (const item of items) {
+    const existing = byProf.get(item.professionalId);
+    if (!existing) {
+      byProf.set(item.professionalId, {
+        professionalId: item.professionalId,
+        startAt: item.start,
+        endAt: item.end,
+        items: [item],
+      });
+    } else {
+      existing.items.push(item);
+      if (item.start < existing.startAt) existing.startAt = item.start;
+      if (item.end > existing.endAt) existing.endAt = item.end;
+    }
+  }
+  return Array.from(byProf.values());
+}
+
+/**
+ * When editing an existing appointment that now contains services for multiple professionals,
+ * keeps the existing appointment record for its original professional when still present
+ * (so linked comandas and history remain attached), and returns all other professional groups
+ * as additional appointments to create.
+ */
+export function partitionProfessionalGroupsForEdit<T extends { professionalId: string }>(
+  groups: readonly T[],
+  existingProfessionalId: string,
+): { primary: T; additional: T[] } {
+  if (groups.length === 0) {
+    throw new Error("partitionProfessionalGroupsForEdit requires at least one group.");
+  }
+  const matchingIdx = groups.findIndex((g) => g.professionalId === existingProfessionalId);
+  const primaryIdx = matchingIdx >= 0 ? matchingIdx : 0;
+  const primary = groups[primaryIdx];
+  const additional = groups.filter((_, idx) => idx !== primaryIdx);
+  return { primary, additional };
+}
+
+export type BoardProjectableItem = {
+  professionalId: string | null;
+  startAt: string | null;
+  durationMin: number;
+};
+
+export type BoardProjectableAppointment<TItem extends BoardProjectableItem = BoardProjectableItem> = {
+  id: string;
+  professionalId: string;
+  startAt: string;
+  endAt: string;
+  items: TItem[];
+};
+
+export type ProjectedBoardEntry<
+  TAppt extends BoardProjectableAppointment<TItem>,
+  TItem extends BoardProjectableItem = TAppt["items"][number],
+> = {
+  key: string;
+  appointment: TAppt;
+  professionalId: string;
+  startAt: string;
+  endAt: string;
+  items: TItem[];
+};
+
+/**
+ * Projects appointments into per-professional visual blocks for the agenda board.
+ * Normal single-professional appointments pass through untouched; legacy multi-professional
+ * appointments saved in a single DB row are expanded so each professional's column displays
+ * their own exact time range and services.
+ */
+export function projectAppointmentsForBoard<
+  TAppt extends BoardProjectableAppointment<TItem>,
+  TItem extends BoardProjectableItem = TAppt["items"][number],
+>(appointments: readonly TAppt[]): ProjectedBoardEntry<TAppt, TItem>[] {
+  const result: ProjectedBoardEntry<TAppt, TItem>[] = [];
+
+  for (const appt of appointments) {
+    if (!appt.items || appt.items.length === 0) {
+      result.push({
+        key: appt.id,
+        appointment: appt,
+        professionalId: appt.professionalId,
+        startAt: appt.startAt,
+        endAt: appt.endAt,
+        items: appt.items,
+      });
+      continue;
+    }
+
+    const byProf = new Map<string, TItem[]>();
+    for (const item of appt.items) {
+      const profId = item.professionalId || appt.professionalId;
+      const list = byProf.get(profId);
+      if (list) list.push(item);
+      else byProf.set(profId, [item]);
+    }
+
+    if (byProf.size <= 1) {
+      const onlyProfId = byProf.keys().next().value ?? appt.professionalId;
+      result.push({
+        key: appt.id,
+        appointment: appt,
+        professionalId: onlyProfId,
+        startAt: appt.startAt,
+        endAt: appt.endAt,
+        items: appt.items,
+      });
+      continue;
+    }
+
+    const fallbackStartMs = new Date(appt.startAt).getTime();
+    for (const [profId, profItems] of byProf.entries()) {
+      let minStartMs = Number.POSITIVE_INFINITY;
+      let maxEndMs = Number.NEGATIVE_INFINITY;
+
+      for (const item of profItems) {
+        const startMs = item.startAt ? new Date(item.startAt).getTime() : fallbackStartMs;
+        const safeStartMs = Number.isFinite(startMs) ? startMs : fallbackStartMs;
+        const durMin = Math.max(5, item.durationMin || 15);
+        const endMs = safeStartMs + durMin * 60_000;
+        if (safeStartMs < minStartMs) minStartMs = safeStartMs;
+        if (endMs > maxEndMs) maxEndMs = endMs;
+      }
+
+      const startAt = Number.isFinite(minStartMs) ? new Date(minStartMs).toISOString() : appt.startAt;
+      const endAt = Number.isFinite(maxEndMs) ? new Date(maxEndMs).toISOString() : appt.endAt;
+
+      result.push({
+        key: `${appt.id}:${profId}`,
+        appointment: appt,
+        professionalId: profId,
+        startAt,
+        endAt,
+        items: profItems,
+      });
+    }
+  }
+
+  return result;
+}
+
+export type BusyAppointmentLike = {
+  id: string;
+  professionalId: string;
+  startAt: Date;
+  endAt: Date;
+  client: { name: string };
+  items: {
+    professionalId: string | null;
+    startAt: Date | null;
+    durationMin: number;
+    service: { name: string };
+  }[];
+};
+
+/**
+ * Extracts the actual busy window and service names for a given professional from an
+ * appointment, accurately slicing legacy appointments that contain items for multiple professionals.
+ */
+export function resolveBusyWindowForProfessional(
+  appt: BusyAppointmentLike,
+  professionalId: string,
+): { startAt: Date; endAt: Date; serviceNames: string[] } | null {
+  const effectiveItems = appt.items.map((item) => ({
+    ...item,
+    effectiveProfId: item.professionalId || appt.professionalId,
+  }));
+
+  if (effectiveItems.length === 0) {
+    if (appt.professionalId !== professionalId) return null;
+    return { startAt: appt.startAt, endAt: appt.endAt, serviceNames: [] };
+  }
+
+  const distinctProfs = new Set(effectiveItems.map((i) => i.effectiveProfId));
+  if (distinctProfs.size <= 1) {
+    const onlyProf = effectiveItems[0].effectiveProfId;
+    if (onlyProf !== professionalId) return null;
+    return {
+      startAt: appt.startAt,
+      endAt: appt.endAt,
+      serviceNames: effectiveItems.map((i) => i.service.name),
+    };
+  }
+
+  const matching = effectiveItems.filter((i) => i.effectiveProfId === professionalId);
+  if (matching.length === 0) return null;
+
+  let minStartMs = Number.POSITIVE_INFINITY;
+  let maxEndMs = Number.NEGATIVE_INFINITY;
+  for (const item of matching) {
+    const startMs = (item.startAt ?? appt.startAt).getTime();
+    const endMs = startMs + Math.max(5, item.durationMin || 15) * 60_000;
+    if (startMs < minStartMs) minStartMs = startMs;
+    if (endMs > maxEndMs) maxEndMs = endMs;
+  }
+
+  return {
+    startAt: new Date(minStartMs),
+    endAt: new Date(maxEndMs),
+    serviceNames: matching.map((i) => i.service.name),
+  };
+}
+

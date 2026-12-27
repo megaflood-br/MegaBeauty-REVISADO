@@ -52,7 +52,9 @@ import {
   agendaSlotHeightPx,
   computeOverlapClusterLayout,
   normalizeSlotMinutes,
+  projectAppointmentsForBoard,
   shouldShowAgendaSlotLabel,
+  type ProjectedBoardEntry,
 } from "@/lib/appointments";
 import {
   buildSlots,
@@ -104,6 +106,7 @@ function subscribeAgendaFilter(callback: () => void): () => void {
 }
 
 type Placed = {
+  entry: ProjectedBoardEntry<AgendaAppointment>;
   appt: AgendaAppointment;
   start: Date;
   end: Date;
@@ -114,7 +117,7 @@ type Placed = {
 };
 
 function placeAppointments(
-  items: AgendaAppointment[],
+  entries: ProjectedBoardEntry<AgendaAppointment>[],
   openMin: number,
   closeMin: number,
   slotMinutes: number,
@@ -122,16 +125,17 @@ function placeAppointments(
 ): Placed[] {
   const visible: Omit<Placed, "lane" | "lanes">[] = [];
 
-  for (const appt of items) {
-    const start = new Date(appt.startAt);
-    const end = new Date(appt.endAt);
+  for (const entry of entries) {
+    const start = new Date(entry.startAt);
+    const end = new Date(entry.endAt);
     const startMin = minutesInTz(start);
     const endMin = Math.max(startMin + 5, minutesInTz(end));
     const clippedStart = Math.max(startMin, openMin);
     const clippedEnd = Math.min(endMin, closeMin);
     if (clippedEnd <= clippedStart) continue;
     visible.push({
-      appt,
+      entry,
+      appt: entry.appointment,
       start,
       end,
       top: ((clippedStart - openMin) / slotMinutes) * slotHeight,
@@ -307,6 +311,11 @@ export function AgendaBoard({
         isAppointmentVisibleForStatuses(appt.status, filterState.selectedStatuses),
       ),
     [appointments, filterState.selectedStatuses],
+  );
+
+  const projectedVisibleAppointments = useMemo(
+    () => projectAppointmentsForBoard(visibleAppointments),
+    [visibleAppointments],
   );
 
   const visibleBlocks = useMemo(
@@ -684,7 +693,7 @@ export function AgendaBoard({
           </div>
           {visibleProfessionals.map((pro) => {
             const placed = placeAppointments(
-              visibleAppointments.filter((a) => a.professionalId === pro.id),
+              projectedVisibleAppointments.filter((entry) => entry.professionalId === pro.id),
               openMin,
               closeMin,
               effectiveSlotMinutes,
@@ -833,10 +842,11 @@ export function AgendaBoard({
                     </button>
                   ))}
                   {placed.map((item) => {
-                    const service = item.appt.items[0]?.service;
+                    const displayItems = item.entry.items.length > 0 ? item.entry.items : item.appt.items;
+                    const service = displayItems[0]?.service;
                     const serviceText =
-                      item.appt.items.length > 1
-                        ? item.appt.items.map((i) => i.service.name).join(" + ")
+                      displayItems.length > 1
+                        ? displayItems.map((i) => i.service.name).join(" + ")
                         : service?.name;
                     const width = `calc((100% - ${horizontalInsetPx}px) / ${item.lanes})`;
                     const left = `calc(4px + ${item.lane} * (100% - ${horizontalInsetPx}px) / ${item.lanes})`;
@@ -845,7 +855,7 @@ export function AgendaBoard({
                     const isCompact = item.height < 42;
                     return (
                       <button
-                        key={item.appt.id}
+                        key={item.entry.key}
                         type="button"
                         disabled={!canEdit}
                         onClick={(e) => {

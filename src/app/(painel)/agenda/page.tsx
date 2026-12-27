@@ -48,7 +48,18 @@ export default async function AgendaPage({
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     }),
     prisma.appointment.findMany({
-      where: { tenantId: session.tenantId, startAt: { gte: start, lt: end }, ...professionalFilter },
+      where: {
+        tenantId: session.tenantId,
+        startAt: { gte: start, lt: end },
+        ...(scopedProfessionalId
+          ? {
+              OR: [
+                { professionalId: scopedProfessionalId },
+                { items: { some: { professionalId: scopedProfessionalId } } },
+              ],
+            }
+          : {}),
+      },
       include: {
         client: true,
         items: { include: { service: true } },
